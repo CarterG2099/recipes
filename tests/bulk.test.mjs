@@ -74,7 +74,12 @@ test('rowFromDraft: saved as needing review, with its link, photos and owner', (
   );
   assert.deepEqual(row, {
     title: 'Meringues', description: null, prep_time_minutes: 20, cook_time_minutes: null, servings: '24',
-    tags: ['dessert'], ingredients: ['3 egg whites', '1 cup sugar'], instructions: ['Whip.'],
+    tags: ['dessert'], ingredients: ['3 egg whites', '1 cup sugar'],
+    ingredient_items: [
+      { qty: 3, unit: null, size: null, name: 'egg white', staple: false },
+      { qty: 1, unit: 'cup', size: null, name: 'sugar', staple: false },
+    ],
+    instructions: ['Whip.'],
     source_url: A, image_urls: ['https://x/1.jpg'], created_by: 'me@example.com', needs_review: true,
   });
 });

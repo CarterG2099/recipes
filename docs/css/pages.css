@@ -541,6 +541,26 @@ body { background: var(--color-bg); }
 
 .line-row { display: flex; gap: var(--space-2); margin-bottom: var(--space-2); align-items: flex-start; }
 .line-row textarea, .line-row .input { flex: 1; }
+/* What an ingredient line was read as, under its box. */
+.line-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.line-main > .input { width: 100%; }
+.item-read {
+  align-self: flex-start; padding: 0 var(--space-1); border: none; background: none; text-align: left;
+  color: var(--color-text-muted); font: inherit; font-size: var(--text-xs); cursor: pointer;
+}
+.item-read:hover { color: var(--color-primary-hover); text-decoration: underline; }
+.item-read.unread { color: #a5452f; font-weight: 600; }
+.item-read.fixed { color: var(--color-primary-hover); }
+.item-edit {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-2); padding: var(--space-3);
+  border-radius: var(--radius-md); background: var(--color-surface); font-size: var(--text-xs); font-weight: 600;
+}
+.item-edit label { display: flex; flex-direction: column; gap: 2px; }
+.item-edit .input { padding: var(--space-1) var(--space-2); font-size: var(--text-sm); }
+.item-edit-name { grid-column: 1 / -1; }
+.item-edit-staple { grid-column: 1 / -1; flex-direction: row !important; align-items: center; gap: var(--space-2) !important; font-weight: 500; }
+.item-edit-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: var(--space-2); }
+@media (max-width: 560px) { .item-edit { grid-template-columns: 1fr 1fr; } }
 .line-row .drag-handle {
   color: var(--color-text-muted); cursor: grab;
   user-select: none; -webkit-user-select: none; touch-action: none;

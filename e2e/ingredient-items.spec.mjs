@@ -1,0 +1,110 @@
+/**
+ * ingredient_items: each ingredient line read into { qty, unit, size, name,
+ * staple } on the edit page, shown under its box, correctable by hand, and
+ * saved alongside the text. Supabase is faked (see fakes.mjs).
+ */
+import { test, expect } from '@playwright/test';
+import { setUp, ORIGIN, SAVED, LINK, DRAFT } from './fakes.mjs';
+
+const LINES = [
+  'For the chili:',
+  '3 lb boneless skinless chicken breast',
+  '2 cans (15 oz) great northern beans, drained and rinsed',
+  '2 cans diced green chiles',
+  '(optional)',
+  'Salt to taste',
+];
+const RECIPE = { ...SAVED, ingredients: LINES, ingredient_items: null };
+
+const box = (page, i) => page.getByPlaceholder('1 cup flour').nth(i);
+const readAs = (page, i) => page.locator('.line-main').nth(i).locator('.item-read');
+const saveButton = (page) => page.getByRole('button', { name: 'Save recipe' });
+
+test('edit: each line shows what it was read as, and saving stores one entry per line', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [RECIPE] });
+  await page.goto(`${ORIGIN}/edit.html?id=31`);
+  await expect(box(page, 1)).toHaveValue(LINES[1]);
+
+  await expect(readAs(page, 0)).toBeHidden();   // a heading isn't an ingredient
+  await expect(readAs(page, 1)).toHaveText('3 lb · chicken breast');
+  await expect(readAs(page, 2)).toHaveText('2 can (15 oz) · great northern bean');
+  await expect(readAs(page, 4)).toHaveText("Couldn't read this — tap to fix");
+  await expect(readAs(page, 5)).toHaveText('salt · staple');
+
+  await saveButton(page).click();
+  await expect.poll(() => calls.updates.length).toBe(1);
+  expect(calls.updates[0].body.ingredient_items).toEqual([
+    null,
+    { qty: 3, unit: 'lb', size: null, name: 'chicken breast', staple: false },
+    { qty: 2, unit: 'can', size: { qty: 15, unit: 'oz' }, name: 'great northern bean', staple: false },
+    { qty: 2, unit: 'can', size: null, name: 'diced green chile', staple: false },
+    null,
+    { qty: null, unit: null, size: null, name: 'salt', staple: true },
+  ]);
+});
+
+test('edit: a hand fix is saved, shown as fixed, and survives the next save', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [RECIPE] });
+  await page.goto(`${ORIGIN}/edit.html?id=31`);
+  await readAs(page, 3).click();
+  const editor = page.locator('.item-edit').filter({ visible: true });
+  await editor.getByLabel('Size', { exact: true }).fill('4');
+  await editor.getByLabel('Size unit').selectOption('oz');
+  await editor.getByLabel('Name').fill('Green Chile');
+  await editor.getByRole('button', { name: 'Done' }).click();
+  await expect(readAs(page, 3)).toHaveText('2 can (4 oz) · green chile · fixed by hand');
+
+  await saveButton(page).click();
+  await expect.poll(() => calls.updates.length).toBe(1);
+  const fixed = { qty: 2, unit: 'can', size: { qty: 4, unit: 'oz' }, name: 'green chile', staple: false };
+  expect(calls.updates[0].body.ingredient_items[3]).toEqual(fixed);
+});
+
+const FIXED = { qty: 2, unit: 'can', size: { qty: 4, unit: 'oz' }, name: 'green chile', staple: false };
+const WITH_FIX = { ...RECIPE, ingredient_items: [null, null, null, FIXED, null, null] };
+
+test('edit: a saved fix is shown when the recipe is opened again, and a save that doesn\'t touch its line keeps it', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [WITH_FIX] });
+  await page.goto(`${ORIGIN}/edit.html?id=31`);
+  await expect(readAs(page, 3)).toHaveText('2 can (4 oz) · green chile · fixed by hand');
+  await box(page, 1).fill('2 lb boneless skinless chicken breast');   // another line changes
+  await saveButton(page).click();
+  await expect.poll(() => calls.updates.length).toBe(1);
+  expect(calls.updates[0].body.ingredient_items[3]).toEqual(FIXED);
+  expect(calls.updates[0].body.ingredient_items[1]).toEqual({ qty: 2, unit: 'lb', size: null, name: 'chicken breast', staple: false });
+});
+
+test('edit: changing a fixed line\'s text drops its fix and reads it again', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [WITH_FIX] });
+  await page.goto(`${ORIGIN}/edit.html?id=31`);
+  await expect(readAs(page, 3)).toHaveText(/fixed by hand/);
+  await box(page, 3).fill('3 cans diced green chiles');
+  await expect(readAs(page, 3)).toHaveText('3 can · diced green chile');
+  await saveButton(page).click();
+  await expect.poll(() => calls.updates.length).toBe(1);
+  expect(calls.updates[0].body.ingredient_items[3]).toEqual({ qty: 3, unit: 'can', size: null, name: 'diced green chile', staple: false });
+});
+
+test('edit: Undo fix goes back to what the line reads as', async ({ page }) => {
+  const fixed = { qty: 2, unit: 'can', size: { qty: 4, unit: 'oz' }, name: 'green chile', staple: false };
+  await setUp(page, { recipes: [{ ...RECIPE, ingredient_items: [null, null, null, fixed, null, null] }] });
+  await page.goto(`${ORIGIN}/edit.html?id=31`);
+  await readAs(page, 3).click();
+  await page.locator('.item-edit').filter({ visible: true }).getByRole('button', { name: 'Undo fix' }).click();
+  await expect(readAs(page, 3)).toHaveText('2 can · diced green chile');
+});
+
+test('edit: an imported recipe is saved with its entries filled in', async ({ page }) => {
+  const calls = await setUp(page, { draft: { ...DRAFT, ingredients: ['3 large egg whites', '3/4 cup granulated sugar'] } });
+  await page.goto(`${ORIGIN}/edit.html`);
+  await page.getByRole('button', { name: /A link/ }).click();
+  await page.getByLabel('Recipe link').fill(LINK);
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(readAs(page, 0)).toHaveText('3 · egg white');
+  await saveButton(page).click();
+  await expect.poll(() => calls.inserts.length).toBe(1);
+  expect(calls.inserts[0].ingredient_items).toEqual([
+    { qty: 3, unit: null, size: null, name: 'egg white', staple: false },
+    { qty: 0.75, unit: 'cup', size: null, name: 'granulated sugar', staple: false },
+  ]);
+});

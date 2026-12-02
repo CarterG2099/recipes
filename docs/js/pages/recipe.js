@@ -81,7 +81,8 @@ window.recipePage = function recipePage() {
       if (!me || !this.recipe) return;
       const r = this.recipe;
       const clone = {
-        title: r.title, description: r.description, ingredients: r.ingredients, instructions: r.instructions,
+        title: r.title, description: r.description, ingredients: r.ingredients, ingredient_items: r.ingredient_items ?? null,
+        instructions: r.instructions,
         prep_time_minutes: r.prep_time_minutes, cook_time_minutes: r.cook_time_minutes, servings: r.servings,
         tags: r.tags, source_url: r.source_url, image_urls: r.image_urls, notes: r.notes,
         servings_count: r.servings_count, calories: r.calories, protein_g: r.protein_g, carbs_g: r.carbs_g,

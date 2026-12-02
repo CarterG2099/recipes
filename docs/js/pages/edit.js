@@ -13,6 +13,7 @@ import { canEditRecipe } from '../access.js';
 import { shouldImportOnSave, findRecipeUrl, isEmptyDraft, linkErrorMessage } from '../importing.js';
 import { prepImage, uploadBlob, invokeFunction, readFiles } from '../reading.js';
 import { openCamera } from '../camera.js';
+import { UNITS, parseIngredient, describeItem, fixesFromStored, itemsForSave } from '../ingredients.js';
 
 // The "Where's this recipe from?" choices, in the order they're shown.
 const SOURCES = [
@@ -140,6 +141,56 @@ window.editPage = function editPage() {
       };
       this._nutritionBefore = nutritionOf(this.form);
       this.importUrlValue = this.form.source_url;
+      this.itemFixes = fixesFromStored(data.ingredients, data.ingredient_items);
+    },
+
+    // ── What each ingredient line was read as (saved as ingredient_items) ──
+    units: UNITS,
+    itemFixes: {},       // line text -> the entry someone corrected by hand
+    itemEditing: null,   // { line, qty, unit, sizeQty, sizeUnit, name, staple } while a line's reading is open
+
+    itemFor(line) {
+      const text = String(line ?? '').trim();
+      if (!text) return undefined;
+      return this.itemFixes[text] ?? parseIngredient(text);
+    },
+    /** The grey text under a line: what was read, "couldn't read this", or nothing for a blank line or a heading. */
+    itemLabel(line) {
+      const e = this.itemFor(line);
+      if (e === undefined || e === null) return '';
+      return e.name ? describeItem(e) : "Couldn't read this — tap to fix";
+    },
+    isFixed(line) { return Boolean(this.itemFixes[String(line ?? '').trim()]); },
+    isEditingItem(line) { return this.itemEditing?.line === String(line ?? '').trim(); },
+
+    openItemEdit(line) {
+      const text = String(line ?? '').trim();
+      const e = this.itemFor(text) || { qty: null, unit: null, size: null, name: '', staple: false };
+      this.itemEditing = {
+        line: text, qty: e.qty ?? '', unit: e.unit ?? '', sizeQty: e.size?.qty ?? '', sizeUnit: e.size?.unit ?? '',
+        name: e.name, staple: e.staple,
+      };
+    },
+    saveItemEdit() {
+      const d = this.itemEditing;
+      const num = (v) => (v === '' || v == null || Number.isNaN(Number(v)) ? null : Number(v));
+      this.itemFixes = {
+        ...this.itemFixes,
+        [d.line]: {
+          qty: num(d.qty),
+          unit: d.unit || null,
+          size: num(d.sizeQty) != null && d.sizeUnit ? { qty: num(d.sizeQty), unit: d.sizeUnit } : null,
+          name: String(d.name || '').trim().toLowerCase(),
+          staple: Boolean(d.staple),
+        },
+      };
+      this.itemEditing = null;
+    },
+    /** Drop a hand fix and go back to what the line reads as. */
+    resetItem(line) {
+      const { [String(line ?? '').trim()]: _, ...rest } = this.itemFixes;
+      this.itemFixes = rest;
+      this.itemEditing = null;
     },
 
     /** "estimated" / "entered by hand" / nothing, for the label beside the fields. */
@@ -494,6 +545,7 @@ window.editPage = function editPage() {
         instructions: this.form.instructions.map(s => s.trim()).filter(Boolean),
         // Saving from this form is the review a bulk-added recipe was waiting for.
         needs_review: false,
+        ingredient_items: itemsForSave(this.form.ingredients.map(s => s.trim()).filter(Boolean), this.itemFixes),
         ...this._nutritionPayload(),
       };
     },

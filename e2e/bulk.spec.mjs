@@ -53,6 +53,10 @@ test('bulk: pasted links become one recipe each, then all are read and saved as 
   expect(calls.inserts[0]).toMatchObject({
     title: 'Meringues', source_url: LINK, needs_review: true, created_by: 'editor@example.com',
     ingredients: DRAFT.ingredients, instructions: DRAFT.instructions, image_urls: [],
+    ingredient_items: [
+      { qty: 3, unit: null, size: null, name: 'egg white', staple: false },
+      { qty: 0.75, unit: 'cup', size: null, name: 'granulated sugar', staple: false },
+    ],
   });
   expect(calls.inserts[1]).toMatchObject({ title: 'Cookies', source_url: LINK2, needs_review: true });
 

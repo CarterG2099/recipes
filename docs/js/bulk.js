@@ -8,6 +8,7 @@
  */
 
 import { findRecipeUrl } from './importing.js';
+import { itemsForSave } from './ingredients.js';
 
 /** Every recipe link in a pasted block of text, in order, without repeats. */
 export function linksFromText(text) {
@@ -67,6 +68,7 @@ export function rowFromDraft(draft, { sourceUrl = null, imageUrls = [], createdB
     servings: draft.servings || null,
     tags: clean(draft.tags),
     ingredients: clean(draft.ingredients),
+    ingredient_items: itemsForSave(clean(draft.ingredients)),
     instructions: clean(draft.instructions),
     source_url: sourceUrl || draft.source_url || null,
     image_urls: imageUrls,
