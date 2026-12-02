@@ -56,3 +56,12 @@ test('recipe: no banner on a recipe that is already reviewed', async ({ page }) 
   await expect(page.locator('.recipe-detail h1')).toHaveText('Meringue Cookies');
   await expect(page.locator('.review-banner')).toBeHidden();
 });
+
+test('recipe and edit pages call prep time "Hands-on"', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...recipe(31, 'Meringue Cookies', false), prep_time_minutes: 20, cook_time_minutes: 120 }] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  await expect(page.locator('.recipe-meta')).toContainText('Hands-on 20 min');
+  await expect(page.locator('.recipe-meta')).not.toContainText('Prep');
+  await page.goto(`${ORIGIN}/edit.html?id=31`);
+  await expect(page.getByText('Hands-on (min)')).toBeVisible();
+});

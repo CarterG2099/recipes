@@ -60,7 +60,7 @@ test('browse: filters for total time, prep time and protein, with a count and Cl
   const group = (name) => page.getByRole('group', { name });
   // Nothing is on to start: no count, and "Any" is picked in every group.
   await expect(filters.locator('.chip-count')).toBeHidden();
-  for (const name of ['Total time', 'Prep time', 'Protein']) {
+  for (const name of ['Total time', 'Hands-on time', 'Protein']) {
     await expect(group(name).getByRole('button', { name: 'Any' })).toHaveClass(/active/);
   }
 
@@ -71,7 +71,7 @@ test('browse: filters for total time, prep time and protein, with a count and Cl
   await expect(filters).toContainText('1');
 
   await group('Total time').getByRole('button', { name: 'Any' }).click();
-  await group('Prep time').getByRole('button', { name: 'Under 30 min' }).click();
+  await group('Hands-on time').getByRole('button', { name: 'Under 30 min' }).click();
   await expect(titles(page)).toHaveText(['Quick Salad', 'Stir Fry', 'Crockpot Chili']);
 
   await group('Protein').getByRole('button', { name: '40%+' }).click();
