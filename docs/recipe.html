@@ -104,13 +104,18 @@
               <button class="btn btn-ghost btn-icon" @click="incScale()" aria-label="More">+</button>
             </div>
             <div class="unit-toggle">
-              <button class="btn btn-sm" :class="system === 'us' ? 'btn-primary' : 'btn-ghost'" @click="system = 'us'">US</button>
-              <button class="btn btn-sm" :class="system === 'metric' ? 'btn-primary' : 'btn-ghost'" @click="system = 'metric'">Metric</button>
+              <button class="btn btn-sm" :class="system === 'us' ? 'btn-primary' : 'btn-ghost'" @click="setSystem('us')">US</button>
+              <button class="btn btn-sm" :class="system === 'oz' ? 'btn-primary' : 'btn-ghost'" @click="setSystem('oz')" title="Liquids in fl oz and weights in oz, like store labels">Ounces</button>
+              <button class="btn btn-sm" :class="system === 'metric' ? 'btn-primary' : 'btn-ghost'" @click="setSystem('metric')">Metric</button>
             </div>
           </div>
           <ul class="ingredient-list checkable">
             <template x-for="(ing, i) in converted" :key="i">
-              <li :class="{ checked: checkedIng[i] }" @click="toggleIng(i)" x-text="ing"></li>
+              <li :class="{ checked: checkedIng[i] }" @click="toggleIng(i)">
+                <span x-text="ing"></span>
+                <button type="button" class="unit-swap" x-show="canSwitchLine(i)" @click.stop="cycleLine(i)"
+                        :aria-label="`Switch units for ${ing}`" title="Switch units for this ingredient">⇄</button>
+              </li>
             </template>
           </ul>
         </section>

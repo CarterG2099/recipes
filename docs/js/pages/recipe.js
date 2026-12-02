@@ -5,7 +5,7 @@
  */
 
 import { supabase } from '../supabase.js';
-import { fmtFrac, transform, convertTemps, segmentStep, fmtClock } from '../cooking.js';
+import { fmtFrac, transform, convertTemps, segmentStep, fmtClock, nextUnitSystem } from '../cooking.js';
 import { nutritionLine, hasNutrition } from '../nutrition.js';
 import { canEditRecipe } from '../access.js';
 import { tagSheet } from '../tag-sheet.js';
@@ -28,7 +28,8 @@ window.recipePage = function recipePage() {
     loading: true,
     error: null,
     scale: 1,
-    system: 'us',
+    system: 'us',         // us | oz (store-label ounces) | metric
+    lineSystem: {},       // ingredient index -> its own system, set with that line's ⇄
     keepAwake: false,
     _wakeLock: null,
     checkedIng: {},
@@ -95,7 +96,23 @@ window.recipePage = function recipePage() {
       window.location.href = `/edit.html?id=${data.id}`;
     },
 
-    get converted() { return (this.recipe?.ingredients || []).map((l) => transform(l, this.scale, this.system)); },
+    get converted() {
+      return (this.recipe?.ingredients || []).map((l, i) => transform(l, this.scale, this.lineSystem[i] ?? this.system));
+    },
+
+    /** The whole-recipe switch; it also clears any line switched on its own. */
+    setSystem(s) {
+      this.system = s;
+      this.lineSystem = {};
+    },
+    canSwitchLine(i) {
+      const line = this.recipe?.ingredients?.[i];
+      return line != null && nextUnitSystem(line, this.scale, 'us') !== 'us';
+    },
+    cycleLine(i) {
+      const current = this.lineSystem[i] ?? this.system;
+      this.lineSystem = { ...this.lineSystem, [i]: nextUnitSystem(this.recipe.ingredients[i], this.scale, current) };
+    },
     get convertedSteps() { return (this.recipe?.instructions || []).map((s) => convertTemps(s, this.system)); },
     get stepSegments() { return this.convertedSteps.map(segmentStep); },
     get scaledServings() {

@@ -49,6 +49,21 @@ const UNITS = {
   g:{sys:'metric',cat:'wt',base:1}, gram:{sys:'metric',cat:'wt',base:1}, grams:{sys:'metric',cat:'wt',base:1},
   kg:{sys:'metric',cat:'wt',base:1000}, kilogram:{sys:'metric',cat:'wt',base:1000}, kilograms:{sys:'metric',cat:'wt',base:1000},
 };
+const FL_OZ_ML = 29.5735;
+const QUARTER_CUP_ML = 236.588 / 4;
+
+/**
+ * 'oz' (Ounces) is US amounts as the store labels them: liquids in fl oz like
+ * a broth carton, weights in oz like a can or bag. Spoonfuls (under ¼ cup) stay
+ * as written, since "½ fl oz" reads worse than "1 tbsp". Returns null when the
+ * line's own unit should be kept (just scaled).
+ */
+function convertToOunces(amount, info) {
+  const b = amount * info.base;
+  if (info.cat === 'vol') return b >= QUARTER_CUP_ML - 0.01 ? { amount: b / FL_OZ_ML, unit: 'fl oz', frac: true } : null;
+  return info.base === UNITS.oz.base ? null : { amount: b / 28.3495, unit: 'oz', frac: true };
+}
+
 function convertUnit(amount, info, target) {
   const b = amount * info.base;
   if (target === 'metric') {
@@ -94,6 +109,19 @@ export function transform(line, f, system) {
     const a2 = q2 != null ? parseQty(q2) : null;
     const s1 = a1 * f, s2 = a2 != null ? a2 * f : null;
     const info = unitInfo(word);
+    if (info && system === 'oz' && !dual) {
+      const c1 = convertToOunces(s1, info);
+      if (c1) {
+        let amt = fmtAmt(c1.amount, c1.frac);
+        if (s2 != null) amt += '–' + fmtAmt(convertToOunces(s2, info).amount, true);
+        return `${amt} ${c1.unit}`;
+      }
+      if (info.sys === 'metric') {                   // small metric volumes: show as US spoons
+        const c = convertUnit(s1, info, 'us');
+        return `${fmtAmt(c.amount, c.frac)}${s2 != null ? '–' + fmtAmt(convertUnit(s2, info, 'us').amount, true) : ''} ${c.unit}`;
+      }
+      return `${fracPair(s1, s2)} ${word.replace(/\.$/, '')}`;
+    }
     if (info) {
       if (!dual && system !== info.sys) {            // single-system: convert
         const c1 = convertUnit(s1, info, system);
@@ -108,6 +136,22 @@ export function transform(line, f, system) {
     if (offset === leadWs) return `${fracPair(s1, s2)}${sp}${word || ''}`;
     return full;
   });
+}
+
+export const UNIT_SYSTEMS = ['us', 'oz', 'metric'];
+
+/**
+ * For the ⇄ on one ingredient: the next of US → Ounces → Metric that actually
+ * changes how the line reads, or `current` when none does ("1 onion").
+ */
+export function nextUnitSystem(line, f, current) {
+  const shown = transform(line, f, current);
+  const at = UNIT_SYSTEMS.indexOf(current);
+  for (let k = 1; k < UNIT_SYSTEMS.length; k++) {
+    const s = UNIT_SYSTEMS[(at + k) % UNIT_SYSTEMS.length];
+    if (transform(line, f, s) !== shown) return s;
+  }
+  return current;
 }
 
 /** Convert oven temps (°F → °C) in instruction text when viewing metric. */

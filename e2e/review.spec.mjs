@@ -65,3 +65,49 @@ test('recipe and edit pages call prep time "Hands-on"', async ({ page }) => {
   await page.goto(`${ORIGIN}/edit.html?id=31`);
   await expect(page.getByText('Hands-on (min)')).toBeVisible();
 });
+
+test('recipe page: Ounces shows liquids in fl oz and weights in oz, and follows the batch size', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...recipe(31, 'White Chicken Chili', false),
+    ingredients: ['3 cups chicken broth', '3 lb chicken breast', '2 tbsp lime juice'] }] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  const items = page.locator('.ingredient-list li > span');
+  const rows = page.locator('.ingredient-list li');
+  await expect(items).toHaveText(['3 cups chicken broth', '3 lb chicken breast', '2 tbsp lime juice']);
+
+  await page.getByRole('button', { name: 'Ounces', exact: true }).click();
+  await expect(items).toHaveText(['24 fl oz chicken broth', '48 oz chicken breast', '2 tbsp lime juice']);
+
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expect(page.locator('.scale-value')).toHaveText('2×');
+  await expect(items.first()).toHaveText('48 fl oz chicken broth');
+
+  await page.getByRole('button', { name: 'US', exact: true }).click();
+  await expect(items.first()).toHaveText('6 cups chicken broth');
+});
+
+test('recipe page: ⇄ switches one ingredient\'s units without ticking it off, and the main switch resets it', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...recipe(31, 'White Chicken Chili', false),
+    ingredients: ['3 cups chicken broth', '3 lb chicken breast', '1 onion, diced'] }] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  const items = page.locator('.ingredient-list li > span');
+  const rows = page.locator('.ingredient-list li');
+  const swap = (i) => rows.nth(i).getByRole('button', { name: /Switch units/ });
+  await expect(items.first()).toHaveText(/3 cups chicken broth/);
+  await expect(swap(2)).toBeHidden();   // "1 onion" has nothing to switch
+
+  await swap(0).click();
+  await expect(items.nth(0)).toHaveText(/^24 fl oz chicken broth/);
+  await expect(items.nth(1)).toHaveText(/^3 lb chicken breast/);   // the others stay as they were
+  await expect(rows.nth(0)).not.toHaveClass(/checked/);
+  await swap(0).click();
+  await expect(items.nth(0)).toHaveText(/^710 ml chicken broth/);
+  await swap(0).click();
+  await expect(items.nth(0)).toHaveText(/^3 cups chicken broth/);
+
+  await swap(1).click();
+  await expect(items.nth(1)).toHaveText(/^48 oz chicken breast/);
+  await page.getByRole('button', { name: 'Metric', exact: true }).click();
+  await expect(items.nth(0)).toHaveText(/^710 ml chicken broth/);
+  await expect(items.nth(1)).toHaveText(/^1.36 kg chicken breast/);
+});
