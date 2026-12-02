@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseQty, fmtFrac, transform, convertTemps, parseTimers, segmentStep, fmtClock, filterRecipes,
-  filterByOwner, collectTags, totalMinutes, proteinPct, parseSearch, withTag, tagFromInput,
+  filterByOwner, collectTags, totalMinutes, proteinPct, parseSearch, withTag, tagFromInput, tagSuggestions,
 } from '../docs/js/cooking.js';
 
 test('parseQty: integers, decimals, fractions, unicode, mixed', () => {
@@ -266,6 +266,22 @@ test('withTag: adds at the end without repeats, removes every copy, leaves the o
   assert.deepEqual(withTag(['chili', 'dinner', 'chili'], 'chili', false), ['dinner']);
   assert.deepEqual(withTag(null, 'x', true), ['x']);
   assert.deepEqual(tags, ['dinner', 'chili']);
+});
+
+test('tagSuggestions: tags the recipe lacks, matching the text, starts-with first', () => {
+  const all = ['chili', 'crockpot', 'high protein', 'mexican', 'potential', 'Dinner'];
+  assert.deepEqual(tagSuggestions(all, ['chili'], ''), { options: ['crockpot', 'Dinner', 'high protein', 'mexican', 'potential'], create: '' });
+  assert.deepEqual(tagSuggestions(all, ['chili'], 'p').options, ['potential', 'crockpot', 'high protein']);
+  // A partial match still offers to create exactly what was typed.
+  assert.deepEqual(tagSuggestions(all, [], 'DIN'), { options: ['Dinner'], create: 'DIN' });
+});
+
+test('tagSuggestions: offers to create only text that is not already a tag', () => {
+  const all = ['chili', 'potential'];
+  assert.deepEqual(tagSuggestions(all, [], '  weeknight   meals '), { options: [], create: 'weeknight meals' });
+  assert.equal(tagSuggestions(all, [], 'Chili').create, '');
+  assert.equal(tagSuggestions(all, ['potential'], 'potential').create, '');
+  assert.deepEqual(tagSuggestions(all, ['potential'], 'potential').options, []);
 });
 
 test('tagFromInput: trims, squeezes spaces, and reuses an existing tag\'s spelling', () => {
