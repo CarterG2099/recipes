@@ -172,3 +172,22 @@ test('recipe page: the same + dropdown and ×, and Delete is at the bottom', asy
   await del.click();
   await expect(page.getByRole('heading', { name: 'Delete recipe?' })).toBeVisible();
 });
+
+test('browse: on a wide screen the + stays on the tags\' line, and time/servings sit on the title line', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'narrow phones wrap tags legitimately');
+  const LONG = mine(60, 'Red Chicken & Lentil Chili', {
+    prep_time_minutes: 20, cook_time_minutes: 450, servings: '6 (about 2 cups)',
+    tags: ['potential', 'high protein', 'crockpot', 'meal prep', 'freezer', 'chili'], ingredients: ['1 onion'],
+  });
+  await setUp(page, { recipes: [LONG] });
+  await page.goto(`${ORIGIN}/`);
+  const r = row(page, 'Red Chicken & Lentil Chili');
+  const lastTag = await r.locator('.ct:not(.ct-add)').last().boundingBox();
+  const plus = await r.getByRole('button', { name: /Add a tag to/ }).boundingBox();
+  expect(Math.abs(plus.y - lastTag.y)).toBeLessThan(4);
+  const title = await r.locator('.row-title').boundingBox();
+  const meta = await r.locator('.row-meta').boundingBox();
+  await expect(r.locator('.row-meta')).toHaveText('470 min · serves 6 (about 2 cups)');
+  expect(meta.y).toBeLessThan(title.y + title.height);
+  expect(meta.x).toBeGreaterThan(title.x + title.width);
+});

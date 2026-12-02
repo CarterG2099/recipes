@@ -125,7 +125,11 @@
         <a class="recipe-row" :href="`/recipe.html?id=${r.id}`">
           <span class="rnum" x-text="String(i + 1).padStart(2, '0')"></span>
           <div class="row-main">
-            <h3 class="row-title"><span x-show="r.is_favorite" title="Favorite">⭐ </span><span x-text="r.title"></span><span class="review-badge" x-show="r.needs_review && $store.auth.isEditor">Needs review</span></h3>
+            <!-- Time and servings share the title's line only, so the macros, plants and tags below get the full width. -->
+            <div class="row-head">
+              <h3 class="row-title"><span x-show="r.is_favorite" title="Favorite">⭐ </span><span x-text="r.title"></span><span class="review-badge" x-show="r.needs_review && $store.auth.isEditor">Needs review</span></h3>
+              <span class="row-meta" x-text="metaLine(r)"></span>
+            </div>
             <div class="row-macros" x-show="r.macros">
               <div class="macro-line">
                 <strong x-text="`${r.macros?.calories} cal`"></strong>
@@ -157,7 +161,6 @@
               <button type="button" class="ct ct-add" x-show="canEdit(r)" @click.prevent.stop="openTagPicker(r, $event)" :aria-label="`Add a tag to ${r.title}`">+</button>
             </div>
           </div>
-          <span class="row-meta" x-text="metaLine(r)"></span>
         </a>
       </template>
     </div>
