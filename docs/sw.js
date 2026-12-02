@@ -1,8 +1,15 @@
 /* Service worker for Mom's Kitchen.
  * Network-first for same-origin GETs (so deploys show up immediately when online)
  * with a cache fallback so the app shell still opens offline. Supabase requests
- * and non-GETs pass straight through — never cached. */
-const CACHE = 'moms-kitchen-v6';
+ * and non-GETs pass straight through — never cached.
+ *
+ * Every fetch here asks the server whether the file changed ('no-cache') rather
+ * than taking the browser's saved copy. GitHub Pages lets browsers reuse files
+ * for 10 minutes, so right after a deploy a page could get a new browse.js with
+ * an old cooking.js, and a missing import blanks the whole page. Unchanged files
+ * cost a 304. */
+const CACHE = 'moms-kitchen-v7';
+const FRESH = { cache: 'no-cache' };
 const SHELL = [
   '/', '/index.html', '/recipe.html', '/edit.html', '/bulk.html', '/admin.html', '/manifest.json',
   '/css/tokens.css', '/css/base.css', '/css/components.css', '/css/pages.css',
@@ -14,7 +21,7 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, FRESH)))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -32,7 +39,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
 
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, FRESH)
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
