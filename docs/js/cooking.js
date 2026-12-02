@@ -9,7 +9,7 @@
  */
 
 import { macroSplit } from './nutrition.js';
-import { plantCount } from './plants.js';
+import { plantCount, plantsInLine } from './plants.js';
 
 const UF = { '½': .5, '⅓': 1/3, '⅔': 2/3, '¼': .25, '¾': .75, '⅕': .2, '⅖': .4, '⅗': .6, '⅘': .8, '⅙': 1/6, '⅚': 5/6, '⅛': .125, '⅜': .375, '⅝': .625, '⅞': .875 };
 const UFC = '½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞';
@@ -103,7 +103,7 @@ export function transform(line, f, system) {
   const dual = hasUs && hasMetric;
 
   const re = new RegExp(`(${QTY})(?:\\s*[-–]\\s*(${QTY}))?(\\s*)([A-Za-z]+\\.?)?`, 'g');
-  return line.replace(re, (full, q1, q2, sp, word, offset) => {
+  const out = line.replace(re, (full, q1, q2, sp, word, offset) => {
     const a1 = parseQty(q1);
     if (a1 == null) return full;
     const a2 = q2 != null ? parseQty(q2) : null;
@@ -136,6 +136,47 @@ export function transform(line, f, system) {
     if (offset === leadWs) return `${fracPair(s1, s2)}${sp}${word || ''}`;
     return full;
   });
+
+  // Counted produce ("4 poblano peppers") has no unit to convert; in Ounces and
+  // Metric, add its typical weight so it can be matched to what the store sells.
+  if ((system === 'oz' || system === 'metric') && !hasUs && !hasMetric) {
+    const g = produceGrams(line, f);
+    if (g) return `${out} (~${fmtProduceWeight(g, system)})`;
+  }
+  return out;
+}
+
+// Typical weight of one medium item, in grams (USDA reference sizes, rounded;
+// poblano from what a Walmart 16 oz bag holds). Keyed by plants.js names.
+const PRODUCE_GRAMS = {
+  onion: 110, 'bell pepper': 120, poblano: 113, jalapeño: 14, serrano: 6, 'banana pepper': 30,
+  carrot: 61, celery: 40, zucchini: 196, squash: 196, potato: 213, 'sweet potato': 130, tomato: 123,
+  tomatillo: 34, cucumber: 300, eggplant: 450, 'green onion': 15, avocado: 200, lemon: 100, lime: 67,
+  apple: 182, banana: 118, orange: 131, peach: 150, pear: 178, mango: 335,
+};
+const SIZE = { small: 0.7, medium: 1, large: 1.3 };
+// Counts of these are not single produce items ("2 cans", "4 cloves", "1 bunch").
+const NOT_ITEMS = /^\s*(?:cans?|jars?|packages?|pkgs?|bags?|box(?:es)?|bunch(?:es)?|heads?|cloves?|handfuls?|pinch(?:es)?|dash(?:es)?|sprigs?|slices?|pieces?|cups?|containers?)\b/i;
+
+/** Grams for a counted produce line at scale `f`, or null when it isn't one. */
+function produceGrams(line, f) {
+  const m = String(line).match(new RegExp(`^\\s*(${QTY})(?:\\s*[-–]\\s*(${QTY}))?\\s+(?:(small|medium|large)\\s+)?`, 'i'));
+  if (!m) return null;
+  const rest = line.slice(m[0].length);
+  if (NOT_ITEMS.test(rest)) return null;
+  const plants = plantsInLine(line);
+  if (plants.length !== 1 || !PRODUCE_GRAMS[plants[0].plant]) return null;
+  const a1 = parseQty(m[1]);
+  const a2 = m[2] != null ? parseQty(m[2]) : null;
+  if (a1 == null) return null;
+  const count = (a2 != null ? (a1 + a2) / 2 : a1) * f;
+  return count * PRODUCE_GRAMS[plants[0].plant] * SIZE[(m[3] || 'medium').toLowerCase()];
+}
+
+function fmtProduceWeight(g, system) {
+  if (system === 'metric') return g >= 1000 ? `${round2(g / 1000)} kg` : `${g >= 100 ? Math.round(g / 10) * 10 : round5(g)} g`;
+  const oz = g / 28.3495;
+  return oz >= 4 ? `${Math.round(oz)} oz` : `${fmtFrac(Math.round(oz * 2) / 2)} oz`;
 }
 
 export const UNIT_SYSTEMS = ['us', 'oz', 'metric'];

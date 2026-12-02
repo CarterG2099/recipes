@@ -86,9 +86,37 @@ test('transform: Ounces keeps spoonfuls, oz amounts and counts as written (just 
   assert.equal(transform('1 tsp cumin', 2, 'oz'), '2 tsp cumin');
   assert.equal(transform('8 oz cream cheese', 2, 'oz'), '16 oz cream cheese');
   assert.equal(transform('2 cans (15 oz) black beans', 1, 'oz'), '2 cans (15 oz) black beans');
-  assert.equal(transform('1 onion, diced', 2, 'oz'), '2 onion, diced');
+  assert.equal(transform('3 eggs', 2, 'oz'), '6 eggs');
   assert.equal(transform('15 ml soy sauce', 1, 'oz'), '1 tbsp soy sauce');
   assert.equal(transform('1-2 cups water', 1, 'oz'), '8–16 fl oz water');
+});
+
+test('transform: counted produce gets its typical weight in Ounces and Metric, not in US', () => {
+  const line = '4 poblano peppers (or green bell peppers), diced';
+  assert.equal(transform(line, 1, 'us'), line);
+  assert.equal(transform(line, 1, 'oz'), `${line} (~16 oz)`);
+  assert.equal(transform(line, 1, 'metric'), `${line} (~450 g)`);
+  assert.equal(transform('2 onion, diced', 1, 'oz'), '2 onion, diced (~8 oz)');
+  assert.equal(transform('1 lime, juiced', 1, 'oz'), '1 lime, juiced (~2 ½ oz)');
+  assert.equal(transform('1 large sweet potato', 1, 'metric'), '1 large sweet potato (~170 g)');
+  assert.equal(transform('2 zucchini', 2, 'oz'), '4 zucchini (~28 oz)');
+  assert.equal(transform('2-3 carrots', 1, 'oz'), '2–3 carrots (~5 oz)');
+  assert.equal(transform('8 potatoes', 1, 'metric'), '8 potatoes (~1.7 kg)');
+});
+
+test('transform: no produce weight for amounts given, containers, cloves, or non-produce', () => {
+  assert.equal(transform('8 oz mushrooms', 1, 'oz'), '8 oz mushrooms');
+  assert.equal(transform('2 cans (15 oz) black beans', 1, 'oz'), '2 cans (15 oz) black beans');
+  assert.equal(transform('4 cloves garlic, minced', 1, 'oz'), '4 cloves garlic, minced');
+  assert.equal(transform('1 head broccoli', 1, 'oz'), '1 head broccoli');
+  assert.equal(transform('3 eggs', 1, 'oz'), '3 eggs');
+  assert.equal(transform('1 can black beans', 1, 'metric'), '1 can black beans');
+  assert.equal(transform('1 onion and 1 carrot', 1, 'oz'), '1 onion and 1 carrot');
+});
+
+test('nextUnitSystem: counted produce gets a ⇄ too', () => {
+  assert.equal(nextUnitSystem('4 poblano peppers', 1, 'us'), 'oz');
+  assert.equal(nextUnitSystem('4 poblano peppers', 1, 'oz'), 'metric');
 });
 
 test('nextUnitSystem: cycles US → Ounces → Metric, skipping a choice that reads the same', () => {
@@ -99,7 +127,7 @@ test('nextUnitSystem: cycles US → Ounces → Metric, skipping a choice that re
   assert.equal(nextUnitSystem('2 tbsp olive oil', 1, 'us'), 'metric');
   assert.equal(nextUnitSystem('2 tbsp olive oil', 1, 'metric'), 'us');
   // Nothing to convert: stays put.
-  assert.equal(nextUnitSystem('1 onion, diced', 1, 'us'), 'us');
+  assert.equal(nextUnitSystem('3 eggs', 1, 'us'), 'us');
 });
 
 test('transform: ranges scale both ends', () => {

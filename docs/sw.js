@@ -8,7 +8,7 @@
  * for 10 minutes, so right after a deploy a page could get a new browse.js with
  * an old cooking.js, and a missing import blanks the whole page. Unchanged files
  * cost a 304. */
-const CACHE = 'moms-kitchen-v11';
+const CACHE = 'moms-kitchen-v12';
 const FRESH = { cache: 'no-cache' };
 const SHELL = [
   '/', '/index.html', '/recipe.html', '/edit.html', '/bulk.html', '/prices.html', '/admin.html', '/manifest.json',
