@@ -92,6 +92,20 @@ body { background: var(--color-bg); }
 .recipe-row .row-main { flex: 1; display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .recipe-row .row-title { font-family: var(--font-display); font-weight: 700; font-size: var(--text-xl); margin: 0; line-height: 1.15; }
 .recipe-row .row-tags { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-top: 2px; }
+/* Macros: protein sage, carbs honey, fat terracotta — the same colours in the line and the bar. */
+.recipe-row .row-macros { display: flex; flex-direction: column; gap: 5px; margin-top: 2px; max-width: 420px; }
+.macro-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--text-sm); color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
+.macro-line strong { color: var(--color-text); }
+.macro { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.macro i { width: 8px; height: 8px; border-radius: var(--radius-pill); display: inline-block; }
+.macro-bar { display: flex; height: 6px; border-radius: var(--radius-pill); overflow: hidden; background: var(--color-border); }
+.macro-p { --macro: var(--color-primary); }
+.macro-c { --macro: var(--color-accent); }
+.macro-f { --macro: #d98b74; }
+.macro i, .macro-bar > span { background: var(--macro); }
+.row-plants { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.plant-chip { font-size: var(--text-xs); padding: 3px 9px; border-radius: var(--radius-pill); background: var(--color-surface); color: var(--color-text); white-space: nowrap; }
+.plant-chip.plant-total { background: #e3f0e7; color: #2f5a40; font-weight: 700; }
 .recipe-row .ct { font-size: var(--text-xs); padding: 3px 10px; border-radius: var(--radius-pill); background: var(--color-accent-soft); color: #9a6b18; }
 .recipe-row .row-meta { text-align: right; font-size: var(--text-sm); color: var(--color-text-muted); white-space: nowrap; flex: 0 0 auto; }
 /* On phones, drop the time/servings under the title instead of hiding it. */

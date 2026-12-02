@@ -7,6 +7,8 @@
 
 import { supabase } from '../supabase.js';
 import { filterRecipes, filterByOwner, collectTags } from '../cooking.js';
+import { macroSplit } from '../nutrition.js';
+import { plantCount, PLANT_KINDS } from '../plants.js';
 
 window.browsePage = function browsePage() {
   return {
@@ -24,12 +26,13 @@ window.browsePage = function browsePage() {
     async init() {
       const { data, error } = await supabase
         .from('recipes')
-        .select('id, title, description, ingredients, prep_time_minutes, cook_time_minutes, servings, tags, is_favorite, needs_review, created_by, created_at')
+        .select('id, title, description, ingredients, prep_time_minutes, cook_time_minutes, servings, tags, is_favorite, needs_review, created_by, created_at, calories, protein_g, carbs_g, fat_g')
         .order('created_at', { ascending: true });
       if (error) {
         this.error = "Couldn't load recipes. " + error.message;
       } else {
-        this.all = data || [];
+        // Worked out once here rather than on every re-render of the list.
+        this.all = (data || []).map((r) => ({ ...r, macros: macroSplit(r), plants: plantCount(r.ingredients) }));
       }
       this.loading = false;
     },
@@ -77,6 +80,19 @@ window.browsePage = function browsePage() {
     },
     get showReview() {
       return Boolean(Alpine.store('auth').isEditor) && (this.reviewCount > 0 || this.reviewOnly);
+    },
+
+    /** The plant-kind chips worth showing: [{ key, emoji, label }] for kinds present. */
+    plantChips(r) {
+      return PLANT_KINDS
+        .filter((k) => r.plants.counts[k.key])
+        .map((k) => {
+          const n = r.plants.counts[k.key];
+          return { key: k.key, emoji: k.emoji, label: `${n} ${n === 1 ? k.one : k.many}` };
+        });
+    },
+    plantNames(r) {
+      return r.plants.plants.map((p) => p.plant).join(', ');
     },
 
     totalTime(r) {

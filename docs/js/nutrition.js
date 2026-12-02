@@ -68,3 +68,28 @@ export function nutritionLine(row) {
   if (row.fat_g != null) parts.push(`${Math.round(row.fat_g)} g fat`);
   return parts.join(' · ');
 }
+
+/**
+ * Each macro's share of the calories in a serving, for the browse list.
+ *
+ * Protein and carbs are 4 kcal a gram, fat 9. Shares are of the stated
+ * calories, so they can add up to a little under 100 (fiber, rounding); if the
+ * grams come to more than the stated calories, or calories are missing, the
+ * grams' own total is used instead. Null unless protein, carbs and fat are all known.
+ */
+export function macroSplit(row) {
+  const g = (k) => (row?.[k] == null || row[k] === '' ? null : Number(row[k]));
+  const p = g('protein_g'), c = g('carbs_g'), f = g('fat_g');
+  if (p == null || c == null || f == null) return null;
+  const fromGrams = p * 4 + c * 4 + f * 9;
+  const stated = g('calories');
+  const total = Math.max(stated || 0, fromGrams);
+  if (!total) return null;
+  const pct = (kcal) => Math.round((kcal / total) * 100);
+  return {
+    calories: Math.round(stated ?? fromGrams),
+    protein: { g: Math.round(p), pct: pct(p * 4) },
+    carbs: { g: Math.round(c), pct: pct(c * 4) },
+    fat: { g: Math.round(f), pct: pct(f * 9) },
+  };
+}
