@@ -111,3 +111,10 @@ test('recipe page: ⇄ switches one ingredient\'s units without ticking it off, 
   await expect(items.nth(0)).toHaveText(/^710 ml chicken broth/);
   await expect(items.nth(1)).toHaveText(/^1.36 kg chicken breast/);
 });
+
+test('recipe page: Ounces adds the standard size to a can that has none', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...recipe(31, 'Chili', false), ingredients: ['2 cans diced tomatoes', '2 cans (15 oz) black beans'] }] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  await page.getByRole('button', { name: 'Ounces', exact: true }).click();
+  await expect(page.locator('.ingredient-list li > span')).toHaveText(['2 cans diced tomatoes (14.5 oz each)', '2 cans (15 oz) black beans']);
+});
