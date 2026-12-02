@@ -1,0 +1,188 @@
+/**
+ * prices.js (page) — the household's grocery price list, kept up to date from
+ * receipts. A receipt (screenshots, photos or an order PDF) is read by the
+ * read-receipt Edge Function into a receipts row; nothing changes until the
+ * person approves the new and changed prices here. Unchanged items just get
+ * their "last seen" date moved up. Editor-only (RLS keeps each household to
+ * its own list).
+ */
+
+import { supabase } from '../supabase.js';
+import { prepImage, blobToBase64, invokeFunction } from '../reading.js';
+import { openCamera } from '../camera.js';
+import { fmtMoney, fmtChange, reviewRows, approvalWrites, filterPrices } from '../prices.js';
+
+const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+const today = () => new Date().toISOString().slice(0, 10);
+
+window.pricesPage = function pricesPage() {
+  return {
+    prices: [],
+    receipts: [],        // still waiting for review, newest first
+    chosen: {},          // receipt id -> row keys ticked for saving
+    files: [],           // [{ file, preview }] picked for the next receipt
+    search: '',
+    reading: false,
+    savingId: null,
+    error: '',
+    notice: '',
+    editing: null,       // { id, name, size, price } while a row is being edited
+    adding: { name: '', size: '', price: '' },
+    loading: true,
+
+    async init() {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { window.location.href = '/'; return; }
+      const { data: editor } = await supabase.rpc('is_editor');
+      if (!editor) { window.location.href = '/'; return; }
+      await this.load();
+      this.loading = false;
+    },
+
+    async load() {
+      const [{ data: prices, error: pe }, { data: receipts, error: re }] = await Promise.all([
+        supabase.from('prices').select('id, name, size, price, seen_on').order('name'),
+        supabase.from('receipts').select('id, store, purchased_on, items, created_at').eq('status', 'review').order('created_at', { ascending: false }),
+      ]);
+      if (pe || re) { this.error = "Couldn't load prices: " + (pe || re).message; return; }
+      this.prices = prices || [];
+      this.receipts = receipts || [];
+      for (const r of this.receipts) if (!this.chosen[r.id]) this.chosen[r.id] = this.defaultChosen(r);
+    },
+
+    fmtMoney,
+    fmtChange,
+
+    get shown() { return filterPrices(this.prices, this.search); },
+
+    seenLabel(date) {
+      if (!date) return '';
+      return new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+    },
+
+    // ── adding a receipt ──
+    addFiles(list) {
+      const picked = [...(list || [])];
+      const ok = picked.filter((f) => f.type.startsWith('image/') || isPdf(f));
+      this.error = ok.length < picked.length ? 'Only photos, screenshots and PDFs can be read.' : '';
+      for (const file of ok) this.files.push({ file, preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : null });
+    },
+    removeFile(i) {
+      const [gone] = this.files.splice(i, 1);
+      if (gone?.preview) URL.revokeObjectURL(gone.preview);
+    },
+    async takePhotos() {
+      this.addFiles(await openCamera());
+    },
+
+    /** Read the picked files as one receipt; it appears below for review. */
+    async readReceipt() {
+      if (!this.files.length || this.reading) return;
+      this.reading = true;
+      this.error = '';
+      this.notice = '';
+      try {
+        const images = [];
+        for (const { file } of this.files) {
+          if (isPdf(file)) images.push({ imageBase64: await blobToBase64(file), mimeType: 'application/pdf' });
+          else {
+            const { base64, mimeType } = await prepImage(file);
+            images.push({ imageBase64: base64, mimeType });
+          }
+        }
+        const saved = await invokeFunction('read-receipt', { images });
+        this.chosen[saved.id] = this.defaultChosen(saved);
+        this.receipts = [saved, ...this.receipts];
+        for (const f of this.files) if (f.preview) URL.revokeObjectURL(f.preview);
+        this.files = [];
+      } catch (e) {
+        this.error = /busy/i.test(e.message || '')
+          ? 'The reader is busy right now — try again in a moment.'
+          : /no items|couldn't find any items/i.test(e.message || '')
+            ? "Couldn't find any items in that. Try a clearer screenshot or the order PDF."
+            : "Couldn't read that receipt just now. Please try again.";
+      }
+      this.reading = false;
+    },
+
+    // ── reviewing a receipt ──
+    rows(receipt) { return reviewRows(receipt.items, this.prices); },
+    defaultChosen(receipt) {
+      return reviewRows(receipt.items, this.prices).filter((r) => r.kind !== 'same').map((r) => r.key);
+    },
+    isChosen(receipt, key) { return (this.chosen[receipt.id] || []).includes(key); },
+    toggleChosen(receipt, key) {
+      const list = this.chosen[receipt.id] || [];
+      this.chosen[receipt.id] = list.includes(key) ? list.filter((k) => k !== key) : [...list, key];
+    },
+    toReview(receipt) { return this.rows(receipt).filter((r) => r.kind !== 'same'); },
+    sameCount(receipt) { return this.rows(receipt).filter((r) => r.kind === 'same').length; },
+    saveLabel(receipt) {
+      const n = (this.chosen[receipt.id] || []).length;
+      return n ? `Save ${n} ${n === 1 ? 'price' : 'prices'}` : 'Done';
+    },
+
+    async approve(receipt) {
+      if (this.savingId) return;
+      this.savingId = receipt.id;
+      this.error = '';
+      const { updates, inserts } = approvalWrites(this.rows(receipt), this.chosen[receipt.id] || [], receipt.purchased_on || today());
+      try {
+        for (const u of updates) {
+          const { error } = await supabase.from('prices').update({ price: u.price, seen_on: u.seen_on }).eq('id', u.id);
+          if (error) throw error;
+        }
+        if (inserts.length) {
+          const { error } = await supabase.from('prices').insert(inserts);
+          if (error) throw error;
+        }
+        const { error } = await supabase.from('receipts').update({ status: 'done' }).eq('id', receipt.id);
+        if (error) throw error;
+        const n = updates.length + inserts.length;
+        this.notice = `Saved ${n} ${n === 1 ? 'price' : 'prices'}.`;
+        await this.load();
+      } catch (e) {
+        this.error = "Couldn't save those prices: " + (e.message || '');
+      }
+      this.savingId = null;
+    },
+
+    async discard(receipt) {
+      const { error } = await supabase.from('receipts').update({ status: 'discarded' }).eq('id', receipt.id);
+      if (error) { this.error = "Couldn't discard it: " + error.message; return; }
+      this.receipts = this.receipts.filter((r) => r.id !== receipt.id);
+    },
+
+    // ── editing the list by hand ──
+    startEdit(p) { this.editing = { id: p.id, name: p.name, size: p.size ?? '', price: p.price }; },
+    async saveEdit() {
+      const e = this.editing;
+      const price = Number(e.price);
+      if (!e.name.trim() || !(price >= 0)) { this.error = 'A price needs a name and an amount.'; return; }
+      const { error } = await supabase.from('prices')
+        .update({ name: e.name.trim(), size: e.size.trim() || null, price }).eq('id', e.id);
+      if (error) { this.error = "Couldn't save: " + error.message; return; }
+      this.editing = null;
+      await this.load();
+    },
+    async remove(p) {
+      if (!window.confirm(`Remove ${p.name} from your prices?`)) return;
+      const { error } = await supabase.from('prices').delete().eq('id', p.id);
+      if (error) { this.error = "Couldn't remove it: " + error.message; return; }
+      this.prices = this.prices.filter((x) => x.id !== p.id);
+    },
+    async addPrice() {
+      const a = this.adding;
+      const price = Number(a.price);
+      if (!a.name.trim() || a.price === '' || !(price >= 0)) { this.error = 'A price needs a name and an amount.'; return; }
+      const { error } = await supabase.from('prices').insert({ name: a.name.trim(), size: a.size.trim() || null, price, seen_on: today() });
+      if (error) {
+        this.error = /duplicate/i.test(error.message) ? 'That item and size is already on your list.' : "Couldn't add it: " + error.message;
+        return;
+      }
+      this.adding = { name: '', size: '', price: '' };
+      this.error = '';
+      await this.load();
+    },
+  };
+};

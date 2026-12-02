@@ -234,6 +234,65 @@ alter table public.recipes
     check (nutrition_source is null or nutrition_source in ('gemini','manual')),
   add column if not exists nutrition_updated_at timestamptz;
 
+-- ── Prices and receipts ────────────────────────────────────────────────────
+-- Grocery prices for costing recipes, kept per "price book": a household
+-- shares one ('household:<label>'), someone without a household has their own
+-- (their email). Filled from receipts: read-receipt reads screenshots into a
+-- receipts row of proposed changes, and the person approves them on the
+-- Prices page. Receipt images are never stored.
+create or replace function public.my_price_book()
+returns text
+language sql
+security definer
+set search_path = ''
+as $$
+  select case when me.household is not null then 'household:' || me.household else lower(me.email) end
+  from public.allowed_emails me
+  where lower(me.email) = lower(coalesce(auth.email(), ''));
+$$;
+revoke all on function public.my_price_book() from public, anon;
+grant execute on function public.my_price_book() to authenticated;
+
+create table if not exists public.prices (
+    id         bigint generated always as identity primary key,
+    book       text not null default public.my_price_book(),
+    name       text not null check (btrim(name) <> ''),   -- "Great Value Black Beans"
+    size       text,                                     -- "15 oz can", "per lb"
+    price      numeric(10,2) not null check (price >= 0),
+    store      text not null default 'Walmart',
+    seen_on    date not null default current_date,       -- date of the receipt it came from
+    created_by text default auth.email(),
+    updated_at timestamptz not null default now()
+);
+create unique index if not exists prices_book_item_idx on public.prices (book, lower(name), lower(coalesce(size, '')));
+drop trigger if exists prices_set_updated_at on public.prices;
+create trigger prices_set_updated_at before update on public.prices
+    for each row execute function public.set_updated_at();
+alter table public.prices enable row level security;
+
+create table if not exists public.receipts (
+    id           bigint generated always as identity primary key,
+    book         text not null default public.my_price_book(),
+    store        text not null default 'Walmart',
+    purchased_on date,
+    -- [{ name, size, qty, price, match_id }] as read; approved on the Prices page
+    items        jsonb not null default '[]'::jsonb,
+    status       text not null default 'review' check (status in ('review', 'done', 'discarded')),
+    created_by   text default auth.email(),
+    created_at   timestamptz not null default now()
+);
+alter table public.receipts enable row level security;
+
+-- Editors see and change only their own price book.
+drop policy if exists prices_book on public.prices;
+create policy prices_book on public.prices for all to authenticated
+    using (public.is_editor() and book = public.my_price_book())
+    with check (public.is_editor() and book = public.my_price_book());
+drop policy if exists receipts_book on public.receipts;
+create policy receipts_book on public.receipts for all to authenticated
+    using (public.is_editor() and book = public.my_price_book())
+    with check (public.is_editor() and book = public.my_price_book());
+
 -- ── Bulk add review ────────────────────────────────────────────────────────
 -- Bulk add saves each recipe as soon as it is read, before anyone has checked
 -- it; needs_review marks those until an editor saves them from the edit form
