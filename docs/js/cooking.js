@@ -9,6 +9,7 @@
  */
 
 import { macroSplit } from './nutrition.js';
+import { plantCount } from './plants.js';
 
 const UF = { '½': .5, '⅓': 1/3, '⅔': 2/3, '¼': .25, '¾': .75, '⅕': .2, '⅖': .4, '⅗': .6, '⅘': .8, '⅙': 1/6, '⅚': 5/6, '⅛': .125, '⅜': .375, '⅝': .625, '⅞': .875 };
 const UFC = '½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞';
@@ -185,6 +186,23 @@ export function collectTags(list) {
   return [...seen].sort((a, b) => a.localeCompare(b));
 }
 
+/** A recipe's tags with `tag` added (at the end) or removed, without repeats. */
+export function withTag(tags, tag, on) {
+  const rest = (tags || []).filter((t) => t !== tag);
+  return on ? [...rest, tag] : rest;
+}
+
+/**
+ * The tag to use for what was typed into "Add a tag": trimmed and with spaces
+ * squeezed, and spelled like an existing tag when it matches one ignoring case,
+ * so "Chili" doesn't become a second "chili". Empty input gives ''.
+ */
+export function tagFromInput(text, existing = []) {
+  const t = String(text ?? '').trim().replace(/\s+/g, ' ');
+  if (!t) return '';
+  return existing.find((e) => e.toLowerCase() === t.toLowerCase()) ?? t;
+}
+
 // Browse filter choices. `test` gets minutes (or null when the recipe has no time).
 export const TOTAL_TIME_CHOICES = [
   { value: '', label: 'Any' },
@@ -200,6 +218,29 @@ export const PREP_TIME_CHOICES = [
   { value: 'u60', label: 'Under 1 hr', test: (m) => m <= 60 },
 ];
 export const PROTEIN_CHOICES = [0, 25, 40, 50];
+// `test` gets calories per serving.
+export const CALORIE_CHOICES = [
+  { value: '', label: 'Any' },
+  { value: 'u400', label: 'Under 400', test: (c) => c < 400 },
+  { value: '400-500', label: '400–500', test: (c) => c >= 400 && c <= 500 },
+  { value: 'o500', label: 'Over 500', test: (c) => c > 500 },
+];
+export const PLANT_CHOICES = [0, 5, 8, 10];
+
+/**
+ * Split a search into words to find and words to leave out. A leading "-"
+ * leaves a word out; quotes keep a phrase together: `chicken -"cottage cheese"`.
+ */
+export function parseSearch(search) {
+  const include = [];
+  const exclude = [];
+  for (const m of String(search ?? '').toLowerCase().matchAll(/(-?)(?:"([^"]*)"|(\S+))/g)) {
+    const term = (m[2] ?? m[3] ?? '').trim();
+    if (!term || term === '-') continue;
+    (m[1] ? exclude : include).push(term);
+  }
+  return { include, exclude };
+}
 
 /** Prep + cook minutes, or null when neither is known. */
 export function totalMinutes(r) {
@@ -213,31 +254,37 @@ export function proteinPct(r) {
   return macroSplit(r)?.protein.pct ?? null;
 }
 
-/** A time filter passes when it is off, or the recipe has the time and it fits. */
-function fitsTime(choices, value, minutes) {
+/** A bucket filter passes when it is off, or the recipe has the value and it fits. */
+function fitsChoice(choices, value, n) {
   const choice = choices.find((c) => c.value === value);
   if (!choice?.test) return true;
-  return minutes != null && choice.test(minutes);
+  return n != null && choice.test(n);
 }
 
 export function filterRecipes(all, {
   search = '', activeTags = [], favoritesOnly = false, reviewOnly = false, sort = 'oldest', owner = 'all', mine = [],
-  totalTime = '', prepTime = '', minProtein = 0,
+  totalTime = '', prepTime = '', minProtein = 0, calories = '', minPlants = 0,
 } = {}) {
-  // Multi-term AND search: every whitespace-separated term must appear somewhere
-  // (title, description, ingredients, or tags), in any order. "flour sugar" finds
-  // recipes containing both.
-  const terms = String(search).toLowerCase().split(/\s+/).filter(Boolean);
+  // Multi-term AND search: every term must appear somewhere (title, description,
+  // ingredients, or tags), in any order. "flour sugar" finds recipes containing
+  // both. "-mushroom" leaves out recipes with mushroom in their ingredients.
+  const { include, exclude } = parseSearch(search);
   let list = filterByOwner(all, owner, mine).filter((r) => {
     if (favoritesOnly && !r.is_favorite) return false;
     if (reviewOnly && !r.needs_review) return false;
-    if (!fitsTime(TOTAL_TIME_CHOICES, totalTime, totalMinutes(r))) return false;
-    if (!fitsTime(PREP_TIME_CHOICES, prepTime, Number(r.prep_time_minutes) || null)) return false;
+    if (!fitsChoice(TOTAL_TIME_CHOICES, totalTime, totalMinutes(r))) return false;
+    if (!fitsChoice(PREP_TIME_CHOICES, prepTime, Number(r.prep_time_minutes) || null)) return false;
     if (minProtein && !((proteinPct(r) ?? -1) >= minProtein)) return false;
+    if (!fitsChoice(CALORIE_CHOICES, calories, macroSplit(r)?.calories ?? null)) return false;
+    if (minPlants && plantCount(r.ingredients).total < minPlants) return false;
     if (activeTags.length && !activeTags.every((t) => (r.tags || []).includes(t))) return false;
-    if (!terms.length) return true;
+    if (exclude.length) {
+      const ingredients = (r.ingredients || []).join(' ').toLowerCase();
+      if (exclude.some((t) => ingredients.includes(t))) return false;
+    }
+    if (!include.length) return true;
     const hay = [r.title || '', r.description || '', ...(r.ingredients || []), ...(r.tags || [])].join(' ').toLowerCase();
-    return terms.every((t) => hay.includes(t));
+    return include.every((t) => hay.includes(t));
   });
   if (sort === 'az') list = [...list].sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
   else if (sort === 'newest') list = [...list].reverse();

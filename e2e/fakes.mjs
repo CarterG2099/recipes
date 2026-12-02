@@ -52,9 +52,13 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *   urlError   — import-url fails with this message (or (body) => message|null)
  *   photoError — import-photo fails with this message (or (body) => message|null)
  *   recipes    — rows for the browse list and for ?id= lookups (SAVED is id 31)
+ *   admin      — whether the signed-in editor is an admin (admins may edit anything)
+ *   estimate   — what estimate-nutrition returns (or (body) => reply); an `error` key fails it
  */
-export async function setUp(page, { draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED] } = {}) {
-  const calls = { imports: [], photoReads: [], uploads: [], inserts: [], updates: [] };
+export async function setUp(page, {
+  draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED], admin = true, estimate = null,
+} = {}) {
+  const calls = { imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [] };
   const user = { id: 'u1', email: EMAIL, aud: 'authenticated', role: 'authenticated' };
   const session = {
     access_token: fakeJwt(), refresh_token: 'r', token_type: 'bearer',
@@ -88,7 +92,15 @@ export async function setUp(page, { draft = DRAFT, urlError = null, photoError =
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: cors, body: '' });
     const { pathname, searchParams } = new URL(req.url());
 
-    if (pathname === '/rest/v1/rpc/is_editor' || pathname === '/rest/v1/rpc/is_admin') return json(route, true);
+    if (pathname === '/rest/v1/rpc/is_editor') return json(route, true);
+    if (pathname === '/rest/v1/rpc/is_admin') return json(route, admin);
+    if (pathname === '/functions/v1/estimate-nutrition') {
+      const body = req.postDataJSON();
+      calls.estimates.push(body);
+      const reply = pick(estimate, body);
+      if (reply?.error) return json(route, reply, 502);
+      return json(route, reply);
+    }
     if (pathname === '/rest/v1/rpc/my_household') return json(route, []);
     if (pathname === '/auth/v1/user') return json(route, user);
     if (pathname === '/functions/v1/import-url') {

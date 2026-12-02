@@ -8,6 +8,7 @@ import { supabase } from '../supabase.js';
 import { fmtFrac, transform, convertTemps, segmentStep, fmtClock } from '../cooking.js';
 import { nutritionLine, hasNutrition } from '../nutrition.js';
 import { canEditRecipe } from '../access.js';
+import { tagSheet } from '../tag-sheet.js';
 
 function beep() {
   try {
@@ -22,6 +23,7 @@ function beep() {
 
 window.recipePage = function recipePage() {
   return {
+    ...tagSheet(),
     recipe: null,
     loading: true,
     error: null,

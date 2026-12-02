@@ -70,6 +70,21 @@ export function nutritionLine(row) {
 }
 
 /**
+ * The recipes columns to save from an estimate-nutrition reply, or null when it
+ * has no per-serving numbers (it couldn't tell how many servings). Saved as
+ * the estimator's (nutrition_source 'gemini') so the edit form labels it.
+ */
+export function estimateUpdate(estimate, now = new Date()) {
+  const per = estimate?.per_serving;
+  if (!per) return null;
+  const out = { servings_count: estimate.servings_count ?? null };
+  for (const m of MACROS) out[m] = per[m] == null ? null : Math.round(Number(per[m]) * 10) / 10;
+  out.nutrition_source = 'gemini';
+  out.nutrition_updated_at = now.toISOString();
+  return out;
+}
+
+/**
  * Each macro's share of the calories in a serving, for the browse list.
  *
  * Protein and carbs are 4 kcal a gram, fat 9. Shares are of the stated

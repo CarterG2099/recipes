@@ -74,6 +74,23 @@
           </template>
         </div>
       </div>
+      <div class="filter-group" role="group" aria-label="Calories per serving">
+        <span class="filter-label">🔥 Calories per serving</span>
+        <div class="filter-chips">
+          <template x-for="c in calorieChoices" :key="c.value">
+            <button type="button" class="tag-chip" :class="{ active: calorieFilter === c.value }" @click="calorieFilter = c.value" x-text="c.label"></button>
+          </template>
+        </div>
+      </div>
+      <div class="filter-group" role="group" aria-label="Plants">
+        <span class="filter-label">🌱 Plants</span>
+        <div class="filter-chips">
+          <template x-for="n in plantChoices" :key="n">
+            <button type="button" class="tag-chip" :class="{ active: minPlants === n }" @click="minPlants = n" x-text="n ? `${n}+` : 'Any'"></button>
+          </template>
+        </div>
+      </div>
+      <p class="filter-hint">Tip: type <strong>-mushroom</strong> (or <strong>-"cottage cheese"</strong>) in the search to leave out recipes with it.</p>
       <button type="button" class="filters-clear" x-show="activeFilterCount" @click="clearFilters()">Clear filters</button>
     </div>
 
@@ -119,19 +136,48 @@
                 <span class="macro-p" :style="`width:${r.macros?.protein.pct}%`"></span><span class="macro-c" :style="`width:${r.macros?.carbs.pct}%`"></span><span class="macro-f" :style="`width:${r.macros?.fat.pct}%`"></span>
               </div>
             </div>
+            <div class="row-calc" x-show="!r.macros && canEdit(r) && r.ingredients?.length">
+              <button type="button" class="calc-btn" @click.prevent.stop="calcMacros(r)" :disabled="r.calculating">
+                <span x-show="!r.calculating">🧮 Calculate macros</span>
+                <span x-show="r.calculating"><span class="spinner" style="width:12px;height:12px;border-width:2px;"></span> Calculating…</span>
+              </button>
+              <span class="calc-error" x-show="r.calcError" x-text="r.calcError"></span>
+            </div>
             <div class="row-plants" x-show="r.plants.total" :title="plantNames(r)">
               <span class="plant-chip plant-total" x-text="`🌱 ${r.plants.total} ${r.plants.total === 1 ? 'plant' : 'plants'}`"></span>
               <template x-for="c in plantChips(r)" :key="c.key">
                 <span class="plant-chip" :class="`plant-${c.key}`" x-text="`${c.emoji} ${c.label}`"></span>
               </template>
             </div>
-            <div class="row-tags" x-show="r.tags && r.tags.length">
+            <div class="row-tags" x-show="(r.tags && r.tags.length) || canEdit(r)">
               <template x-for="tag in r.tags" :key="tag"><span class="ct" x-text="tag"></span></template>
+              <button type="button" class="tag-edit-btn" x-show="canEdit(r)" @click.prevent.stop="openTags(r)" :aria-label="`Edit tags for ${r.title}`">🏷 Tags</button>
             </div>
           </div>
           <span class="row-meta" x-text="metaLine(r)"></span>
         </a>
       </template>
+    </div>
+
+    <!-- tag-sheet: change a recipe's tags here (tag-sheet.js) -->
+    <div class="tag-sheet-backdrop" x-show="tagging" x-cloak x-transition.opacity @click="closeTags()"></div>
+    <div class="tag-sheet" role="dialog" aria-modal="true" aria-labelledby="tag-sheet-title" x-show="tagging" x-cloak
+         x-transition @keydown.escape.window="closeTags()">
+      <div class="tag-sheet-head">
+        <h2 id="tag-sheet-title" x-text="`Tags for ${tagging?.title ?? ''}`"></h2>
+        <button type="button" class="btn-soft btn-soft--sm" @click="closeTags()">Done</button>
+      </div>
+      <div class="tag-sheet-chips">
+        <template x-for="t in tagOptions" :key="t">
+          <button type="button" class="tag-chip" :class="{ active: hasTag(t) }" :aria-pressed="hasTag(t)"
+                  @click="setTag(t, !hasTag(t))" :disabled="tagSaving" x-text="(hasTag(t) ? '✓ ' : '') + t"></button>
+        </template>
+      </div>
+      <form class="tag-sheet-add" @submit.prevent="addTag()">
+        <input class="input" type="text" x-model="tagDraft" placeholder="New tag…" aria-label="New tag">
+        <button type="submit" class="btn-soft" :disabled="!tagDraft.trim() || tagSaving">Add</button>
+      </form>
+      <div class="calc-error" x-show="tagError" x-text="tagError"></div>
     </div>
   </main>
 
