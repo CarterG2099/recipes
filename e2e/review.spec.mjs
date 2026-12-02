@@ -68,14 +68,14 @@ test('recipe and edit pages call prep time "Hands-on"', async ({ page }) => {
 
 test('recipe page: Ounces shows liquids in fl oz and weights in oz, and follows the batch size', async ({ page }) => {
   await setUp(page, { recipes: [{ ...recipe(31, 'White Chicken Chili', false),
-    ingredients: ['3 cups chicken broth', '3 lb chicken breast', '2 tbsp lime juice'] }] });
+    ingredients: ['3 cups chicken broth', '3 lb chicken breast', '2 tbsp lime juice', '4 poblano peppers, diced'] }] });
   await page.goto(`${ORIGIN}/recipe.html?id=31`);
   const items = page.locator('.ingredient-list li > span');
   const rows = page.locator('.ingredient-list li');
-  await expect(items).toHaveText(['3 cups chicken broth', '3 lb chicken breast', '2 tbsp lime juice']);
+  await expect(items).toHaveText(['3 cups chicken broth', '3 lb chicken breast', '2 tbsp lime juice', '4 poblano peppers, diced']);
 
   await page.getByRole('button', { name: 'Ounces', exact: true }).click();
-  await expect(items).toHaveText(['24 fl oz chicken broth', '48 oz chicken breast', '2 tbsp lime juice']);
+  await expect(items).toHaveText(['24 fl oz chicken broth', '48 oz chicken breast', '2 tbsp lime juice', '4 poblano peppers, diced (~16 oz)']);
 
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'More', exact: true }).click();
@@ -88,13 +88,13 @@ test('recipe page: Ounces shows liquids in fl oz and weights in oz, and follows 
 
 test('recipe page: ⇄ switches one ingredient\'s units without ticking it off, and the main switch resets it', async ({ page }) => {
   await setUp(page, { recipes: [{ ...recipe(31, 'White Chicken Chili', false),
-    ingredients: ['3 cups chicken broth', '3 lb chicken breast', '1 onion, diced'] }] });
+    ingredients: ['3 cups chicken broth', '3 lb chicken breast', '3 eggs'] }] });
   await page.goto(`${ORIGIN}/recipe.html?id=31`);
   const items = page.locator('.ingredient-list li > span');
   const rows = page.locator('.ingredient-list li');
   const swap = (i) => rows.nth(i).getByRole('button', { name: /Switch units/ });
   await expect(items.first()).toHaveText(/3 cups chicken broth/);
-  await expect(swap(2)).toBeHidden();   // "1 onion" has nothing to switch
+  await expect(swap(2)).toBeHidden();   // "3 eggs" has nothing to switch
 
   await swap(0).click();
   await expect(items.nth(0)).toHaveText(/^24 fl oz chicken broth/);
