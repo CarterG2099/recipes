@@ -299,3 +299,13 @@ create policy receipts_book on public.receipts for all to authenticated
 -- or marks them reviewed. recipes_editor_update already governs it.
 alter table public.recipes
   add column if not exists needs_review boolean not null default false;
+
+-- ── Ingredient items ───────────────────────────────────────────────────────
+-- Each line of `ingredients`, read into { qty, unit, size, name, staple } by
+-- docs/js/ingredients.js when a recipe is saved, so Plates can build shopping
+-- lists without asking an AI to split the text. One entry per line, same
+-- order; null for a line that isn't an ingredient ("For the sauce:") or that
+-- couldn't be read. Null for the whole column until a recipe is parsed. The
+-- text array stays the source for display, scaling and search.
+alter table public.recipes
+  add column if not exists ingredient_items jsonb;

@@ -211,7 +211,38 @@
           <template x-for="(ing, i) in form.ingredients" :key="i">
             <div class="line-row">
               <span class="drag-handle" title="Drag to reorder">⠿</span>
-              <input class="input" type="text" x-model="form.ingredients[i]" placeholder="1 cup flour">
+              <div class="line-main">
+                <input class="input" type="text" x-model="form.ingredients[i]" placeholder="1 cup flour">
+                <!-- What this line was read as, for shopping lists. Tap to correct it. -->
+                <button type="button" class="item-read" x-show="itemLabel(ing) && !isEditingItem(ing)"
+                        :class="{ unread: !itemFor(ing)?.name, fixed: isFixed(ing) }" @click="openItemEdit(ing)"
+                        :aria-label="`Read as: ${itemLabel(ing)}. Tap to correct.`">
+                  <span x-text="itemLabel(ing) + (isFixed(ing) ? ' · fixed by hand' : '')"></span>
+                </button>
+                <div class="item-edit" x-show="isEditingItem(ing)" x-cloak>
+                  <label>Amount <input class="input" type="number" step="any" min="0" :value="itemEditing?.qty" @input="itemEditing.qty = $event.target.value"></label>
+                  <label>Unit
+                    <select class="input" @change="itemEditing.unit = $event.target.value">
+                      <option value="" :selected="!itemEditing?.unit">—</option>
+                      <template x-for="u in units" :key="u"><option :value="u" :selected="itemEditing?.unit === u" x-text="u"></option></template>
+                    </select>
+                  </label>
+                  <label>Size <input class="input" type="number" step="any" min="0" :value="itemEditing?.sizeQty" @input="itemEditing.sizeQty = $event.target.value"></label>
+                  <label>Size unit
+                    <select class="input" @change="itemEditing.sizeUnit = $event.target.value">
+                      <option value="" :selected="!itemEditing?.sizeUnit">—</option>
+                      <template x-for="u in units" :key="u"><option :value="u" :selected="itemEditing?.sizeUnit === u" x-text="u"></option></template>
+                    </select>
+                  </label>
+                  <label class="item-edit-name">Name <input class="input" type="text" :value="itemEditing?.name" @input="itemEditing.name = $event.target.value" placeholder="great northern bean"></label>
+                  <label class="item-edit-staple"><input type="checkbox" :checked="itemEditing?.staple" @change="itemEditing.staple = $event.target.checked"> Staple (salt, oil, spices)</label>
+                  <div class="item-edit-actions">
+                    <button type="button" class="btn-soft btn-soft--sm" x-show="isFixed(ing)" @click="resetItem(ing)">Undo fix</button>
+                    <button type="button" class="btn-soft btn-soft--sm" @click="itemEditing = null">Cancel</button>
+                    <button type="button" class="btn-soft btn-soft--sm" @click="saveItemEdit()">Done</button>
+                  </div>
+                </div>
+              </div>
               <button class="row-remove" @click="form.ingredients.splice(i, 1)" title="Remove">✕</button>
             </div>
           </template>
