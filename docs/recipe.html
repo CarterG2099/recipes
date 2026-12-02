@@ -70,8 +70,10 @@
       <p class="text-muted" x-show="recipe?.description" x-text="recipe?.description" style="line-height:1.55; margin-top:0;"></p>
 
       <div class="cardtags" style="margin-bottom:var(--space-6);">
-        <template x-for="tag in (recipe?.tags || [])" :key="tag"><span class="badge" x-text="tag"></span></template>
-        <button type="button" class="tag-edit-btn" x-cloak x-show="canEdit" @click="openTags(recipe)">🏷 Tags</button>
+        <template x-for="tag in (recipe?.tags || [])" :key="tag">
+          <span class="badge"><span x-text="tag"></span><button type="button" class="ct-x" x-show="canEdit" @click="removeTag(recipe, tag)" :aria-label="`Remove tag ${tag}`">×</button></span>
+        </template>
+        <button type="button" class="badge ct-add" x-cloak x-show="canEdit" @click="openTagPicker(recipe, $event)" aria-label="Add a tag">+</button>
       </div>
 
       <div class="recipe-notes" x-show="hasNutrition" x-cloak>
@@ -141,25 +143,23 @@
       </div>
     </article>
 
-    <!-- tag-sheet: change a recipe's tags here (tag-sheet.js) -->
-    <div class="tag-sheet-backdrop" x-show="tagging" x-cloak x-transition.opacity @click="closeTags()"></div>
-    <div class="tag-sheet" role="dialog" aria-modal="true" aria-labelledby="tag-sheet-title" x-show="tagging" x-cloak
-         x-transition @keydown.escape.window="closeTags()">
-      <div class="tag-sheet-head">
-        <h2 id="tag-sheet-title" x-text="`Tags for ${tagging?.title ?? ''}`"></h2>
-        <button type="button" class="btn-soft btn-soft--sm" @click="closeTags()">Done</button>
-      </div>
-      <div class="tag-sheet-chips">
-        <template x-for="t in tagOptions" :key="t">
-          <button type="button" class="tag-chip" :class="{ active: hasTag(t) }" :aria-pressed="hasTag(t)"
-                  @click="setTag(t, !hasTag(t))" :disabled="tagSaving" x-text="(hasTag(t) ? '✓ ' : '') + t"></button>
+    <!-- tag-picker: the "+" tag dropdown (tag-sheet.js) -->
+    <!-- One element shows and hides both, so a tap outside can never land before the catcher is there. -->
+    <div x-show="tagging" x-cloak @keydown.escape.window="closeTagPicker()">
+    <div class="tag-picker-catch" @click="closeTagPicker()"></div>
+    <div class="tag-picker" role="dialog" aria-label="Add a tag" :style="`top:${tagPos.top}px; left:${tagPos.left}px`">
+      <input x-ref="tagSearch" class="input" type="text" placeholder="Search or make a tag…" aria-label="Search tags"
+             x-model="tagQuery" @input="tagActive = 0" autocomplete="off"
+             @keydown.arrow-down.prevent="moveTagActive(1)" @keydown.arrow-up.prevent="moveTagActive(-1)"
+             @keydown.enter.prevent="pickTag()" @keydown.escape.prevent="closeTagPicker()">
+      <ul class="tag-picker-list" role="listbox" aria-label="Tags">
+        <template x-for="(c, i) in tagChoices()" :key="c.label">
+          <li role="option" :aria-selected="i === tagActive" :class="{ active: i === tagActive, create: c.isNew }"
+              @mouseenter="tagActive = i" @click="pickTag(c)" x-text="c.label"></li>
         </template>
-      </div>
-      <form class="tag-sheet-add" @submit.prevent="addTag()">
-        <input class="input" type="text" x-model="tagDraft" placeholder="New tag…" aria-label="New tag">
-        <button type="submit" class="btn-soft" :disabled="!tagDraft.trim() || tagSaving">Add</button>
-      </form>
-      <div class="calc-error" x-show="tagError" x-text="tagError"></div>
+      </ul>
+      <p class="tag-picker-empty" x-show="!tagChoices().length">No other tags yet — type one to make it.</p>
+    </div>
     </div>
 
     <!-- Cook mode: one big step at a time -->

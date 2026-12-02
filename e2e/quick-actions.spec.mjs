@@ -48,7 +48,7 @@ test('browse: no Calculate button without ingredients, or on someone else\'s rec
   await page.getByRole('button', { name: 'Others' }).click();
   await expect(row(page, 'Someone Else Soup')).toBeVisible();
   await expect(row(page, 'Someone Else Soup').getByRole('button', { name: /Calculate macros/ })).toBeHidden();
-  await expect(row(page, 'Someone Else Soup').getByRole('button', { name: /Edit tags/ })).toBeHidden();
+  await expect(row(page, 'Someone Else Soup').getByRole('button', { name: /Add a tag to/ })).toBeHidden();
   await page.getByRole('button', { name: 'Mine' }).click();
   await expect(row(page, 'Mystery Dish').getByRole('button', { name: /Calculate macros/ })).toBeHidden();
   await expect(row(page, 'Turkey Chili').getByRole('button', { name: /Calculate macros/ })).toBeVisible();
@@ -74,50 +74,94 @@ test('browse: a failed estimate shows a message on the row', async ({ page }) =>
   expect(calls.updates).toEqual([]);
 });
 
-test('browse: Tags opens a menu of every tag; tapping one saves it, and a new one can be added', async ({ page }) => {
+const tagsOf = (scope, cls = '.ct') => scope.locator(`${cls}:not(.ct-add)`);
+const picker = (page) => page.getByRole('dialog', { name: 'Add a tag' });
+
+test('browse: tags show on each row; "+" opens a searchable dropdown that adds a tag without leaving the page', async ({ page }) => {
   const calls = await setUp(page, { recipes: [NO_MACROS, HAS_MACROS] });
   await page.goto(`${ORIGIN}/`);
-  await row(page, 'Turkey Chili').getByRole('button', { name: 'Edit tags for Turkey Chili' }).click();
-  await expect(page).toHaveURL(`${ORIGIN}/`);
+  const r = row(page, 'Turkey Chili');
+  await expect(tagsOf(r)).toHaveText(['chili×']);
 
-  const sheet = page.getByRole('dialog', { name: 'Tags for Turkey Chili' });
-  await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole('button', { name: '✓ chili' })).toHaveAttribute('aria-pressed', 'true');
-  await sheet.getByRole('button', { name: 'potential' }).click();
-  await expect(sheet.getByRole('button', { name: '✓ potential' })).toBeVisible();
+  await r.getByRole('button', { name: 'Add a tag to Turkey Chili' }).click();
+  await expect(page).toHaveURL(`${ORIGIN}/`);
+  await expect(picker(page)).toBeVisible();
+  const search = picker(page).getByLabel('Search tags');
+  await expect(search).toBeFocused();
+  // Offers tags in use that this recipe doesn't have yet.
+  await expect(picker(page).getByRole('option')).toHaveText(['potential']);
+
+  await search.fill('pot');
+  await search.press('Enter');
+  await expect(picker(page)).toBeHidden();
+  await expect(tagsOf(r)).toHaveText(['chili×', 'potential×']);
   await expect.poll(() => calls.updates.length).toBe(1);
   expect(calls.updates[0]).toEqual({ id: 'eq.50', body: { tags: ['chili', 'potential'] } });
-
-  // Typing an existing tag in another case reuses it rather than making a second one.
-  await sheet.getByLabel('New tag').fill('CHILI');
-  await sheet.getByRole('button', { name: 'Add' }).click();
-  await sheet.getByLabel('New tag').fill('  weeknight  ');
-  await sheet.getByRole('button', { name: 'Add' }).click();
-  await expect.poll(() => calls.updates.length).toBe(2);
-  expect(calls.updates[1]).toEqual({ id: 'eq.50', body: { tags: ['chili', 'potential', 'weeknight'] } });
-
-  await sheet.getByRole('button', { name: '✓ chili' }).click();
-  await expect.poll(() => calls.updates.length).toBe(3);
-  expect(calls.updates[2]).toEqual({ id: 'eq.50', body: { tags: ['potential', 'weeknight'] } });
-
-  await sheet.getByRole('button', { name: 'Done' }).click();
-  await expect(sheet).toBeHidden();
-  await expect(row(page, 'Turkey Chili').locator('.ct')).toHaveText(['potential', 'weeknight']);
 });
 
-test('recipe page: Tags menu saves straight away, and Delete is at the bottom', async ({ page }) => {
+test('browse: typing a new name offers to create it; an existing tag in another case is reused', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [NO_MACROS, HAS_MACROS] });
+  await page.goto(`${ORIGIN}/`);
+  const r = row(page, 'Turkey Chili');
+
+  await r.getByRole('button', { name: 'Add a tag to Turkey Chili' }).click();
+  await picker(page).getByLabel('Search tags').fill('  weeknight   meals ');
+  await picker(page).getByRole('option', { name: 'Create “weeknight meals”' }).click();
+  await expect.poll(() => calls.updates.length).toBe(1);
+  expect(calls.updates[0].body).toEqual({ tags: ['chili', 'weeknight meals'] });
+
+  await r.getByRole('button', { name: 'Add a tag to Turkey Chili' }).click();
+  await picker(page).getByLabel('Search tags').fill('POTENTIAL');
+  await expect(picker(page).getByRole('option')).toHaveText(['potential']);
+  await picker(page).getByLabel('Search tags').press('Enter');
+  await expect.poll(() => calls.updates.length).toBe(2);
+  expect(calls.updates[1].body).toEqual({ tags: ['chili', 'weeknight meals', 'potential'] });
+});
+
+test('browse: × removes a tag; Escape or a tap outside closes the dropdown without changes', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [NO_MACROS, HAS_MACROS] });
+  await page.goto(`${ORIGIN}/`);
+  const r = row(page, 'Turkey Chili');
+  await r.getByRole('button', { name: 'Remove tag chili from Turkey Chili' }).click();
+  await expect(tagsOf(r)).toHaveCount(0);
+  await expect(page).toHaveURL(`${ORIGIN}/`);
+  await expect.poll(() => calls.updates.length).toBe(1);
+  expect(calls.updates[0]).toEqual({ id: 'eq.50', body: { tags: [] } });
+
+  await r.getByRole('button', { name: 'Add a tag to Turkey Chili' }).click();
+  await expect(picker(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(picker(page)).toBeHidden();
+  await r.getByRole('button', { name: 'Add a tag to Turkey Chili' }).click();
+  await expect(picker(page)).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(picker(page)).toBeHidden();
+  expect(calls.updates).toHaveLength(1);
+});
+
+test('browse: someone else\'s recipe shows its tags but no + or ×', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...THEIRS, tags: ['soup'] }], admin: false });
+  await page.goto(`${ORIGIN}/`);
+  await page.getByRole('button', { name: 'Others' }).click();
+  const r = row(page, 'Someone Else Soup');
+  await expect(tagsOf(r)).toHaveText(['soup×']);
+  await expect(r.locator('.ct-x')).toBeHidden();
+  await expect(r.getByRole('button', { name: /Add a tag/ })).toBeHidden();
+});
+
+test('recipe page: the same + dropdown and ×, and Delete is at the bottom', async ({ page }) => {
   const calls = await setUp(page, { recipes: [HAS_MACROS, NO_MACROS] });
   await page.goto(`${ORIGIN}/recipe.html?id=51`);
   await expect(page.locator('.recipe-detail h1')).toHaveText('Lemon Chicken');
+  const tags = tagsOf(page.locator('.cardtags'), '.badge');
+  await expect(tags).toHaveText(['potential×']);
 
-  await page.getByRole('button', { name: /Tags/ }).click();
-  const sheet = page.getByRole('dialog', { name: 'Tags for Lemon Chicken' });
-  await sheet.getByRole('button', { name: '✓ potential' }).click();
-  await sheet.getByRole('button', { name: 'chili' }).click();
+  await page.getByRole('button', { name: 'Remove tag potential' }).click();
+  await page.getByRole('button', { name: 'Add a tag', exact: true }).click();
+  await picker(page).getByRole('option', { name: 'chili' }).click();
+  await expect(tags).toHaveText(['chili×']);
   await expect.poll(() => calls.updates.length).toBe(2);
   expect(calls.updates.map((u) => u.body)).toEqual([{ tags: [] }, { tags: ['chili'] }]);
-  await sheet.getByRole('button', { name: 'Done' }).click();
-  await expect(page.locator('.cardtags .badge')).toHaveText(['chili']);
 
   // Delete: gone from the top, at the end of the recipe, still asks first.
   await expect(page.locator('.recipe-detail .header-actions').getByRole('button', { name: /Delete/ })).toHaveCount(0);

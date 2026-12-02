@@ -193,6 +193,21 @@ export function withTag(tags, tag, on) {
 }
 
 /**
+ * What the "+" tag dropdown offers for `query`: tags in use that the recipe
+ * doesn't have yet and that contain the text (ignoring case), the ones starting
+ * with it first; and whether typing it would make a brand-new tag.
+ */
+export function tagSuggestions(allTags, current, query) {
+  const q = String(query ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const have = new Set((current || []).map((t) => t.toLowerCase()));
+  const options = (allTags || [])
+    .filter((t) => !have.has(t.toLowerCase()) && t.toLowerCase().includes(q))
+    .sort((a, b) => Number(!a.toLowerCase().startsWith(q)) - Number(!b.toLowerCase().startsWith(q)) || a.localeCompare(b));
+  const exists = (allTags || []).some((t) => t.toLowerCase() === q) || have.has(q);
+  return { options, create: q && !exists ? String(query).trim().replace(/\s+/g, ' ') : '' };
+}
+
+/**
  * The tag to use for what was typed into "Add a tag": trimmed and with spaces
  * squeezed, and spelled like an existing tag when it matches one ignoring case,
  * so "Chili" doesn't become a second "chili". Empty input gives ''.
