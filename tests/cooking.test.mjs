@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseQty, fmtFrac, transform, convertTemps, parseTimers, segmentStep, fmtClock, filterRecipes,
-  filterByOwner, collectTags, totalMinutes, proteinPct, parseSearch, withTag, tagFromInput, tagSuggestions,
+  filterByOwner, collectTags, totalMinutes, proteinPct, parseSearch, withTag, tagFromInput, tagSuggestions, nextUnitSystem,
 } from '../docs/js/cooking.js';
 
 test('parseQty: integers, decimals, fractions, unicode, mixed', () => {
@@ -69,6 +69,37 @@ test('transform: scaling, with and without conversion', () => {
   assert.equal(transform('1 cup flour', 2, 'us'), '2 cup flour');
   assert.equal(transform('1 cup flour', 1, 'us'), '1 cup flour');
   assert.equal(transform('1 cup flour', 0.5, 'metric'), '120 ml flour');
+});
+
+test('transform: Ounces shows liquids in fl oz and weights in oz, like store labels', () => {
+  assert.equal(transform('3 cups chicken broth', 1, 'oz'), '24 fl oz chicken broth');
+  assert.equal(transform('3 cups chicken broth', 2, 'oz'), '48 fl oz chicken broth');
+  assert.equal(transform('1/4 cup honey', 1, 'oz'), '2 fl oz honey');
+  assert.equal(transform('1/2 lb shredded cheese', 1, 'oz'), '8 oz shredded cheese');
+  assert.equal(transform('3 lb chicken breast', 1, 'oz'), '48 oz chicken breast');
+  assert.equal(transform('500 ml stock', 1, 'oz'), '16 ⅞ fl oz stock');
+  assert.equal(transform('450 g pasta', 1, 'oz'), '15 ⅞ oz pasta');
+});
+
+test('transform: Ounces keeps spoonfuls, oz amounts and counts as written (just scaled)', () => {
+  assert.equal(transform('2 tbsp olive oil', 1, 'oz'), '2 tbsp olive oil');
+  assert.equal(transform('1 tsp cumin', 2, 'oz'), '2 tsp cumin');
+  assert.equal(transform('8 oz cream cheese', 2, 'oz'), '16 oz cream cheese');
+  assert.equal(transform('2 cans (15 oz) black beans', 1, 'oz'), '2 cans (15 oz) black beans');
+  assert.equal(transform('1 onion, diced', 2, 'oz'), '2 onion, diced');
+  assert.equal(transform('15 ml soy sauce', 1, 'oz'), '1 tbsp soy sauce');
+  assert.equal(transform('1-2 cups water', 1, 'oz'), '8–16 fl oz water');
+});
+
+test('nextUnitSystem: cycles US → Ounces → Metric, skipping a choice that reads the same', () => {
+  assert.equal(nextUnitSystem('3 cups chicken broth', 1, 'us'), 'oz');
+  assert.equal(nextUnitSystem('3 cups chicken broth', 1, 'oz'), 'metric');
+  assert.equal(nextUnitSystem('3 cups chicken broth', 1, 'metric'), 'us');
+  // A spoonful reads the same in US and Ounces, so ⇄ goes straight to metric and back.
+  assert.equal(nextUnitSystem('2 tbsp olive oil', 1, 'us'), 'metric');
+  assert.equal(nextUnitSystem('2 tbsp olive oil', 1, 'metric'), 'us');
+  // Nothing to convert: stays put.
+  assert.equal(nextUnitSystem('1 onion, diced', 1, 'us'), 'us');
 });
 
 test('transform: ranges scale both ends', () => {
