@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  servingsCountFrom, perServing, hasNutrition, nutritionChanged, nutritionLine, MACROS,
+  servingsCountFrom, perServing, hasNutrition, nutritionChanged, nutritionLine, MACROS, macroSplit,
 } from '../docs/js/nutrition.js';
 
 // ---- servings ---------------------------------------------------------------
@@ -95,6 +95,33 @@ test('nutritionLine reads the four headline macros and skips unknowns', () => {
   assert.equal(nutritionLine({ calories: 200, fat_g: 3 }), '200 kcal · 3 g fat');
   assert.equal(nutritionLine({}), '');
   assert.equal(nutritionLine(null), '');
+});
+
+test('macroSplit: each macro as grams and a share of the stated calories', () => {
+  assert.deepEqual(macroSplit({ calories: 463, protein_g: 68, carbs_g: 28, fat_g: 7 }), {
+    calories: 463,
+    protein: { g: 68, pct: 59 }, carbs: { g: 28, pct: 24 }, fat: { g: 7, pct: 14 },
+  });
+});
+
+test('macroSplit: grams worth more than the stated calories use the grams\' total, so shares never pass 100', () => {
+  const s = macroSplit({ calories: 100, protein_g: 20, carbs_g: 20, fat_g: 10 });
+  assert.equal(s.calories, 100);
+  assert.deepEqual([s.protein.pct, s.carbs.pct, s.fat.pct], [32, 32, 36]);
+});
+
+test('macroSplit: missing calories falls back to the grams; numeric strings work', () => {
+  const s = macroSplit({ calories: null, protein_g: '30', carbs_g: '10', fat_g: '0' });
+  assert.equal(s.calories, 160);
+  assert.deepEqual([s.protein.pct, s.carbs.pct, s.fat.pct], [75, 25, 0]);
+});
+
+test('macroSplit: null unless protein, carbs and fat are all known', () => {
+  assert.equal(macroSplit({ calories: 400, protein_g: 30, carbs_g: 40 }), null);
+  assert.equal(macroSplit({ calories: 400, protein_g: 30, carbs_g: '', fat_g: 10 }), null);
+  assert.equal(macroSplit({}), null);
+  assert.equal(macroSplit(null), null);
+  assert.equal(macroSplit({ calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 }), null);
 });
 
 test('MACROS is the six columns the schema has, in the order the form shows them', () => {
