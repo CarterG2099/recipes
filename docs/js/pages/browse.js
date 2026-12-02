@@ -6,7 +6,9 @@
  */
 
 import { supabase } from '../supabase.js';
-import { filterRecipes, filterByOwner, collectTags } from '../cooking.js';
+import {
+  filterRecipes, filterByOwner, collectTags, TOTAL_TIME_CHOICES, PREP_TIME_CHOICES, PROTEIN_CHOICES,
+} from '../cooking.js';
 import { macroSplit } from '../nutrition.js';
 import { plantCount, PLANT_KINDS } from '../plants.js';
 
@@ -19,7 +21,14 @@ window.browsePage = function browsePage() {
     // Bulk add links here with ?review=1 to show what it just saved.
     reviewOnly: new URLSearchParams(window.location.search).has('review'),
     owner: 'mine',       // mine | others — only applied when signed in
-    sort: 'oldest',       // oldest | newest | az
+    sort: 'oldest',       // oldest | newest | az | protein
+    totalFilter: '',      // '' or a TOTAL_TIME_CHOICES value
+    prepFilter: '',       // '' or a PREP_TIME_CHOICES value
+    minProtein: 0,        // minimum % of calories from protein
+    filtersOpen: false,
+    totalTimeChoices: TOTAL_TIME_CHOICES,
+    prepTimeChoices: PREP_TIME_CHOICES,
+    proteinChoices: PROTEIN_CHOICES,
     loading: true,
     error: null,
 
@@ -68,6 +77,7 @@ window.browsePage = function browsePage() {
       return filterRecipes(this.all, {
         search: this.search, activeTags: this.activeTags,
         favoritesOnly: this.favoritesOnly, reviewOnly: this.reviewOnly && this.showReview, sort: this.sort,
+        totalTime: this.totalFilter, prepTime: this.prepFilter, minProtein: this.minProtein,
         ...this.ownerFilter,
       });
     },
@@ -80,6 +90,16 @@ window.browsePage = function browsePage() {
     },
     get showReview() {
       return Boolean(Alpine.store('auth').isEditor) && (this.reviewCount > 0 || this.reviewOnly);
+    },
+
+    /** How many of the time and protein filters are on, for the Filters button. */
+    get activeFilterCount() {
+      return [this.totalFilter, this.prepFilter, this.minProtein].filter(Boolean).length;
+    },
+    clearFilters() {
+      this.totalFilter = '';
+      this.prepFilter = '';
+      this.minProtein = 0;
     },
 
     /** The plant-kind chips worth showing: [{ key, emoji, label }] for kinds present. */

@@ -37,6 +37,59 @@ test('browse: plant chips count each kind, and seasonings are not counted', asyn
     .toHaveAttribute('title', /onion/);
 });
 
+const timed = (id, title, prep, cook, protein) => ({
+  ...SAVED, id, title, created_by: EMAIL, prep_time_minutes: prep, cook_time_minutes: cook,
+  calories: 400, protein_g: protein, carbs_g: 30, fat_g: 8, ingredients: [],
+});
+const FILTERABLE = [
+  timed(1, 'Quick Salad', 10, 0, 20),          // 10 min, 20%
+  timed(2, 'Stir Fry', 20, 25, 45),             // 45 min, 45%
+  timed(3, 'Crockpot Chili', 20, 390, 55),      // 410 min, 55%
+  timed(4, 'Roast', 40, 70, 26),                // 110 min, 26%
+];
+const titles = (page) => page.locator('.recipe-row .row-title > span:nth-child(2)');
+
+test('browse: filters for total time, prep time and protein, with a count and Clear', async ({ page }) => {
+  await setUp(page, { recipes: FILTERABLE });
+  await page.goto(`${ORIGIN}/`);
+  await expect(titles(page)).toHaveCount(4);
+  const filters = page.getByRole('button', { name: /Filters/ });
+  await expect(page.locator('#browse-filters')).toBeHidden();
+  await filters.click();
+
+  const group = (name) => page.getByRole('group', { name });
+  // Nothing is on to start: no count, and "Any" is picked in every group.
+  await expect(filters.locator('.chip-count')).toBeHidden();
+  for (const name of ['Total time', 'Prep time', 'Protein']) {
+    await expect(group(name).getByRole('button', { name: 'Any' })).toHaveClass(/active/);
+  }
+
+  await group('Total time').getByRole('button', { name: 'Slow cook (2 hr+)' }).click();
+  await expect(titles(page)).toHaveText(['Crockpot Chili']);
+  // Each row's own time line still works with a time filter on.
+  await expect(page.locator('.recipe-row .row-meta')).toHaveText('410 min');
+  await expect(filters).toContainText('1');
+
+  await group('Total time').getByRole('button', { name: 'Any' }).click();
+  await group('Prep time').getByRole('button', { name: 'Under 30 min' }).click();
+  await expect(titles(page)).toHaveText(['Quick Salad', 'Stir Fry', 'Crockpot Chili']);
+
+  await group('Protein').getByRole('button', { name: '40%+' }).click();
+  await expect(titles(page)).toHaveText(['Stir Fry', 'Crockpot Chili']);
+  await expect(filters).toContainText('2');
+
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(titles(page)).toHaveCount(4);
+  await expect(filters.locator('.chip-count')).toBeHidden();
+});
+
+test('browse: sort by most protein %', async ({ page }) => {
+  await setUp(page, { recipes: FILTERABLE });
+  await page.goto(`${ORIGIN}/`);
+  await page.selectOption('.browse-sort', 'protein');
+  await expect(titles(page)).toHaveText(['Crockpot Chili', 'Stir Fry', 'Roast', 'Quick Salad']);
+});
+
 test('browse: no macro line without nutrition, and no plant chips without plants', async ({ page }) => {
   await setUp(page, { recipes: [CHILI, PLAIN] });
   await page.goto(`${ORIGIN}/`);
