@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prices — Mom's Kitchen</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥗</text></svg>">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#5E9C76">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Mom's Kitchen">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.107.0/dist/umd/supabase.js" integrity="sha384-CQbEv3UOeYwlaBLdPF5KqEagCP39Q1KpvJC6Gwa3UGjZAwMvpA+0TFxSSnrgb4MX" crossorigin="anonymous"></script>
+</head>
+<body data-page="prices">
+
+  <header class="app-header" x-data>
+    <a href="/" class="app-logo"><span class="logo-mark">🥗</span> Mom's Kitchen</a>
+    <div class="header-actions">
+      <a href="/admin.html" class="btn btn-ghost btn-sm" x-cloak x-show="$store.auth.isAdmin">Admin</a>
+      <button class="btn btn-ghost btn-sm" @click="$store.auth.logout()">Sign out</button>
+    </div>
+  </header>
+
+  <main class="page-content" x-data="pricesPage()" x-init="init()">
+    <div class="prices">
+      <div class="wizard-top">
+        <a class="wizard-back" href="/" aria-label="Back to recipes">←</a>
+      </div>
+      <h1 class="wizard-title">💲 Prices</h1>
+      <p class="wizard-sub">What you pay for your groceries, kept up to date from your receipts. Shared with your household.</p>
+
+      <!-- Add a receipt -->
+      <div class="form-card">
+        <h2 class="card-title"><span aria-hidden="true">🧾</span> Add a receipt</h2>
+        <p class="bulk-hint">An order invoice from walmart.com (Purchase history → order → Print → Save as PDF), screenshots of an order in the Walmart app, or photos of a paper receipt. Add every page of one receipt together.</p>
+        <div class="bulk-pick">
+          <label class="drop-zone compact" :class="{ disabled: reading }"
+                 @dragover.prevent="$el.classList.add('over')" @dragleave="$el.classList.remove('over')"
+                 @drop.prevent="$el.classList.remove('over'); addFiles($event.dataTransfer.files)">
+            <input type="file" class="sr-only" x-ref="filePick" accept="image/*,application/pdf" multiple :disabled="reading"
+                   @change="addFiles($event.target.files); $event.target.value = ''">
+            <span class="drop-emoji" aria-hidden="true">📂</span>
+            <span class="drop-title" x-text="files.length ? 'Add more' : 'Choose screenshots or PDFs'"></span>
+          </label>
+          <button type="button" class="btn-soft" @click="takePhotos()" :disabled="reading">📸 Take photos</button>
+        </div>
+        <ul class="file-list" x-show="files.length" style="margin-top:var(--space-3);">
+          <template x-for="(f, i) in files" :key="f.preview || f.file.name + i">
+            <li class="file-thumb" :class="{ doc: !f.preview }">
+              <img x-show="f.preview" :src="f.preview" alt="">
+              <span x-show="!f.preview" class="file-doc"><span aria-hidden="true">📄</span><span x-text="f.file.name"></span></span>
+              <button type="button" class="file-remove" @click="removeFile(i)" :disabled="reading" :aria-label="`Remove ${f.file.name}`">✕</button>
+            </li>
+          </template>
+        </ul>
+        <button type="button" class="btn-next" style="margin-top:var(--space-4);" x-show="files.length" @click="readReceipt()" :disabled="reading">
+          <span x-show="!reading">Read receipt</span>
+          <span x-show="reading"><span class="spinner" style="width:16px;height:16px;border-width:2px;"></span> Reading your receipt…</span>
+        </button>
+      </div>
+
+      <div class="step-error" x-show="error" role="alert"><span x-text="error"></span></div>
+      <div class="found-banner" x-show="notice" x-cloak><span aria-hidden="true">✅</span><div x-text="notice"></div></div>
+
+      <!-- Receipts waiting for review -->
+      <template x-for="r in receipts" :key="r.id">
+        <section class="form-card receipt-card">
+          <h2 class="card-title">
+            <span aria-hidden="true">🧾</span>
+            <span x-text="`${r.store || 'Receipt'}${r.purchased_on ? ' · ' + seenLabel(r.purchased_on) : ''}`"></span>
+          </h2>
+          <p class="bulk-hint" x-show="toReview(r).length">Tick the prices to save. Untick anything that was read wrong.</p>
+          <ul class="receipt-rows">
+            <template x-for="row in toReview(r)" :key="row.key">
+              <li class="receipt-row" :class="`is-${row.kind}`">
+                <label>
+                  <input type="checkbox" :checked="isChosen(r, row.key)" @change="toggleChosen(r, row.key)">
+                  <span class="receipt-item">
+                    <span class="receipt-name" x-text="row.name"></span>
+                    <span class="receipt-size" x-show="row.size" x-text="row.size"></span>
+                  </span>
+                  <span class="receipt-price">
+                    <template x-if="row.kind === 'change'">
+                      <span><s x-text="fmtMoney(row.old)"></s> → <strong x-text="fmtMoney(row.price)"></strong>
+                        <span class="receipt-delta" :class="row.price > row.old ? 'up' : 'down'" x-text="fmtChange(row.old, row.price)"></span></span>
+                    </template>
+                    <template x-if="row.kind === 'new'">
+                      <span><span class="receipt-new">New</span> <strong x-text="fmtMoney(row.price)"></strong></span>
+                    </template>
+                  </span>
+                </label>
+              </li>
+            </template>
+          </ul>
+          <p class="bulk-hint" x-show="sameCount(r)" x-text="`${sameCount(r)} ${sameCount(r) === 1 ? 'item is' : 'items are'} the same price as before.`"></p>
+          <div class="receipt-actions">
+            <button type="button" class="btn-soft" @click="discard(r)" :disabled="savingId === r.id">Discard</button>
+            <button type="button" class="btn-next btn-save" @click="approve(r)" :disabled="savingId === r.id" x-text="savingId === r.id ? 'Saving…' : saveLabel(r)"></button>
+          </div>
+        </section>
+      </template>
+
+      <!-- The price list -->
+      <section class="form-card">
+        <h2 class="card-title"><span aria-hidden="true">📋</span> Your prices <span class="card-title-note" x-text="prices.length ? `${prices.length} items` : ''"></span></h2>
+        <input class="input" type="search" placeholder="Search your prices…" x-model="search" x-show="prices.length" style="margin-bottom:var(--space-3);">
+        <p class="bulk-hint" x-show="!loading && !prices.length">No prices yet — add a receipt above to fill this in.</p>
+        <ul class="price-list">
+          <template x-for="p in shown" :key="p.id">
+            <li class="price-row">
+              <template x-if="editing?.id !== p.id">
+                <div class="price-view">
+                  <span class="receipt-item">
+                    <span class="receipt-name" x-text="p.name"></span>
+                    <span class="receipt-size" x-text="[p.size, 'seen ' + seenLabel(p.seen_on)].filter(Boolean).join(' · ')"></span>
+                  </span>
+                  <strong class="price-amount" x-text="fmtMoney(p.price)"></strong>
+                  <button type="button" class="row-remove" @click="startEdit(p)" :aria-label="`Edit ${p.name}`">✏️</button>
+                  <button type="button" class="row-remove" @click="remove(p)" :aria-label="`Remove ${p.name}`">✕</button>
+                </div>
+              </template>
+              <template x-if="editing?.id === p.id">
+                <form class="price-edit" @submit.prevent="saveEdit()">
+                  <input class="input" x-model="editing.name" aria-label="Name">
+                  <input class="input" x-model="editing.size" placeholder="Size" aria-label="Size">
+                  <input class="input" type="number" step="0.01" min="0" x-model="editing.price" aria-label="Price">
+                  <button type="button" class="btn-soft btn-soft--sm" @click="editing = null">Cancel</button>
+                  <button type="submit" class="btn-soft btn-soft--sm">Save</button>
+                </form>
+              </template>
+            </li>
+          </template>
+        </ul>
+        <form class="price-edit price-add" @submit.prevent="addPrice()">
+          <input class="input" x-model="adding.name" placeholder="Add an item…" aria-label="New item name">
+          <input class="input" x-model="adding.size" placeholder="Size" aria-label="New item size">
+          <input class="input" type="number" step="0.01" min="0" x-model="adding.price" placeholder="$" aria-label="New item price">
+          <button type="submit" class="btn-soft btn-soft--sm">Add</button>
+        </form>
+      </section>
+    </div>
+  </main>
+
+  <div class="toast" x-data x-cloak x-show="$store.ui.toast" x-transition>
+    <span class="toast-msg" x-text="$store.ui.toast?.msg"></span>
+    <button class="toast-close" @click="$store.ui.dismissToast()">✕</button>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

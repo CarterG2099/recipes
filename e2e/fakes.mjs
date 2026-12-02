@@ -54,11 +54,18 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *   recipes    — rows for the browse list and for ?id= lookups (SAVED is id 31)
  *   admin      — whether the signed-in editor is an admin (admins may edit anything)
  *   estimate   — what estimate-nutrition returns (or (body) => reply); an `error` key fails it
+ *   prices     — the starting price list; kept in memory and changed by the page's writes
+ *   receipt    — what read-receipt reads (or (body) => reply); an `error` key fails it
  */
 export async function setUp(page, {
   draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED], admin = true, estimate = null,
+  prices = [], receipt = null,
 } = {}) {
-  const calls = { imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [] };
+  const calls = {
+    imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
+    receiptReads: [], priceWrites: [], receiptWrites: [],
+  };
+  const db = { prices: prices.map((p) => ({ ...p })), receipts: [], nextId: 1000 };
   const user = { id: 'u1', email: EMAIL, aud: 'authenticated', role: 'authenticated' };
   const session = {
     access_token: fakeJwt(), refresh_token: 'r', token_type: 'bearer',
@@ -116,6 +123,49 @@ export async function setUp(page, {
       const err = pick(photoError, body);
       if (err) return json(route, { error: err }, 502);
       return json(route, pick(draft, body));
+    }
+    if (pathname === '/functions/v1/read-receipt') {
+      const body = req.postDataJSON();
+      calls.receiptReads.push(body);
+      const reply = pick(receipt, body);
+      if (reply?.error) return json(route, reply, 502);
+      const saved = { id: db.nextId++, store: 'Walmart', status: 'review', created_at: new Date().toISOString(), ...reply };
+      db.receipts.unshift(saved);
+      return json(route, saved);
+    }
+    if (pathname === '/rest/v1/prices') {
+      const id = Number((searchParams.get('id') || '').replace('eq.', ''));
+      if (req.method() === 'GET') return json(route, [...db.prices].sort((a, b) => a.name.localeCompare(b.name)));
+      if (req.method() === 'POST') {
+        const rows = [].concat(req.postDataJSON()).map((r) => ({ id: db.nextId++, ...r }));
+        calls.priceWrites.push({ insert: rows });
+        db.prices.push(...rows);
+        return json(route, rows, 201);
+      }
+      if (req.method() === 'PATCH') {
+        const body = req.postDataJSON();
+        calls.priceWrites.push({ update: id, ...body });
+        Object.assign(db.prices.find((p) => p.id === id) || {}, body);
+        return json(route, null, 204);
+      }
+      if (req.method() === 'DELETE') {
+        calls.priceWrites.push({ delete: id });
+        db.prices = db.prices.filter((p) => p.id !== id);
+        return json(route, null, 204);
+      }
+    }
+    if (pathname === '/rest/v1/receipts') {
+      if (req.method() === 'GET') {
+        const status = (searchParams.get('status') || '').replace('eq.', '');
+        return json(route, db.receipts.filter((r) => !status || r.status === status));
+      }
+      if (req.method() === 'PATCH') {
+        const id = Number((searchParams.get('id') || '').replace('eq.', ''));
+        const body = req.postDataJSON();
+        calls.receiptWrites.push({ id, ...body });
+        Object.assign(db.receipts.find((r) => r.id === id) || {}, body);
+        return json(route, null, 204);
+      }
     }
     if (pathname.startsWith('/storage/v1/object/recipe-images/')) {
       calls.uploads.push(pathname);
