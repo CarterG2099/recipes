@@ -110,8 +110,27 @@ test('transform: no produce weight for amounts given, containers, cloves, or non
   assert.equal(transform('4 cloves garlic, minced', 1, 'oz'), '4 cloves garlic, minced');
   assert.equal(transform('1 head broccoli', 1, 'oz'), '1 head broccoli');
   assert.equal(transform('3 eggs', 1, 'oz'), '3 eggs');
-  assert.equal(transform('1 can black beans', 1, 'metric'), '1 can black beans');
   assert.equal(transform('1 onion and 1 carrot', 1, 'oz'), '1 onion and 1 carrot');
+});
+
+test('transform: a can with no size gets the standard size in Ounces and Metric', () => {
+  assert.equal(transform('1 can black beans', 1, 'us'), '1 can black beans');
+  assert.equal(transform('1 can black beans', 1, 'oz'), '1 can black beans (15 oz can)');
+  assert.equal(transform('1 can black beans', 2, 'oz'), '2 can black beans (15 oz each)');
+  assert.equal(transform('2 cans diced tomatoes', 1, 'oz'), '2 cans diced tomatoes (14.5 oz each)');
+  assert.equal(transform('1 can tomato paste', 1, 'oz'), '1 can tomato paste (6 oz can)');
+  assert.equal(transform('1 can crushed tomatoes', 1, 'oz'), '1 can crushed tomatoes (28 oz can)');
+  assert.equal(transform('2 cans diced green chiles', 1, 'oz'), '2 cans diced green chiles (4 oz each)');
+  assert.equal(transform('1 can coconut milk', 1, 'oz'), '1 can coconut milk (13.5 fl oz can)');
+  assert.equal(transform('1 can coconut milk', 1, 'metric'), '1 can coconut milk (400 ml can)');
+  assert.equal(transform('1 can black beans', 1, 'metric'), '1 can black beans (425 g can)');
+});
+
+test('transform: cans that already give a size, or unknown cans, are left alone', () => {
+  assert.equal(transform('2 cans (15 oz) black beans', 1, 'oz'), '2 cans (15 oz) black beans');
+  assert.equal(transform('1 (14.5 oz) can diced tomatoes', 1, 'oz'), '1 (14 ½ oz) can diced tomatoes');
+  assert.equal(transform('1 can mystery filling', 1, 'oz'), '1 can mystery filling');
+  assert.equal(transform('Add the beans to the can opener', 1, 'oz'), 'Add the beans to the can opener');
 });
 
 test('nextUnitSystem: counted produce gets a ⇄ too', () => {

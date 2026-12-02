@@ -139,11 +139,43 @@ export function transform(line, f, system) {
 
   // Counted produce ("4 poblano peppers") has no unit to convert; in Ounces and
   // Metric, add its typical weight so it can be matched to what the store sells.
+  // Same for "1 can black beans" with no size given: add the standard can size.
   if ((system === 'oz' || system === 'metric') && !hasUs && !hasMetric) {
     const g = produceGrams(line, f);
     if (g) return `${out} (~${fmtProduceWeight(g, system)})`;
+    const can = canSize(line);
+    if (can) return `${out} (${fmtCan(can, system)} ${canCount(line) * f === 1 ? 'can' : 'each'})`;
   }
   return out;
+}
+
+// Standard US can sizes, most specific first. vol: true for liquids sold in fl oz.
+const CAN_SIZES = [
+  [/tomato paste/i, 6], [/crushed tomato/i, 28], [/tomato sauce/i, 15], [/ro-?tel/i, 10],
+  [/tomato/i, 14.5], [/(?:green |diced )?chil(?:e|i|ie)s?\b/i, 4], [/chipotle/i, 7],
+  [/coconut (?:milk|cream)/i, 13.5, true], [/evaporated milk/i, 12, true], [/condensed milk/i, 14],
+  [/broth|stock/i, 14.5, true], [/enchilada sauce/i, 10], [/cream of|condensed soup/i, 10.5],
+  [/pumpkin/i, 15], [/corn/i, 15.25], [/pineapple/i, 20], [/mandarin|peach|pear|fruit cocktail/i, 15],
+  [/artichoke/i, 14], [/tuna/i, 5], [/chicken/i, 12.5],
+  [/beans?|chickpeas?|garbanzos?|lentils?/i, 15],
+];
+
+/** Leading count when the line is "<n> can(s) …", else null. */
+function canCount(line) {
+  const m = String(line).match(new RegExp(`^\\s*(${QTY})\\s+cans?\\b`, 'i'));
+  return m ? parseQty(m[1]) : null;
+}
+
+/** { oz, vol } for a "<n> can(s) <item>" line with a known standard size, else null. */
+function canSize(line) {
+  if (canCount(line) == null) return null;
+  const hit = CAN_SIZES.find(([re]) => re.test(line));
+  return hit ? { oz: hit[1], vol: Boolean(hit[2]) } : null;
+}
+
+function fmtCan({ oz, vol }, system) {
+  if (system === 'metric') return vol ? `${round5(oz * FL_OZ_ML)} ml` : `${round5(oz * 28.3495)} g`;
+  return `${String(oz)} ${vol ? 'fl oz' : 'oz'}`;
 }
 
 // Typical weight of one medium item, in grams (USDA reference sizes, rounded;
