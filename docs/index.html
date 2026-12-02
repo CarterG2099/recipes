@@ -58,8 +58,8 @@
           </template>
         </div>
       </div>
-      <div class="filter-group" role="group" aria-label="Prep time">
-        <span class="filter-label">🔪 Prep time</span>
+      <div class="filter-group" role="group" aria-label="Hands-on time">
+        <span class="filter-label">🔪 Hands-on time</span>
         <div class="filter-chips">
           <template x-for="c in prepTimeChoices" :key="c.value">
             <button type="button" class="tag-chip" :class="{ active: prepFilter === c.value }" @click="prepFilter = c.value" x-text="c.label"></button>
