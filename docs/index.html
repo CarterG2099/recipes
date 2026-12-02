@@ -41,7 +41,40 @@
         <option value="oldest">Oldest first</option>
         <option value="newest">Newest first</option>
         <option value="az">A–Z</option>
+        <option value="protein">Most protein %</option>
       </select>
+      <button type="button" class="filters-btn" :class="{ active: activeFilterCount }" @click="filtersOpen = !filtersOpen"
+              :aria-expanded="filtersOpen" aria-controls="browse-filters">
+        <span aria-hidden="true">⚙️</span> Filters<span class="chip-count" x-show="activeFilterCount" x-text="activeFilterCount"></span>
+      </button>
+    </div>
+
+    <div class="filters-panel" id="browse-filters" x-show="filtersOpen" x-cloak x-transition.opacity>
+      <div class="filter-group" role="group" aria-label="Total time">
+        <span class="filter-label">⏱ Total time</span>
+        <div class="filter-chips">
+          <template x-for="c in totalTimeChoices" :key="c.value">
+            <button type="button" class="tag-chip" :class="{ active: totalFilter === c.value }" @click="totalFilter = c.value" x-text="c.label"></button>
+          </template>
+        </div>
+      </div>
+      <div class="filter-group" role="group" aria-label="Prep time">
+        <span class="filter-label">🔪 Prep time</span>
+        <div class="filter-chips">
+          <template x-for="c in prepTimeChoices" :key="c.value">
+            <button type="button" class="tag-chip" :class="{ active: prepFilter === c.value }" @click="prepFilter = c.value" x-text="c.label"></button>
+          </template>
+        </div>
+      </div>
+      <div class="filter-group" role="group" aria-label="Protein">
+        <span class="filter-label">💪 Protein</span>
+        <div class="filter-chips">
+          <template x-for="p in proteinChoices" :key="p">
+            <button type="button" class="tag-chip" :class="{ active: minProtein === p }" @click="minProtein = p" x-text="p ? `${p}%+` : 'Any'"></button>
+          </template>
+        </div>
+      </div>
+      <button type="button" class="filters-clear" x-show="activeFilterCount" @click="clearFilters()">Clear filters</button>
     </div>
 
     <div class="tag-filter-row" x-cloak>

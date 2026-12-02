@@ -8,6 +8,8 @@
  *   • recipe list filtering/sorting
  */
 
+import { macroSplit } from './nutrition.js';
+
 const UF = { '½': .5, '⅓': 1/3, '⅔': 2/3, '¼': .25, '¾': .75, '⅕': .2, '⅖': .4, '⅗': .6, '⅘': .8, '⅙': 1/6, '⅚': 5/6, '⅛': .125, '⅜': .375, '⅝': .625, '⅞': .875 };
 const UFC = '½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞';
 const QTY = `(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+[${UFC}]|[${UFC}]|\\d*\\.?\\d+)`;
@@ -183,7 +185,45 @@ export function collectTags(list) {
   return [...seen].sort((a, b) => a.localeCompare(b));
 }
 
-export function filterRecipes(all, { search = '', activeTags = [], favoritesOnly = false, reviewOnly = false, sort = 'oldest', owner = 'all', mine = [] } = {}) {
+// Browse filter choices. `test` gets minutes (or null when the recipe has no time).
+export const TOTAL_TIME_CHOICES = [
+  { value: '', label: 'Any' },
+  { value: 'u30', label: 'Under 30 min', test: (m) => m <= 30 },
+  { value: 'u60', label: 'Under 1 hr', test: (m) => m <= 60 },
+  { value: 'u120', label: 'Under 2 hr', test: (m) => m <= 120 },
+  { value: 'slow', label: 'Slow cook (2 hr+)', test: (m) => m > 120 },
+];
+export const PREP_TIME_CHOICES = [
+  { value: '', label: 'Any' },
+  { value: 'u15', label: 'Under 15 min', test: (m) => m <= 15 },
+  { value: 'u30', label: 'Under 30 min', test: (m) => m <= 30 },
+  { value: 'u60', label: 'Under 1 hr', test: (m) => m <= 60 },
+];
+export const PROTEIN_CHOICES = [0, 25, 40, 50];
+
+/** Prep + cook minutes, or null when neither is known. */
+export function totalMinutes(r) {
+  const p = Number(r?.prep_time_minutes) || 0;
+  const c = Number(r?.cook_time_minutes) || 0;
+  return p || c ? p + c : null;
+}
+
+/** Protein's share of a serving's calories, or null without nutrition. */
+export function proteinPct(r) {
+  return macroSplit(r)?.protein.pct ?? null;
+}
+
+/** A time filter passes when it is off, or the recipe has the time and it fits. */
+function fitsTime(choices, value, minutes) {
+  const choice = choices.find((c) => c.value === value);
+  if (!choice?.test) return true;
+  return minutes != null && choice.test(minutes);
+}
+
+export function filterRecipes(all, {
+  search = '', activeTags = [], favoritesOnly = false, reviewOnly = false, sort = 'oldest', owner = 'all', mine = [],
+  totalTime = '', prepTime = '', minProtein = 0,
+} = {}) {
   // Multi-term AND search: every whitespace-separated term must appear somewhere
   // (title, description, ingredients, or tags), in any order. "flour sugar" finds
   // recipes containing both.
@@ -191,6 +231,9 @@ export function filterRecipes(all, { search = '', activeTags = [], favoritesOnly
   let list = filterByOwner(all, owner, mine).filter((r) => {
     if (favoritesOnly && !r.is_favorite) return false;
     if (reviewOnly && !r.needs_review) return false;
+    if (!fitsTime(TOTAL_TIME_CHOICES, totalTime, totalMinutes(r))) return false;
+    if (!fitsTime(PREP_TIME_CHOICES, prepTime, Number(r.prep_time_minutes) || null)) return false;
+    if (minProtein && !((proteinPct(r) ?? -1) >= minProtein)) return false;
     if (activeTags.length && !activeTags.every((t) => (r.tags || []).includes(t))) return false;
     if (!terms.length) return true;
     const hay = [r.title || '', r.description || '', ...(r.ingredients || []), ...(r.tags || [])].join(' ').toLowerCase();
@@ -198,5 +241,9 @@ export function filterRecipes(all, { search = '', activeTags = [], favoritesOnly
   });
   if (sort === 'az') list = [...list].sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
   else if (sort === 'newest') list = [...list].reverse();
+  else if (sort === 'protein') {
+    // Highest share first; recipes without nutrition keep their order at the end.
+    list = [...list].sort((a, b) => (proteinPct(b) ?? -1) - (proteinPct(a) ?? -1));
+  }
   return list;
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseQty, fmtFrac, transform, convertTemps, parseTimers, segmentStep, fmtClock, filterRecipes,
-  filterByOwner, collectTags,
+  filterByOwner, collectTags, totalMinutes, proteinPct,
 } from '../docs/js/cooking.js';
 
 test('parseQty: integers, decimals, fractions, unicode, mixed', () => {
@@ -188,6 +188,51 @@ test('filterRecipes: needs review only, combined with other filters', () => {
   assert.deepEqual(filterRecipes(list, { reviewOnly: true }).map((x) => x.title), ['Apple Pie', 'Carrot Cake']);
   assert.deepEqual(filterRecipes(list, { reviewOnly: true, favoritesOnly: true }).map((x) => x.title), ['Apple Pie']);
   assert.equal(filterRecipes(list, {}).length, 3);
+});
+
+// prep, cook, and protein/carbs/fat grams at 400 kcal a serving.
+const TIMED = [
+  { title: 'Quick Salad', prep_time_minutes: 10, cook_time_minutes: 0, calories: 400, protein_g: 20, carbs_g: 40, fat_g: 18 },   // 10 total, 20%
+  { title: 'Weeknight Stir Fry', prep_time_minutes: 20, cook_time_minutes: 25, calories: 400, protein_g: 45, carbs_g: 30, fat_g: 11 }, // 45 total, 45%
+  { title: 'Crockpot Chili', prep_time_minutes: 20, cook_time_minutes: 390, calories: 400, protein_g: 55, carbs_g: 25, fat_g: 7 },  // 410 total, 55%
+  { title: 'Roast', prep_time_minutes: 40, cook_time_minutes: 70, calories: 400, protein_g: 26, carbs_g: 10, fat_g: 28 },        // 110 total, 26%
+  { title: 'Untimed Dip', prep_time_minutes: null, cook_time_minutes: null },
+];
+const titlesOf = (list) => list.map((r) => r.title);
+
+test('totalMinutes and proteinPct', () => {
+  assert.equal(totalMinutes(TIMED[2]), 410);
+  assert.equal(totalMinutes({ prep_time_minutes: null, cook_time_minutes: 30 }), 30);
+  assert.equal(totalMinutes(TIMED[4]), null);
+  assert.equal(proteinPct(TIMED[1]), 45);
+  assert.equal(proteinPct(TIMED[4]), null);
+});
+
+test('filterRecipes: total time buckets, each including its limit; untimed recipes only under Any', () => {
+  assert.deepEqual(titlesOf(filterRecipes(TIMED, { totalTime: 'u30' })), ['Quick Salad']);
+  assert.deepEqual(titlesOf(filterRecipes(TIMED, { totalTime: 'u60' })), ['Quick Salad', 'Weeknight Stir Fry']);
+  assert.deepEqual(titlesOf(filterRecipes(TIMED, { totalTime: 'u120' })), ['Quick Salad', 'Weeknight Stir Fry', 'Roast']);
+  assert.deepEqual(titlesOf(filterRecipes(TIMED, { totalTime: 'slow' })), ['Crockpot Chili']);
+  assert.equal(filterRecipes(TIMED, { totalTime: '' }).length, 5);
+  assert.deepEqual(titlesOf(filterRecipes([{ title: 'Exactly', prep_time_minutes: 30 }], { totalTime: 'u30' })), ['Exactly']);
+});
+
+test('filterRecipes: prep time is hands-on only, so a 20-minute-prep crockpot meal is quick', () => {
+  assert.deepEqual(titlesOf(filterRecipes(TIMED, { prepTime: 'u15' })), ['Quick Salad']);
+  assert.deepEqual(titlesOf(filterRecipes(TIMED, { prepTime: 'u30' })), ['Quick Salad', 'Weeknight Stir Fry', 'Crockpot Chili']);
+  assert.deepEqual(titlesOf(filterRecipes(TIMED, { prepTime: 'u30', totalTime: 'slow' })), ['Crockpot Chili']);
+});
+
+test('filterRecipes: minimum protein share; recipes without nutrition are hidden while one is set', () => {
+  assert.deepEqual(titlesOf(filterRecipes(TIMED, { minProtein: 40 })), ['Weeknight Stir Fry', 'Crockpot Chili']);
+  assert.deepEqual(titlesOf(filterRecipes(TIMED, { minProtein: 50 })), ['Crockpot Chili']);
+  assert.deepEqual(titlesOf(filterRecipes(TIMED, { minProtein: 25 })), ['Weeknight Stir Fry', 'Crockpot Chili', 'Roast']);
+  assert.equal(filterRecipes(TIMED, { minProtein: 0 }).length, 5);
+});
+
+test('filterRecipes: sort by protein share, highest first, recipes without nutrition last', () => {
+  assert.deepEqual(titlesOf(filterRecipes(TIMED, { sort: 'protein' })),
+    ['Crockpot Chili', 'Weeknight Stir Fry', 'Roast', 'Quick Salad', 'Untimed Dip']);
 });
 
 test('filterRecipes: multi-tag is AND (must match all)', () => {
