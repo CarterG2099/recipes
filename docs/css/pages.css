@@ -158,14 +158,12 @@ body { background: var(--color-bg); }
 .tag-picker-list li.create { color: var(--color-primary-hover); font-weight: 700; }
 .tag-picker-empty { margin: var(--space-2) var(--space-3); font-size: var(--text-xs); color: var(--color-text-muted); }
 .recipe-row .ct { font-size: var(--text-xs); padding: 3px 10px; border-radius: var(--radius-pill); background: var(--color-accent-soft); color: #9a6b18; }
+.recipe-row .row-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-4); }
 .recipe-row .row-meta { text-align: right; font-size: var(--text-sm); color: var(--color-text-muted); white-space: nowrap; flex: 0 0 auto; }
 /* On phones, drop the time/servings under the title instead of hiding it. */
 @media (max-width: 520px) {
-  .recipe-row { flex-wrap: wrap; }
-  .recipe-row .row-meta {
-    width: 100%; text-align: left; white-space: normal;
-    padding-left: calc(28px + var(--space-4)); margin-top: 2px;
-  }
+  .recipe-row .row-head { flex-direction: column; gap: 2px; }
+  .recipe-row .row-meta { text-align: left; white-space: normal; }
 }
 
 /* ── Recipe detail ── */
