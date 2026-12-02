@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseQty, fmtFrac, transform, convertTemps, parseTimers, segmentStep, fmtClock, filterRecipes,
-  filterByOwner, collectTags, totalMinutes, proteinPct,
+  filterByOwner, collectTags, totalMinutes, proteinPct, parseSearch, withTag, tagFromInput,
 } from '../docs/js/cooking.js';
 
 test('parseQty: integers, decimals, fractions, unicode, mixed', () => {
@@ -233,6 +233,65 @@ test('filterRecipes: minimum protein share; recipes without nutrition are hidden
 test('filterRecipes: sort by protein share, highest first, recipes without nutrition last', () => {
   assert.deepEqual(titlesOf(filterRecipes(TIMED, { sort: 'protein' })),
     ['Crockpot Chili', 'Weeknight Stir Fry', 'Roast', 'Quick Salad', 'Untimed Dip']);
+});
+
+test('filterRecipes: calories per serving buckets; recipes without nutrition hidden while one is set', () => {
+  const list = [
+    { title: 'Light', calories: 350, protein_g: 30, carbs_g: 30, fat_g: 10 },
+    { title: 'Edge 400', calories: 400, protein_g: 40, carbs_g: 40, fat_g: 8 },
+    { title: 'Edge 500', calories: 500, protein_g: 40, carbs_g: 50, fat_g: 15 },
+    { title: 'Big', calories: 650, protein_g: 40, carbs_g: 70, fat_g: 20 },
+    { title: 'Unknown' },
+  ];
+  assert.deepEqual(titlesOf(filterRecipes(list, { calories: 'u400' })), ['Light']);
+  assert.deepEqual(titlesOf(filterRecipes(list, { calories: '400-500' })), ['Edge 400', 'Edge 500']);
+  assert.deepEqual(titlesOf(filterRecipes(list, { calories: 'o500' })), ['Big']);
+  assert.equal(filterRecipes(list, { calories: '' }).length, 5);
+});
+
+test('filterRecipes: minimum number of different plants', () => {
+  const list = [
+    { title: 'Few', ingredients: ['1 onion', '2 carrots'] },
+    { title: 'Many', ingredients: ['1 onion', '2 carrots', '1 bell pepper', '1 zucchini', '1 can black beans', '1 lime'] },
+    { title: 'None', ingredients: ['2 lb chicken'] },
+  ];
+  assert.deepEqual(titlesOf(filterRecipes(list, { minPlants: 5 })), ['Many']);
+  assert.deepEqual(titlesOf(filterRecipes(list, { minPlants: 0 })), ['Few', 'Many', 'None']);
+});
+
+test('withTag: adds at the end without repeats, removes every copy, leaves the original alone', () => {
+  const tags = ['dinner', 'chili'];
+  assert.deepEqual(withTag(tags, 'potential', true), ['dinner', 'chili', 'potential']);
+  assert.deepEqual(withTag(tags, 'chili', true), ['dinner', 'chili']);
+  assert.deepEqual(withTag(['chili', 'dinner', 'chili'], 'chili', false), ['dinner']);
+  assert.deepEqual(withTag(null, 'x', true), ['x']);
+  assert.deepEqual(tags, ['dinner', 'chili']);
+});
+
+test('tagFromInput: trims, squeezes spaces, and reuses an existing tag\'s spelling', () => {
+  assert.equal(tagFromInput('  meal   prep ', []), 'meal prep');
+  assert.equal(tagFromInput('Chili', ['chili', 'Dinner']), 'chili');
+  assert.equal(tagFromInput('dinner', ['chili', 'Dinner']), 'Dinner');
+  assert.equal(tagFromInput('   ', ['chili']), '');
+  assert.equal(tagFromInput(null), '');
+});
+
+test('parseSearch: words, quoted phrases, and "-" to leave out', () => {
+  assert.deepEqual(parseSearch('chicken -mushroom'), { include: ['chicken'], exclude: ['mushroom'] });
+  assert.deepEqual(parseSearch('Chili -"Cottage Cheese" "white bean"'), { include: ['chili', 'white bean'], exclude: ['cottage cheese'] });
+  assert.deepEqual(parseSearch('  -  '), { include: [], exclude: [] });
+  assert.deepEqual(parseSearch(''), { include: [], exclude: [] });
+});
+
+test('filterRecipes: "-word" leaves out recipes whose ingredients have it, not ones that only mention it elsewhere', () => {
+  const list = [
+    { title: 'Mushroom Risotto', ingredients: ['8 oz mushrooms', '1 cup rice'] },
+    { title: 'Chicken Chili', description: 'No mushrooms here!', ingredients: ['2 lb chicken', '1 cup cottage cheese'] },
+    { title: 'Salad', ingredients: ['lettuce'] },
+  ];
+  assert.deepEqual(titlesOf(filterRecipes(list, { search: '-mushroom' })), ['Chicken Chili', 'Salad']);
+  assert.deepEqual(titlesOf(filterRecipes(list, { search: '-"cottage cheese"' })), ['Mushroom Risotto', 'Salad']);
+  assert.deepEqual(titlesOf(filterRecipes(list, { search: 'chili -"cottage cheese"' })), []);
 });
 
 test('filterRecipes: multi-tag is AND (must match all)', () => {

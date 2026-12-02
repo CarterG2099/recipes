@@ -90,6 +90,32 @@ test('browse: sort by most protein %', async ({ page }) => {
   await expect(titles(page)).toHaveText(['Crockpot Chili', 'Stir Fry', 'Roast', 'Quick Salad']);
 });
 
+test('browse: calories and plants filters, and "-word" in search leaves recipes out', async ({ page }) => {
+  // CHILI: 463 cal, 7 plants, has lime. PLAIN: no nutrition, no plants.
+  const LIGHT = { ...PLAIN, id: 32, title: 'Light Soup', calories: 320, protein_g: 30, carbs_g: 30, fat_g: 8,
+    ingredients: ['1 onion', '2 carrots', '2 celery stalks', '1 zucchini', '1 can white beans', '8 oz mushrooms'] };
+  await setUp(page, { recipes: [CHILI, PLAIN, LIGHT] });
+  await page.goto(`${ORIGIN}/`);
+  await page.getByRole('button', { name: /Filters/ }).click();
+  const group = (name) => page.getByRole('group', { name });
+
+  await group('Calories per serving').getByRole('button', { name: '400–500' }).click();
+  await expect(titles(page)).toHaveText(['High-Protein White Chicken Chili']);
+  await group('Calories per serving').getByRole('button', { name: 'Under 400' }).click();
+  await expect(titles(page)).toHaveText(['Light Soup']);
+  await group('Calories per serving').getByRole('button', { name: 'Any' }).click();
+
+  await group('Plants').getByRole('button', { name: '5+' }).click();
+  await expect(titles(page)).toHaveText(['High-Protein White Chicken Chili', 'Light Soup']);
+  await expect(page.getByRole('button', { name: /Filters/ })).toContainText('1');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+
+  await page.fill('input[type=search]', '-mushroom');
+  await expect(titles(page)).toHaveText(['High-Protein White Chicken Chili', 'Plain Chicken']);
+  await page.fill('input[type=search]', 'chicken -lime');
+  await expect(titles(page)).toHaveText(['Plain Chicken']);
+});
+
 test('browse: no macro line without nutrition, and no plant chips without plants', async ({ page }) => {
   await setUp(page, { recipes: [CHILI, PLAIN] });
   await page.goto(`${ORIGIN}/`);

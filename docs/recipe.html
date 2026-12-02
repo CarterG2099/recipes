@@ -57,7 +57,6 @@
           <button class="btn btn-ghost btn-sm" @click="share()">↗ Share</button>
           <button class="btn btn-ghost btn-sm" x-cloak x-show="canFork" @click="forkRecipe()" title="Make your own copy you can edit">⎘ Copy to mine</button>
           <a class="btn btn-ghost btn-sm" x-cloak x-show="canEdit" :href="`/edit.html?id=${recipe?.id}`">Edit</a>
-          <button class="btn btn-danger btn-sm" x-cloak x-show="canEdit" @click="del()">Delete</button>
         </div>
       </div>
 
@@ -72,6 +71,7 @@
 
       <div class="cardtags" style="margin-bottom:var(--space-6);">
         <template x-for="tag in (recipe?.tags || [])" :key="tag"><span class="badge" x-text="tag"></span></template>
+        <button type="button" class="tag-edit-btn" x-cloak x-show="canEdit" @click="openTags(recipe)">🏷 Tags</button>
       </div>
 
       <div class="recipe-notes" x-show="hasNutrition" x-cloak>
@@ -134,7 +134,33 @@
           <img class="recipe-photo" :src="url" alt="Recipe photo" loading="lazy">
         </template>
       </div>
+
+      <!-- Delete lives at the very bottom, away from the everyday buttons. -->
+      <div class="recipe-danger" x-cloak x-show="canEdit">
+        <button class="btn btn-danger btn-sm" @click="del()">🗑 Delete recipe</button>
+      </div>
     </article>
+
+    <!-- tag-sheet: change a recipe's tags here (tag-sheet.js) -->
+    <div class="tag-sheet-backdrop" x-show="tagging" x-cloak x-transition.opacity @click="closeTags()"></div>
+    <div class="tag-sheet" role="dialog" aria-modal="true" aria-labelledby="tag-sheet-title" x-show="tagging" x-cloak
+         x-transition @keydown.escape.window="closeTags()">
+      <div class="tag-sheet-head">
+        <h2 id="tag-sheet-title" x-text="`Tags for ${tagging?.title ?? ''}`"></h2>
+        <button type="button" class="btn-soft btn-soft--sm" @click="closeTags()">Done</button>
+      </div>
+      <div class="tag-sheet-chips">
+        <template x-for="t in tagOptions" :key="t">
+          <button type="button" class="tag-chip" :class="{ active: hasTag(t) }" :aria-pressed="hasTag(t)"
+                  @click="setTag(t, !hasTag(t))" :disabled="tagSaving" x-text="(hasTag(t) ? '✓ ' : '') + t"></button>
+        </template>
+      </div>
+      <form class="tag-sheet-add" @submit.prevent="addTag()">
+        <input class="input" type="text" x-model="tagDraft" placeholder="New tag…" aria-label="New tag">
+        <button type="submit" class="btn-soft" :disabled="!tagDraft.trim() || tagSaving">Add</button>
+      </form>
+      <div class="calc-error" x-show="tagError" x-text="tagError"></div>
+    </div>
 
     <!-- Cook mode: one big step at a time -->
     <div class="cook-overlay" x-show="cookMode" x-cloak @keydown.escape.window="exitCook()">
