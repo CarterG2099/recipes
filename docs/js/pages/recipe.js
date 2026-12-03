@@ -10,6 +10,7 @@ import { nutritionLine, hasNutrition } from '../nutrition.js';
 import { canEditRecipe } from '../access.js';
 import { tagSheet } from '../tag-sheet.js';
 import * as plates from '../plates-cook.js';
+import { savedRecipe, saveRecipe, forgetRecipe, isOffline } from '../offline.js';
 
 function beep() {
   try {
@@ -202,18 +203,50 @@ window.recipePage = function recipePage() {
     _platesTimes() {
       if (this.platesRun) this._platesSave({ ...this.platesRun, times: this.scale });
     },
-    // Saves go one after another, so a quick run of ticks lands in order.
+    // Saves go one after another, so a quick run of ticks lands in order. Each
+    // is kept on the phone first; one that can't reach Plates waits there.
     _platesSave(next) {
       this.platesRun = next;
-      this._platesSaving = this._platesSaving.then(() => plates.saveRun(supabase, next)).catch((e) => {
-        Alpine.store('ui').showToast('Could not save to Plates: ' + (e?.message || e));
-      });
+      plates.keep(plates.phone, next, true);
+      this._platesSaving = this._platesSaving.then(() => this._platesSend(next));
+      return this._platesSaving;
+    },
+    _platesWaiting: false,
+    async _platesSend(run) {
+      try {
+        await plates.saveRun(supabase, run);
+        plates.keep(plates.phone, run, false);
+        this._platesWaiting = false;
+      } catch (e) {
+        if (this._platesWaiting) return;
+        this._platesWaiting = true;
+        Alpine.store('ui').showToast(isOffline(e)
+          ? "No signal — your cook is saved on this phone and goes to Plates when you're back online."
+          : 'Could not save to Plates: ' + (e?.message || e) + ". It's kept on this phone and will try again.");
+      }
+    },
+    /** Send what's waiting from earlier, oldest first. */
+    _platesFlush() {
+      for (const run of plates.pendingRuns(plates.phone)) {
+        this._platesSaving = this._platesSaving.then(() => this._platesSend(run));
+      }
       return this._platesSaving;
     },
     async _platesInit() {
       if (!(await plates.isMember(supabase))) return;
       this.platesMember = true;
-      const run = await plates.openRun(supabase, this.recipe.id).catch(() => null);
+      window.addEventListener('online', () => this._platesFlush());
+      await this._platesFlush();
+      let run;
+      try {
+        run = await plates.openRun(supabase, this.recipe.id);
+        if (!run) plates.forgetSent(plates.phone, this.recipe.id);
+        // A cook still waiting here is newer than Plates' copy.
+        const waiting = plates.pendingRuns(plates.phone).find((r) => Number(r.recipe_id) === Number(this.recipe.id));
+        if (waiting) run = waiting;
+      } catch (_) {
+        run = plates.keptRun(plates.phone, this.recipe.id);
+      }
       if (!run) return;
       this.platesRun = run;
       this.scale = Number(run.times) || 1;
@@ -285,10 +318,20 @@ window.recipePage = function recipePage() {
         if (this.timers.length) this._tickTimers(); // catch up timers that ran while away
       });
       if (!this.id) { this.error = 'No recipe specified.'; this.loading = false; return; }
+      // The copy saved on this phone shows at once; the network's replaces it.
+      const saved = savedRecipe(this.id);
+      if (saved) { this.recipe = saved; this.loading = false; }
       const { data, error } = await supabase.from('recipes').select('*').eq('id', this.id).maybeSingle();
-      if (error) this.error = "Couldn't load this recipe.";
-      else if (!data) this.error = 'Recipe not found.';
-      else this.recipe = data;
+      if (error) {
+        if (!saved) this.error = isOffline(error) ? "You're offline, and this recipe isn't saved on this phone yet." : "Couldn't load this recipe.";
+      } else if (!data) {
+        forgetRecipe(this.id);
+        this.recipe = null;
+        this.error = 'Recipe not found.';
+      } else {
+        saveRecipe(data);
+        this.recipe = data;
+      }
       this.loading = false;
       if (this.recipe) await this._platesInit();
     },
@@ -309,6 +352,7 @@ window.recipePage = function recipePage() {
         this.confirmDelete = false;
         Alpine.store('ui').showToast('Delete failed: ' + error.message);
       } else {
+        forgetRecipe(this.recipe.id);
         window.location.href = '/';
       }
     },

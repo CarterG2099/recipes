@@ -8,13 +8,13 @@
  * for 10 minutes, so right after a deploy a page could get a new browse.js with
  * an old cooking.js, and a missing import blanks the whole page. Unchanged files
  * cost a 304. */
-const CACHE = 'moms-kitchen-v15';
+const CACHE = 'moms-kitchen-v16';
 const FRESH = { cache: 'no-cache' };
 const SHELL = [
   '/', '/index.html', '/recipe.html', '/edit.html', '/bulk.html', '/prices.html', '/admin.html', '/manifest.json',
   '/css/tokens.css', '/css/base.css', '/css/components.css', '/css/pages.css',
   '/js/app.js', '/js/store.js', '/js/supabase.js', '/js/cooking.js', '/js/nutrition.js',
-  '/js/access.js', '/js/importing.js', '/js/reading.js', '/js/camera.js', '/js/bulk.js', '/js/plants.js', '/js/tag-sheet.js', '/js/prices.js', '/js/ingredients.js', '/js/plates-cook.js',
+  '/js/access.js', '/js/importing.js', '/js/reading.js', '/js/camera.js', '/js/bulk.js', '/js/plants.js', '/js/tag-sheet.js', '/js/prices.js', '/js/ingredients.js', '/js/plates-cook.js', '/js/offline.js',
   '/js/pages/browse.js', '/js/pages/recipe.js', '/js/pages/edit.js', '/js/pages/bulk.js', '/js/pages/prices.js', '/js/pages/admin.js',
   '/js/vendor/alpine.esm.js', '/js/vendor/Sortable.min.js',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
@@ -38,13 +38,49 @@ self.addEventListener('fetch', (e) => {
   // any non-GET request go straight to the network untouched.
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
 
-  e.respondWith(
-    fetch(e.request, FRESH)
-      .then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(e.request, copy));
-        return res;
-      })
-      .catch(() => caches.match(e.request).then((r) => r || caches.match('/index.html')))
-  );
+  if (e.request.mode === 'navigate') { e.respondWith(openPage(e)); return; }
+  // A page that opened from the cache gets its code from the cache too, so it
+  // never pairs with a newer deploy's modules.
+  e.respondWith(fromCache.has(e.clientId) ? cacheFirst(e.request) : fresh(e.request));
 });
+
+/** How long a page load waits on the network before opening from the cache. */
+const NETWORK_WAIT_MS = 3000;
+
+/** The pages (by client id) that opened from the cache. */
+const fromCache = new Set();
+
+function fetchAndSave(request) {
+  return fetch(request, FRESH).then((res) => {
+    const copy = res.clone();
+    caches.open(CACHE).then((c) => c.put(request, copy));
+    return res;
+  });
+}
+
+function fresh(request) {
+  return fetchAndSave(request).catch(() => caches.match(request).then((r) => r || caches.match('/index.html')));
+}
+
+async function cacheFirst(request) {
+  return (await caches.match(request)) || fresh(request);
+}
+
+// On a weak signal a page waits a few seconds for the network, then opens from
+// the cache rather than leaving a blank screen; the late copy is still saved.
+async function openPage(e) {
+  const network = fetchAndSave(e.request);
+  network.catch(() => {});
+  const slow = new Promise((resolve) => setTimeout(() => resolve('slow'), NETWORK_WAIT_MS));
+  try {
+    const first = await Promise.race([network, slow]);
+    if (first !== 'slow') return first;
+  } catch (_) { /* offline: the cache below */ }
+  // recipe.html?id=38 is the same page as the saved recipe.html; the id is read by the page.
+  const cached = (await caches.match(e.request, { ignoreSearch: true })) || (await caches.match('/index.html'));
+  if (cached) {
+    if (e.resultingClientId) fromCache.add(e.resultingClientId);
+    return cached;
+  }
+  return network.catch(() => Response.error());
+}

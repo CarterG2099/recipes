@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as plates from '../docs/js/plates-cook.js';
+import { fakeSupabase } from './helpers/fake-supabase.mjs';
 
 // The white chicken chili as stored: a heading line has a null item.
 const LINES = [
@@ -102,40 +103,62 @@ test('ticked lines are read back for the page', () => {
 
 // ---- the database --------------------------------------------------------------
 
-/** A stand-in Supabase client: records each call, answers from `answers`. */
-function fakeSupabase(answers = {}) {
-  const calls = [];
-  const query = (schema, table) => {
-    const q = { schema, table, steps: [] };
-    calls.push(q);
-    const chain = new Proxy({}, {
-      get(_, name) {
-        if (name === 'then') {
-          const res = answers[`${schema}.${table}`] ?? { data: [], error: null };
-          return (ok, bad) => Promise.resolve(typeof res === 'function' ? res(q) : res).then(ok, bad);
-        }
-        return (...args) => { q.steps.push([name, ...args]); return name === 'maybeSingle' ? chain : chain; };
-      },
-    });
-    return chain;
-  };
-  const client = {
-    calls,
-    from: (t) => query('public', t),
-    schema: (s) => ({
-      from: (t) => query(s, t),
-      rpc: async (fn) => { calls.push({ schema: s, rpc: fn }); return answers[`${s}.rpc.${fn}`] ?? { data: null, error: null }; },
-    }),
-  };
-  return client;
+/** A stand-in for the phone's storage. */
+function memory() {
+  const m = new Map();
+  return { get: (k) => (m.has(k) ? JSON.parse(m.get(k)) : null), set: (k, v) => m.set(k, JSON.stringify(v)), m };
 }
 
 test('membership is asked of Plates, and anything but true is no', async () => {
   const yes = fakeSupabase({ 'plates.rpc.is_member': { data: true, error: null } });
-  assert.equal(await plates.isMember(yes), true);
+  assert.equal(await plates.isMember(yes, memory()), true);
   assert.deepEqual(yes.calls, [{ schema: 'plates', rpc: 'is_member' }]);
-  assert.equal(await plates.isMember(fakeSupabase({ 'plates.rpc.is_member': { data: false, error: null } })), false);
-  assert.equal(await plates.isMember(fakeSupabase({ 'plates.rpc.is_member': { data: true, error: { message: 'x' } } })), false);
+  assert.equal(await plates.isMember(fakeSupabase({ 'plates.rpc.is_member': { data: false, error: null } }), memory()), false);
+  assert.equal(await plates.isMember(fakeSupabase({ 'plates.rpc.is_member': { data: 'yes', error: null } }), memory()), false);
+  assert.equal(await plates.isMember(fakeSupabase({ 'plates.rpc.is_member': { data: true, error: { message: 'x' } } }), memory()), false,
+    'an error with no earlier answer is no');
+  const signedOut = fakeSupabase({ signedOut: true, 'plates.rpc.is_member': { data: true, error: null } });
+  assert.equal(await plates.isMember(signedOut, memory()), false, 'signed out is no, without asking');
+  assert.deepEqual(signedOut.calls, []);
+});
+
+test('with no signal, the last answer for this email stands', async () => {
+  const store = memory();
+  await plates.isMember(fakeSupabase({ 'plates.rpc.is_member': { data: true, error: null } }), store);
+  assert.deepEqual([...store.m.keys()], ['plates:member:me@example.com']);
+  const offline = fakeSupabase({ 'plates.rpc.is_member': { data: null, error: { message: 'Failed to fetch' } } });
+  assert.equal(await plates.isMember(offline, store), true);
+  await plates.isMember(fakeSupabase({ 'plates.rpc.is_member': { data: false, error: null } }), store);
+  assert.equal(await plates.isMember(offline, store), false, 'a later no is remembered too');
+});
+
+test('cooks kept on the phone: pending until sent, the latest per recipe from the last two days', () => {
+  const store = memory();
+  const now = Date.parse('2026-12-03T12:00:00Z');
+  const a = { id: 'a', recipe_id: 38, lines: [] };
+  const b = { id: 'b', recipe_id: 38, lines: [{ i: 1, done: true }] };
+  const c = { id: 'c', recipe_id: 40, lines: [] };
+  plates.keep(store, a, false, now - 3 * 86_400_000);
+  plates.keep(store, b, true, now - 1000);
+  plates.keep(store, c, false, now);
+  assert.deepEqual(plates.pendingRuns(store), [b]);
+  assert.deepEqual(plates.keptRun(store, '38', now), b);
+  assert.equal(plates.keptRun(store, 39, now), null);
+  plates.keep(store, b, false, now);
+  assert.deepEqual(plates.pendingRuns(store), [], 'sent');
+  plates.keep(store, a, false, now - 3 * 86_400_000);
+  assert.deepEqual(plates.keptRun(store, 38, now + 2 * 86_400_000 - 1), b);
+  assert.equal(plates.keptRun(store, 38, now + 2 * 86_400_000), null, 'two days on, none');
+  const later = { id: 'e', recipe_id: 41, lines: [] };
+  const earlier = { id: 'f', recipe_id: 41, lines: [] };
+  plates.keep(store, earlier, false, now - 20);
+  plates.keep(store, later, false, now - 10);
+  assert.deepEqual(plates.keptRun(store, 41, now), later, 'the latest, whatever order they were kept in');
+  plates.keep(store, { id: 'd', recipe_id: 38, lines: [] }, true, now);
+  plates.forgetSent(store, 38);
+  assert.deepEqual(Object.keys(store.get('plates:cooks')).sort(), ['c', 'd', 'e', 'f'], 'sent ones of that recipe go; waiting ones stay');
+  assert.equal(plates.keptRun(memory(), 38, now), null);
+  assert.deepEqual(plates.pendingRuns(memory()), []);
 });
 
 test('the open cook is the latest unfinished one of this recipe from the last two days', async () => {
@@ -173,7 +196,7 @@ test('saving sends the row with a fresh updated_at, and never the owner or the b
 // ---- the recipe page -----------------------------------------------------------
 
 let current;
-async function recipePage(answers) {
+async function recipePage(answers, stored = {}) {
   const sb = fakeSupabase({ 'public.recipes': { data: CHILI, error: null }, ...answers });
   const toasts = [];
   // supabase.js makes its client once, on the first import, so it is handed a
@@ -186,11 +209,17 @@ async function recipePage(answers) {
   };
   globalThis.Alpine = globalThis.window.Alpine;
   globalThis.document ??= { addEventListener() {}, visibilityState: 'visible' };
-  globalThis.localStorage ??= { getItem: () => null, setItem() {} };
+  const kept = new Map();
+  globalThis.localStorage = {
+    getItem: (k) => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => kept.set(k, String(v)), removeItem: (k) => kept.delete(k),
+  };
+  for (const [k, v] of Object.entries(stored)) kept.set(k, JSON.stringify(v));
+  const online = [];
+  window.addEventListener = (name, fn) => { if (name === 'online') online.push(fn); };
   await import(`../docs/js/pages/recipe.js?${Math.random()}`);
   const page = window.recipePage();
   await page.init();
-  return { page, sb, toasts, saves: () => sb.calls.filter((c) => c.table === 'cook_runs' && c.steps[0]?.[0] === 'upsert').map((c) => c.steps[0][1]) };
+  return { page, sb, toasts, kept, online, saves: () => sb.calls.filter((c) => c.table === 'cook_runs' && c.steps[0]?.[0] === 'upsert').map((c) => c.steps[0][1]) };
 }
 
 const MEMBER = { 'plates.rpc.is_member': { data: true, error: null } };
@@ -303,7 +332,90 @@ test('the page: quick ticks save one after another, so the last one lands last',
 test('the page: a save that fails says so', async () => {
   const { page, toasts } = await recipePage({ ...MEMBER, 'plates.cook_runs': (q) => (q.steps[0][0] === 'upsert' ? { error: new Error('offline') } : { data: [], error: null }) });
   await page.startPlates();
-  assert.deepEqual(toasts, ['Could not save to Plates: offline']);
+  page.toggleIng(1);
+  await page._platesSaving;
+  assert.deepEqual(toasts, ["Could not save to Plates: offline. It's kept on this phone and will try again."], 'said once, not per tick');
+});
+
+const FAILED = new TypeError('Failed to fetch');
+const upsertFails = (q) => (q.steps[0][0] === 'upsert' ? { error: FAILED } : { data: [], error: null });
+
+test('the page: ticks with no signal wait on the phone and go to Plates when the signal is back', async () => {
+  const { page, toasts, kept, online, sb } = await recipePage({ ...MEMBER, 'plates.cook_runs': upsertFails });
+  await page.startPlates();
+  page.toggleIng(1);
+  page.toggleIng(3);
+  await page._platesSaving;
+  assert.deepEqual(toasts, ["No signal — your cook is saved on this phone and goes to Plates when you're back online."]);
+  const waiting = Object.values(JSON.parse(kept.get('plates:cooks')));
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0].pending, true);
+  assert.deepEqual(waiting[0].run.lines.map((l) => l.i), [1, 3], 'the latest copy is what waits');
+
+  current = fakeSupabase({ ...MEMBER, 'plates.cook_runs': { error: null } });
+  assert.equal(online.length, 1);
+  online[0]();
+  await page._platesSaving;
+  const sent = current.calls.filter((c) => c.steps[0]?.[0] === 'upsert').map((c) => c.steps[0][1]);
+  assert.deepEqual(sent.map((r) => r.lines.map((l) => l.i)), [[1, 3]]);
+  assert.equal(Object.values(JSON.parse(kept.get('plates:cooks')))[0].pending, false);
+  void sb;
+});
+
+test('the page: after the signal comes back, losing it again says so again', async () => {
+  let up = false;
+  const { page, toasts } = await recipePage({ ...MEMBER, 'plates.cook_runs': (q) => (q.steps[0][0] === 'upsert' ? { error: up ? null : FAILED } : { data: [], error: null }) });
+  await page.startPlates();
+  up = true;
+  page.toggleIng(1);
+  await page._platesSaving;
+  up = false;
+  page.toggleIng(3);
+  await page._platesSaving;
+  assert.equal(toasts.length, 2);
+});
+
+test('the page: what is still waiting from last time is sent on opening, and is the cook shown', async () => {
+  const waiting = { id: 'w', recipe_id: 38, times: 2, lines: [{ i: 1, done: true }], extras: [] };
+  const older = { id: 'w', recipe_id: 38, times: 1, lines: [], extras: [] };
+  const { page, saves } = await recipePage({ ...MEMBER, 'plates.cook_runs': (q) => (q.steps[0][0] === 'upsert' ? { error: null } : { data: [older], error: null }) },
+    { 'plates:cooks': { w: { run: waiting, pending: true, at: Date.now() } } });
+  assert.deepEqual(saves().map((r) => r.times), [2], 'sent on opening');
+  void page;
+});
+
+test('the page: a cook that still can\'t be sent is newer than Plates\' copy, and is the one shown', async () => {
+  const waiting = { id: 'w', recipe_id: 38, times: 2, lines: [{ i: 1, done: true }], extras: [] };
+  const older = { id: 'w', recipe_id: 38, times: 1, lines: [], extras: [] };
+  const { page } = await recipePage({ ...MEMBER, 'plates.cook_runs': (q) => (q.steps[0][0] === 'upsert' ? { error: FAILED } : { data: [older], error: null }) },
+    { 'plates:cooks': { w: { run: waiting, pending: true, at: Date.now() } } });
+  assert.equal(page.platesRun.times, 2);
+  assert.equal(page.scale, 2);
+  assert.deepEqual(page.checkedIng, { 1: true });
+});
+
+test('the page: with no signal at all, the cook kept on the phone is picked up', async () => {
+  const run = { id: 'k', recipe_id: 38, times: 1.5, lines: [{ i: 3, done: true, status: 'skipped' }], extras: [] };
+  const { page } = await recipePage({
+    'plates.rpc.is_member': { data: null, error: FAILED },
+    'public.recipes': { data: null, error: FAILED },
+    'plates.cook_runs': { data: null, error: FAILED },
+  }, {
+    'recipes:all': [CHILI],
+    'plates:member:me@example.com': true,
+    'plates:cooks': { k: { run, pending: false, at: Date.now() } },
+  });
+  assert.equal(page.recipe.title, CHILI.title, 'the recipe from the phone');
+  assert.equal(page.platesMember, true, 'membership from last time');
+  assert.equal(page.platesRun.id, 'k');
+  assert.equal(page.platesTag(3), 'skipped');
+});
+
+test('the page: once Plates has weighed the batch, the copies kept here are let go', async () => {
+  const run = { id: 'k', recipe_id: 38, times: 1, lines: [], extras: [] };
+  const { page, kept } = await recipePage(MEMBER, { 'plates:cooks': { k: { run, pending: false, at: Date.now() } } });
+  assert.equal(page.platesRun, null);
+  assert.deepEqual(JSON.parse(kept.get('plates:cooks')), {});
 });
 
 test('the page markup: shown only to members, an editor per line, and added ingredients', async () => {

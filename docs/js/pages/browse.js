@@ -6,6 +6,7 @@
  */
 
 import { supabase } from '../supabase.js';
+import { savedRecipes, saveRecipes, isOffline } from '../offline.js';
 import {
   filterRecipes, filterByOwner, collectTags, TOTAL_TIME_CHOICES, PREP_TIME_CHOICES, PROTEIN_CHOICES,
   CALORIE_CHOICES, PLANT_CHOICES,
@@ -42,19 +43,29 @@ window.browsePage = function browsePage() {
     error: null,
 
     async init() {
+      // The recipes saved on this phone show at once; the network's copy
+      // replaces them when it arrives, and they're all there is offline.
+      const saved = savedRecipes();
+      if (saved) { this._show(saved); this.loading = false; }
+      // Every column, so the saved copy can open any recipe page offline too.
       const { data, error } = await supabase
         .from('recipes')
-        .select('id, title, description, ingredients, prep_time_minutes, cook_time_minutes, servings, servings_count, tags, is_favorite, needs_review, created_by, created_at, calories, protein_g, carbs_g, fat_g')
+        .select('*')
         .order('created_at', { ascending: true });
       if (error) {
-        this.error = "Couldn't load recipes. " + error.message;
+        if (!saved) this.error = isOffline(error) ? "You're offline, and no recipes are saved on this phone yet." : "Couldn't load recipes. " + error.message;
       } else {
-        // Worked out once here rather than on every re-render of the list.
-        this.all = (data || []).map((r) => ({
-          ...r, macros: macroSplit(r), plants: plantCount(r.ingredients), calculating: false, calcError: '',
-        }));
+        saveRecipes(data || []);
+        this._show(data || []);
       }
       this.loading = false;
+    },
+
+    // Worked out once here rather than on every re-render of the list.
+    _show(rows) {
+      this.all = rows.map((r) => ({
+        ...r, macros: macroSplit(r), plants: plantCount(r.ingredients), calculating: false, calcError: '',
+      }));
     },
 
     setOwner(o) {

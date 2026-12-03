@@ -14,6 +14,7 @@ import { shouldImportOnSave, findRecipeUrl, isEmptyDraft, linkErrorMessage } fro
 import { prepImage, uploadBlob, invokeFunction, readFiles } from '../reading.js';
 import { openCamera } from '../camera.js';
 import { UNITS, parseIngredient, describeItem, fixesFromStored, itemsForSave } from '../ingredients.js';
+import { savedDraft, saveDraft, forgetDraft, isOffline } from '../offline.js';
 
 // The "Where's this recipe from?" choices, in the order they're shown.
 const SOURCES = [
@@ -107,7 +108,7 @@ window.editPage = function editPage() {
         this._makeSortable(this.$refs.instructionList, 'instructions');
       });
 
-      if (!this.id) return;
+      if (!this.id) { this._restoreDraft(); return; }
       const { data, error } = await supabase.from('recipes').select('*').eq('id', this.id).maybeSingle();
       if (error || !data) { this.error = "Couldn't load this recipe for editing."; return; }
 
@@ -142,6 +143,25 @@ window.editPage = function editPage() {
       this._nutritionBefore = nutritionOf(this.form);
       this.importUrlValue = this.form.source_url;
       this.itemFixes = fixesFromStored(data.ingredients, data.ingredient_items);
+      this._restoreDraft();
+    },
+
+    // ── an edit saved with no signal ──
+    // Kept on the phone and saved when the signal is back, or brought back the
+    // next time this recipe is opened for editing.
+    _restoreDraft() {
+      const draft = savedDraft(this.id);
+      if (!draft?.form) return;
+      this.form = { ...this.form, ...draft.form };
+      this.itemFixes = draft.itemFixes ?? {};
+      Alpine.store('ui').showToast('Your unsaved changes are back. Save when you’re ready.');
+    },
+    _waitForSignal() {
+      saveDraft(this.id, { form: this.form, itemFixes: this.itemFixes });
+      this.error = 'No signal. Your changes are saved on this phone and will save when you’re back online.';
+      if (this._retrying) return;
+      this._retrying = true;
+      window.addEventListener('online', () => { this._retrying = false; this.save(); }, { once: true });
     },
 
     // ── What each ingredient line was read as (saved as ingredient_items) ──
@@ -598,17 +618,20 @@ window.editPage = function editPage() {
         if (this.id) {
           const { error } = await supabase.from('recipes').update(payload).eq('id', this.id);
           if (error) throw new Error(error.message);
+          forgetDraft(this.id);
           window.location.href = `/recipe.html?id=${this.id}`;
         } else {
           const { data: { user } } = await supabase.auth.getUser();
           const row = { ...payload, created_by: user?.email ?? null };
           const { data, error } = await supabase.from('recipes').insert(row).select('id').single();
           if (error) throw new Error(error.message);
+          forgetDraft(this.id);
           window.location.href = `/recipe.html?id=${data.id}`;
         }
       } catch (e) {
-        this.error = 'Save failed: ' + (e.message || '');
         this.saving = false;
+        if (isOffline(e)) { this._waitForSignal(); return; }
+        this.error = 'Save failed: ' + (e.message || '');
       }
     },
   };
