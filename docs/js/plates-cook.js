@@ -107,12 +107,61 @@ export function checkedOf(run) {
   return Object.fromEntries((run?.lines ?? []).filter((l) => l.done).map((l) => [l.i, true]));
 }
 
+// ---- kept on this phone ----------------------------------------------------------
+// Every cook this page saves is also kept here, so a tick with no signal is not
+// lost: it waits, marked pending, and goes to Plates when the signal is back.
+// The whole row is sent each time, so the latest copy is all that's kept.
+
+/** localStorage as a small JSON store; empty when it's unavailable. */
+export const phone = {
+  get(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (_) { return null; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* full or unavailable */ } },
+};
+
+const COOKS = 'plates:cooks';
+
+/** Keep a cook here, pending until Plates has it. */
+export function keep(store, run, pending, now = Date.now()) {
+  const all = store.get(COOKS) ?? {};
+  all[run.id] = { run, pending, at: now };
+  store.set(COOKS, all);
+}
+
+/** The cooks still waiting to reach Plates. */
+export function pendingRuns(store) {
+  return Object.values(store.get(COOKS) ?? {}).filter((c) => c.pending).map((c) => c.run);
+}
+
+/** The latest cook of this recipe kept here from the last two days, or null. */
+export function keptRun(store, recipeId, now = Date.now()) {
+  return Object.values(store.get(COOKS) ?? {})
+    .filter((c) => Number(c.run.recipe_id) === Number(recipeId) && now - c.at < RESUME_MS)
+    .sort((a, b) => b.at - a.at)[0]?.run ?? null;
+}
+
+/** Plates has no open cook of this recipe (it was weighed): drop the ones kept that were sent. */
+export function forgetSent(store, recipeId) {
+  const all = store.get(COOKS) ?? {};
+  for (const [id, c] of Object.entries(all)) {
+    if (!c.pending && Number(c.run.recipe_id) === Number(recipeId)) delete all[id];
+  }
+  store.set(COOKS, all);
+}
+
 // ---- the database --------------------------------------------------------------
 
-/** Whether the signed-in person uses Plates. */
-export async function isMember(supabase) {
+/**
+ * Whether the signed-in person uses Plates. With no signal, the last answer
+ * for this email stands, so cooking for Plates works offline too.
+ */
+export async function isMember(supabase, store = phone) {
+  const { data: { session } = {} } = await supabase.auth.getSession();
+  const key = `plates:member:${String(session?.user?.email ?? '').toLowerCase()}`;
+  if (!session) return false;
   const { data, error } = await supabase.schema('plates').rpc('is_member');
-  return !error && data === true;
+  if (error) return store.get(key) === true;
+  store.set(key, data === true);
+  return data === true;
 }
 
 /** The household's latest unfinished cook of this recipe from the last two days, or null. */

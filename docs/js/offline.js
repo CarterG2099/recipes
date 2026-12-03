@@ -1,0 +1,66 @@
+/**
+ * offline.js — the recipes kept on this phone, so the list and every recipe
+ * open at once and work with no signal.
+ *
+ * The whole table is small (a few dozen rows), so the browse page saves every
+ * row it loads, and the recipe page shows the saved copy first and the
+ * network's copy when it arrives. Saved in localStorage: it can be cleared or
+ * unavailable (private browsing), and then the pages simply wait for the
+ * network as before.
+ */
+
+const KEY = 'recipes:all';
+
+function read(key) {
+  try { return JSON.parse(localStorage.getItem(key)); } catch (_) { return null; }
+}
+
+function write(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) { /* full or unavailable */ }
+}
+
+/** Every saved recipe, or null when none has been saved. */
+export function savedRecipes() {
+  const all = read(KEY);
+  return Array.isArray(all) ? all : null;
+}
+
+export function saveRecipes(rows) {
+  write(KEY, rows ?? []);
+}
+
+/** One saved recipe by id, or null. */
+export function savedRecipe(id) {
+  return (savedRecipes() ?? []).find((r) => String(r.id) === String(id)) ?? null;
+}
+
+/** Keep one recipe's latest copy, in place or added. */
+export function saveRecipe(row) {
+  const all = savedRecipes() ?? [];
+  const at = all.findIndex((r) => String(r.id) === String(row.id));
+  if (at >= 0) all[at] = row; else all.push(row);
+  write(KEY, all);
+}
+
+/** Drop a deleted recipe. */
+export function forgetRecipe(id) {
+  write(KEY, (savedRecipes() ?? []).filter((r) => String(r.id) !== String(id)));
+}
+
+// ---- an edit that couldn't be saved yet ---------------------------------------
+
+const draftKey = (id) => `recipes:draft:${id ?? 'new'}`;
+
+/** The form of an edit that couldn't reach the server, kept until it does. */
+export function savedDraft(id) { return read(draftKey(id)); }
+export function saveDraft(id, form) { write(draftKey(id), form); }
+export function forgetDraft(id) {
+  try { localStorage.removeItem(draftKey(id)); } catch (_) { /* unavailable */ }
+}
+
+/** Whether an error means the network, not the server, said no. */
+export function isOffline(error) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const msg = String(error?.message ?? error ?? '');
+  return /Failed to fetch|NetworkError|Load failed|network/i.test(msg);
+}
