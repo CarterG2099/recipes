@@ -285,7 +285,7 @@
         </div>
 
         <div class="header-actions" style="justify-content:flex-start; margin-top:var(--space-3); flex-wrap:wrap;">
-          <button class="btn-soft btn-soft--sm" @click="estimateNutrition()" :disabled="estimating || importing">
+          <button class="btn-soft btn-soft--sm" @click="estimateNutrition()" :disabled="estimating || importing" x-show="form.nutrition_source !== 'ingredients'">
             <span x-text="estimating ? 'Estimating…' : '✨ Estimate from ingredients'"></span>
           </button>
           <button class="btn-soft btn-soft--sm" @click="clearNutrition()" x-show="form.calories != null || form.protein_g != null">Clear</button>

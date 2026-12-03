@@ -220,8 +220,10 @@ create policy "recipe images editor delete" on storage.objects
 --
 -- servings_count is separate from `servings` because that one is free text
 -- ("4", "18", but nothing stops "4-6 servings"); dividing needs a number.
--- nutrition_source records how the numbers got there — the Gemini estimator or
--- a person — and editing an estimated value flips it to manual.
+-- nutrition_source records how the numbers got there — the Gemini estimator, a
+-- person, or Plates adding the ingredients up with USDA's figures
+-- ('ingredients', written by plates.set_recipe_nutrition) — and editing an
+-- estimated or worked-out value flips it to manual.
 alter table public.recipes
   add column if not exists servings_count       numeric,
   add column if not exists calories             numeric,
@@ -233,6 +235,9 @@ alter table public.recipes
   add column if not exists nutrition_source     text
     check (nutrition_source is null or nutrition_source in ('gemini','manual')),
   add column if not exists nutrition_updated_at timestamptz;
+alter table public.recipes drop constraint if exists recipes_nutrition_source_check;
+alter table public.recipes add constraint recipes_nutrition_source_check
+  check (nutrition_source is null or nutrition_source in ('gemini', 'manual', 'ingredients'));
 
 -- ── Prices and receipts ────────────────────────────────────────────────────
 -- Grocery prices for costing recipes, kept per "price book": a household

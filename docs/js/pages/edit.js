@@ -216,8 +216,13 @@ window.editPage = function editPage() {
     /** "estimated" / "entered by hand" / nothing, for the label beside the fields. */
     get nutritionSourceLabel() {
       if (!hasNutrition(this.form)) return '';
-      return this.form.nutrition_source === 'gemini' ? 'Estimated by AI — check before trusting'
-        : this.form.nutrition_source === 'manual' ? 'Entered by hand' : '';
+      return {
+        gemini: 'Estimated by AI — check before trusting',
+        manual: 'Entered by hand',
+        // Plates adds these up with USDA's figures and keeps them up to date
+        // when the ingredients change; changing a number here makes it yours.
+        ingredients: 'Added up from the ingredients — updates when they change',
+      }[this.form.nutrition_source] ?? '';
     },
 
     /**
