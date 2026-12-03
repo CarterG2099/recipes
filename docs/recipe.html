@@ -91,6 +91,10 @@
         <button class="btn btn-primary btn-sm" x-show="(recipe?.instructions || []).length" @click="enterCook()">👩‍🍳 Cook mode</button>
         <button class="btn btn-sm" x-show="wakeSupported" :class="keepAwake ? 'btn-primary' : 'btn-ghost'"
           @click="toggleWake()" x-text="keepAwake ? '🔆 Screen staying on' : '🔅 Keep screen on'"></button>
+        <button class="btn btn-ghost btn-sm" x-cloak x-show="platesMember && !platesRun" @click="startPlates()"
+          title="Save what goes in to Plates as you cook">📒 Cook for Plates</button>
+        <button class="btn btn-primary btn-sm" x-cloak x-show="platesRun" @click="stopPlates()"
+          title="Stop saving here; Plates keeps what's saved">📒 Saving to Plates · Stop</button>
       </div>
 
       <div class="recipe-columns">
@@ -109,15 +113,59 @@
               <button class="btn btn-sm" :class="system === 'metric' ? 'btn-primary' : 'btn-ghost'" @click="setSystem('metric')">Metric</button>
             </div>
           </div>
+          <p class="plates-hint" x-cloak x-show="platesRun">Tick each line as it goes in. Used a different amount or skipped one? Tap ✎.</p>
           <ul class="ingredient-list checkable">
             <template x-for="(ing, i) in converted" :key="i">
               <li :class="{ checked: checkedIng[i] }" @click="toggleIng(i)">
                 <span x-text="ing"></span>
                 <button type="button" class="unit-swap" x-show="canSwitchLine(i)" @click.stop="cycleLine(i)"
                         :aria-label="`Switch units for ${ing}`" title="Switch units for this ingredient">⇄</button>
+                <span class="plates-tag" x-show="platesTag(i)" x-text="platesTag(i)"></span>
+                <button type="button" class="unit-swap" x-show="platesTrackable(i)" @click.stop="editPlatesLine(i)"
+                        :aria-label="`Change what you used of ${ing}`" title="Used a different amount, or skipped it">✎</button>
+                <template x-if="platesEdit?.i === i">
+                  <div class="plates-edit" @click.stop>
+                    <div class="plates-edit-amount">
+                      <input class="input" type="text" inputmode="decimal" x-model="platesEdit.qty" aria-label="How much you used">
+                      <select class="input" x-model="platesEdit.unit" aria-label="Unit">
+                        <template x-for="u in platesEdit.units" :key="u"><option :value="u" :selected="u === platesEdit.unit" x-text="u"></option></template>
+                      </select>
+                      <button type="button" class="btn btn-primary btn-sm" @click="savePlatesLine('changed')">Used this much</button>
+                    </div>
+                    <div class="plates-edit-actions">
+                      <button type="button" class="btn btn-ghost btn-sm" @click="savePlatesLine('skipped')">Skipped it</button>
+                      <button type="button" class="btn btn-ghost btn-sm" @click="savePlatesLine('as written')">As written</button>
+                      <button type="button" class="btn btn-ghost btn-sm" @click="platesEdit = null">Cancel</button>
+                    </div>
+                  </div>
+                </template>
               </li>
             </template>
           </ul>
+          <div class="plates-extras" x-cloak x-show="platesRun">
+            <ul class="ingredient-list">
+              <template x-for="x in (platesRun?.extras || [])" :key="x.id">
+                <li><span x-text="`Added: ${x.qty} ${x.unit} ${x.name}`"></span>
+                  <button type="button" class="unit-swap" @click="removePlatesExtra(x.id)" :aria-label="`Remove ${x.name}`">✕</button></li>
+              </template>
+            </ul>
+            <template x-if="platesExtra">
+              <div class="plates-edit">
+                <input class="input" type="text" x-model="platesExtra.name" placeholder="What you added" aria-label="Ingredient">
+                <div class="plates-edit-amount">
+                  <input class="input" type="text" inputmode="decimal" x-model="platesExtra.qty" placeholder="Amount" aria-label="Amount">
+                  <select class="input" x-model="platesExtra.unit" aria-label="Unit">
+                    <template x-for="u in platesUnits" :key="u"><option :value="u" :selected="u === platesExtra.unit" x-text="u"></option></template>
+                  </select>
+                </div>
+                <div class="plates-edit-actions">
+                  <button type="button" class="btn btn-primary btn-sm" @click="savePlatesExtra()">Add</button>
+                  <button type="button" class="btn btn-ghost btn-sm" @click="platesExtra = null">Cancel</button>
+                </div>
+              </div>
+            </template>
+            <button type="button" class="btn btn-ghost btn-sm" x-show="!platesExtra" @click="newPlatesExtra()">+ Add an ingredient</button>
+          </div>
         </section>
         <section>
           <h2 class="recipe-section-title">Instructions</h2>

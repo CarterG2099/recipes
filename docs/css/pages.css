@@ -215,6 +215,15 @@ body { background: var(--color-bg); }
 .recipe-notes .notes-label { font-family: var(--font-display); font-weight: 700; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em; color: #9a6b18; }
 .recipe-notes p { margin: 4px 0 0; line-height: 1.5; }
 
+/* Cooking for Plates: tags, the inline amount editor, added ingredients */
+.plates-hint { margin: 0 0 var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted); }
+.plates-tag { margin-left: var(--space-2); padding: 0 8px; border-radius: var(--radius-pill); background: var(--color-accent-soft); color: #9a6b18; font-size: var(--text-xs); text-decoration: none; display: inline-block; }
+.plates-edit { display: inline-flex; width: 100%; box-sizing: border-box; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); padding: var(--space-3); border-radius: var(--radius-md); background: var(--color-surface); cursor: default; text-decoration: none; color: var(--color-text); }
+.plates-edit-amount, .plates-edit-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.plates-edit-amount .input:first-child { flex: 0 1 6rem; min-width: 4rem; }
+.plates-edit-amount select.input { flex: 0 1 6rem; }
+.plates-extras { margin-top: var(--space-2); }
+
 /* Cook-mode / keep-awake action row */
 .cook-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-6); }
 
