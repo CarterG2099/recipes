@@ -9,6 +9,7 @@ import { fmtFrac, transform, convertTemps, segmentStep, fmtClock, nextUnitSystem
 import { nutritionLine, hasNutrition } from '../nutrition.js';
 import { canEditRecipe } from '../access.js';
 import { tagSheet } from '../tag-sheet.js';
+import * as plates from '../plates-cook.js';
 
 function beep() {
   try {
@@ -41,6 +42,12 @@ window.recipePage = function recipePage() {
     cookStep: 0,
     cookIngOpen: false,
     confirmDelete: false,
+    // Cooking for Plates: only for Plates members (see plates-cook.js).
+    platesMember: false,
+    platesRun: null,      // the cook being filled in, or null when not cooking for Plates
+    platesEdit: null,     // { i, qty, unit, units } while a line's amount is being changed
+    platesExtra: null,    // { name, qty, unit } while adding an ingredient
+    _platesSaving: Promise.resolve(),
 
     get id() { return new URLSearchParams(window.location.search).get('id'); },
     get totalTime() { return this.recipe ? (this.recipe.prep_time_minutes || 0) + (this.recipe.cook_time_minutes || 0) : 0; },
@@ -121,8 +128,8 @@ window.recipePage = function recipePage() {
       return s && this.scale !== 1 ? transform(String(s), this.scale, 'us') : s;
     },
 
-    incScale() { this.scale = Math.round((this.scale + 0.5) * 2) / 2; },
-    decScale() { if (this.scale > 0.5) this.scale = Math.round((this.scale - 0.5) * 2) / 2; },
+    incScale() { this.scale = Math.round((this.scale + 0.5) * 2) / 2; this._platesTimes(); },
+    decScale() { if (this.scale > 0.5) this.scale = Math.round((this.scale - 0.5) * 2) / 2; this._platesTimes(); },
 
     // ── favorites ──
     async toggleFavorite() {
@@ -141,8 +148,77 @@ window.recipePage = function recipePage() {
     },
 
     // ── check off ──
-    toggleIng(i) { this.checkedIng[i] = !this.checkedIng[i]; },
+    toggleIng(i) {
+      this.checkedIng[i] = !this.checkedIng[i];
+      if (this.platesRun && plates.trackable(this.recipe?.ingredient_items, i)) {
+        this._platesSave(plates.withLine(this.platesRun, i, { done: !!this.checkedIng[i] }));
+      }
+    },
     toggleStep(i) { this.checkedStep[i] = !this.checkedStep[i]; },
+
+    // ── cooking for Plates ──
+    // Ticks, amounts used, skipped lines and added ingredients save to Plates'
+    // cook record as they happen, and the Batch × is how many times it was made.
+    async startPlates() {
+      // Lines already ticked before starting count as gone in.
+      const run = plates.newRun(this.recipe.id, this.scale, crypto.randomUUID());
+      run.lines = Object.keys(this.checkedIng).map(Number)
+        .filter((i) => this.checkedIng[i] && plates.trackable(this.recipe.ingredient_items, i))
+        .sort((a, b) => a - b)
+        .map((i) => ({ i, done: true, status: 'as written' }));
+      await this._platesSave(run);
+    },
+    stopPlates() { this.platesRun = null; this.platesEdit = null; this.platesExtra = null; },
+    platesTrackable(i) { return !!this.platesRun && plates.trackable(this.recipe?.ingredient_items, i); },
+    platesTag(i) { return this.platesRun ? plates.lineTag(plates.lineOf(this.platesRun, i)) : ''; },
+    editPlatesLine(i) {
+      const line = plates.lineOf(this.platesRun, i);
+      const planned = plates.plannedOf(this.recipe.ingredient_items, i, this.scale);
+      this.platesExtra = null;
+      this.platesEdit = {
+        i,
+        qty: line.status === 'changed' ? line.qty : (planned?.qty ?? ''),
+        unit: line.status === 'changed' ? line.unit : (planned?.unit ?? 'g'),
+        units: plates.unitsFor(planned?.unit),
+      };
+    },
+    async savePlatesLine(status) {
+      const e = this.platesEdit;
+      const fields = plates.lineChange(status, e.qty, e.unit);
+      if (!fields) return;
+      this.platesEdit = null;
+      this.checkedIng[e.i] = true;
+      await this._platesSave(plates.withLine(this.platesRun, e.i, fields));
+    },
+    newPlatesExtra() { this.platesEdit = null; this.platesExtra = { name: '', qty: '', unit: 'g' }; },
+    async savePlatesExtra() {
+      const next = plates.withExtra(this.platesRun, this.platesExtra, crypto.randomUUID());
+      if (!next) return;
+      this.platesExtra = null;
+      await this._platesSave(next);
+    },
+    async removePlatesExtra(id) { await this._platesSave(plates.withoutExtra(this.platesRun, id)); },
+    platesUnits: plates.UNITS,
+    _platesTimes() {
+      if (this.platesRun) this._platesSave({ ...this.platesRun, times: this.scale });
+    },
+    // Saves go one after another, so a quick run of ticks lands in order.
+    _platesSave(next) {
+      this.platesRun = next;
+      this._platesSaving = this._platesSaving.then(() => plates.saveRun(supabase, next)).catch((e) => {
+        Alpine.store('ui').showToast('Could not save to Plates: ' + (e?.message || e));
+      });
+      return this._platesSaving;
+    },
+    async _platesInit() {
+      if (!(await plates.isMember(supabase))) return;
+      this.platesMember = true;
+      const run = await plates.openRun(supabase, this.recipe.id).catch(() => null);
+      if (!run) return;
+      this.platesRun = run;
+      this.scale = Number(run.times) || 1;
+      this.checkedIng = plates.checkedOf(run);
+    },
 
     // ── timers ──
     // Track an absolute end time so the countdown stays accurate across phone
@@ -214,6 +290,7 @@ window.recipePage = function recipePage() {
       else if (!data) this.error = 'Recipe not found.';
       else this.recipe = data;
       this.loading = false;
+      if (this.recipe) await this._platesInit();
     },
 
     async share() {
