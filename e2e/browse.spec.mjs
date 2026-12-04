@@ -67,7 +67,7 @@ test('browse: filters for total time, prep time and protein, with a count and Cl
   await group('Total time').getByRole('button', { name: 'Slow cook (2 hr+)' }).click();
   await expect(titles(page)).toHaveText(['Crockpot Chili']);
   // Each row's own time line still works with a time filter on.
-  await expect(page.locator('.recipe-row .row-meta')).toHaveText('410 min');
+  await expect(page.locator('.recipe-row .row-meta')).toHaveText('6 hr 50 min');
   await expect(filters).toContainText('1');
 
   await group('Total time').getByRole('button', { name: 'Any' }).click();
@@ -81,6 +81,8 @@ test('browse: filters for total time, prep time and protein, with a count and Cl
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(titles(page)).toHaveCount(4);
   await expect(filters.locator('.chip-count')).toBeHidden();
+  // Under an hour in minutes, longer in hours.
+  await expect(page.locator('.recipe-row .row-meta')).toHaveText(['10 min', '45 min', '6 hr 50 min', '1 hr 50 min']);
 });
 
 test('browse: sort by most protein %', async ({ page }) => {
