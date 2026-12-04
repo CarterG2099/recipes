@@ -222,6 +222,8 @@ window.editPage = function editPage() {
         // Plates adds these up with USDA's figures and keeps them up to date
         // when the ingredients change; changing a number here makes it yours.
         ingredients: 'Added up from the ingredients — updates when they change',
+        // Calculate looked most lines up in USDA or FatSecret; the AI estimated the rest.
+        lookup: 'Looked up from the ingredients, some estimated by AI — check before trusting',
       }[this.form.nutrition_source] ?? '';
     },
 

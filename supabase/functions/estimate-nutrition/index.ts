@@ -9,6 +9,12 @@
 // EdgeRuntime.waitUntil, so it finishes and saves even when the person leaves
 // the page or the app before the reply arrives.
 //
+// Calculate works the numbers out the way Plates does, with Plates' code
+// (lookup.js): each line weighed by Plates' measures.js and looked up through
+// Plates' lookup-usda, USDA first and FatSecret second. Only the lines neither
+// finds go to the AI. A recipe whose lines haven't been read into amounts, or
+// whose servings aren't known, is estimated by the AI as a whole, as before.
+//
 // Mirrors import-photo: editor-only via is_editor() with the caller's JWT, the
 // Gemini key from the GEMINI_API_KEY function secret, the same model fallback.
 //
@@ -18,6 +24,10 @@
 // levels can never disagree with each other.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { saveEstimate } from "./save.js";
+import { ingredientLookup, workOut } from "./lookup.js";
+// Plates' measures.js, pinned to the Plates commit that put nutritionLines in
+// it. Move the pin to pick up later changes to its weights.
+import { gramsOf, nutritionLines } from "https://cdn.jsdelivr.net/gh/CarterG2099/plates@a91195fb046f1f7a1a0903c6cec25d113970f30e/docs/js/measures.js";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
@@ -144,15 +154,7 @@ Deno.serve(async (req) => {
     return json(r.body, r.status);
   }
 
-  const work = estimate(apiKey, title, ingredients, servingsCount).then(async (r) => {
-    if (r.status !== 200) return r;
-    try {
-      return { status: 200, body: { ...r.body, ...(await saveEstimate(supabase, recipeId, r.body)) } };
-    } catch (e) {
-      console.error("save failed", recipeId, String(e));
-      return { status: 500, body: { error: `Couldn't save the numbers: ${(e as Error).message}` } };
-    }
-  });
+  const work = calculate(supabase, authHeader, apiKey, recipeId!, title, ingredients, servingsCount);
   EdgeRuntime.waitUntil(work);
   const r = await work;
   return json(r.body, r.status);
@@ -160,6 +162,56 @@ Deno.serve(async (req) => {
 
 type Reply = { status: number; body: Record<string, unknown> };
 const reply = (body: Record<string, unknown>, status = 200): Reply => ({ status, body });
+
+/** Calculate: work the recipe out from its lines and save it. */
+async function calculate(
+  // deno-lint-ignore no-explicit-any
+  supabase: any, authHeader: string, apiKey: string, recipeId: number,
+  title: string, ingredients: string[], servingsCount: number | null,
+): Promise<Reply> {
+  const save = async (draft: Record<string, unknown>) => {
+    try {
+      return reply({ ...draft, ...(await saveEstimate(supabase, recipeId, draft)) });
+    } catch (e) {
+      console.error("save failed", recipeId, String(e));
+      return reply({ error: `Couldn't save the numbers: ${(e as Error).message}` }, 500);
+    }
+  };
+
+  const { data: recipe } = await supabase.from("recipes")
+    .select("id, title, ingredients, ingredient_items").eq("id", recipeId).maybeSingle();
+  if (recipe && servingsCount) {
+    const lookUp = ingredientLookup({
+      url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/lookup-usda`,
+      authorization: authHeader,
+      apikey: Deno.env.get("SUPABASE_ANON_KEY")!,
+    });
+    const estimateLines = async (texts: string[]) => {
+      const r = await estimate(apiKey, recipe.title || title, texts, servingsCount);
+      if (r.status !== 200) throw new Error(String(r.body.error ?? "The estimator failed."));
+      return r.body.ingredients as Record<string, number | null>[];
+    };
+    let worked;
+    try {
+      worked = await workOut(recipe, servingsCount, { nutritionLines, gramsOf, lookUp, estimateLines });
+    } catch (e) {
+      return reply({ error: (e as Error).message }, 502);
+    }
+    if (worked) {
+      return save({
+        servings_count: servingsCount,
+        per_serving: worked.perServing,
+        source: worked.source,
+        lines: worked.lines,
+      });
+    }
+  }
+
+  // No lines read into amounts, or the servings not known: the AI estimates the
+  // whole recipe (and guesses the servings), as before.
+  const r = await estimate(apiKey, title, ingredients, servingsCount);
+  return r.status === 200 ? save(r.body) : r;
+}
 
 async function estimate(
   apiKey: string, title: string, ingredients: string[], servingsCount: number | null,
