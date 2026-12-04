@@ -1,0 +1,98 @@
+/**
+ * The recipe page's layout: times in hours, one nutrition and notes panel,
+ * icon buttons beside the title, tapping an amount to switch its units, and
+ * Cook mode keeping the screen on. Supabase is faked (see fakes.mjs).
+ */
+import { test, expect } from '@playwright/test';
+import { setUp, ORIGIN, SAVED, EMAIL } from './fakes.mjs';
+
+const CHILI = {
+  ...SAVED, id: 31, title: 'White Chicken Chili', created_by: EMAIL,
+  prep_time_minutes: 20, cook_time_minutes: 390, servings_count: 6, nutrition_source: 'manual',
+  calories: 448, protein_g: 64, carbs_g: 29, fat_g: 7, notes: 'Freezes up to 3 months.',
+  ingredients: ['3 cups chicken broth', '3 lb chicken breast', '3 eggs'],
+  instructions: ['Add everything.', 'Cook on low.'],
+};
+
+test('recipe page: times over an hour read in hours', async ({ page }) => {
+  await setUp(page, { recipes: [CHILI] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  await expect(page.locator('.recipe-meta > span:visible')).toHaveText(['Hands-on 20 min', 'Cook 6½ hr', 'Total 6 hr 50 min']);
+});
+
+test('recipe page: nutrition and the note share one panel, with the macro bar', async ({ page }) => {
+  await setUp(page, { recipes: [CHILI] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  const facts = page.locator('.recipe-facts');
+  await expect(facts).toHaveCount(1);
+  await expect(facts.locator('.macro-line')).toHaveText(/448 cal\s+64g protein 57%\s+29g carbs 26%\s+7g fat 14%/);
+  const widths = await facts.locator('.macro-bar > span').evaluateAll((s) => s.map((x) => x.style.width));
+  expect(widths).toEqual(['57%', '26%', '14%']);
+  await expect(facts).toContainText('per serving, 6 servings · entered by hand');
+  await expect(facts.locator('.recipe-note')).toHaveText('Freezes up to 3 months.');
+  await expect(facts).not.toContainText('Nutrition');
+  await expect(facts).not.toContainText('Notes');
+});
+
+test('recipe page: a note with no nutrition still shows, alone', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...CHILI, calories: null, protein_g: null, carbs_g: null, fat_g: null, created_by: 'someone@test.invalid' }], admin: false });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  await expect(page.locator('.recipe-note')).toBeVisible();
+  await expect(page.locator('.recipe-nutrition')).toBeHidden();
+});
+
+test('recipe page: Favorite, Share and Edit are icons on the title\'s row', async ({ page }) => {
+  await setUp(page, { recipes: [CHILI] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  const title = await page.locator('.recipe-detail h1').boundingBox();
+  for (const icon of [page.getByRole('button', { name: 'Favorite' }), page.getByRole('button', { name: 'Share' }), page.getByRole('link', { name: 'Edit', exact: true })]) {
+    await expect(icon).toBeVisible();
+    const box = await icon.boundingBox();
+    expect(box.y).toBeLessThan(title.y + title.height);     // beside the title, not below it
+    expect(box.x).toBeGreaterThan(title.x + title.width - 1);
+    expect(box.width).toBeLessThan(48);
+  }
+  const fav = page.getByRole('button', { name: 'Favorite' });
+  await expect(fav).toHaveAttribute('aria-pressed', 'false');
+  await fav.click();
+  await expect(fav).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('recipe page: tapping the amount switches its units; tapping the rest ticks it off', async ({ page }) => {
+  await setUp(page, { recipes: [CHILI] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  const rows = page.locator('.ingredient-list.checkable li');
+  const amount = (i) => rows.nth(i).locator('.ing-amount');
+  await expect(amount(0)).toHaveText('3 cups');
+  await expect(amount(2)).toBeHidden();                    // "3 eggs" has nothing to switch
+  await expect(page.locator('.unit-swap:visible')).toHaveCount(0);   // no ⇄ buttons on the lines
+
+  await amount(0).click();
+  await expect(rows.nth(0)).toHaveText(/^\s*24 fl oz chicken broth/);
+  await expect(rows.nth(0)).not.toHaveClass(/checked/);
+
+  await rows.nth(0).getByText('chicken broth').click();
+  await expect(rows.nth(0)).toHaveClass(/checked/);
+});
+
+test('recipe page: no Keep screen on button; Cook mode keeps the screen on until Done', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__wake = [];
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: {
+      request: async () => {
+        window.__wake.push('on');
+        const lock = { addEventListener() {}, release: async () => { window.__wake.push('off'); } };
+        return lock;
+      },
+    } });
+  });
+  await setUp(page, { recipes: [CHILI] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  await expect(page.locator('.recipe-detail h1')).toHaveText('White Chicken Chili');
+  await expect(page.getByRole('button', { name: /Keep screen on|Screen staying on/ })).toHaveCount(0);
+
+  await page.getByRole('button', { name: /Cook mode/ }).click();
+  await expect.poll(() => page.evaluate(() => window.__wake)).toEqual(['on']);
+  await page.getByRole('button', { name: /Done/ }).click();
+  await expect.poll(() => page.evaluate(() => window.__wake)).toEqual(['on', 'off']);
+});

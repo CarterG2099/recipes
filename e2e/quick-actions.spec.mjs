@@ -131,7 +131,7 @@ test('browse: a failed estimate shows a message on the row', async ({ page }) =>
 
 // ---- Calculate nutrition on the recipe page ----
 
-const nutritionBox = (page) => page.locator('.recipe-notes', { hasText: 'Nutrition' });
+const nutritionBox = (page) => page.locator('.recipe-nutrition');
 
 test('recipe page: Calculate nutrition has the server save it, and shows it without going to Edit', async ({ page }) => {
   const chili = fresh(NO_MACROS);
@@ -139,7 +139,7 @@ test('recipe page: Calculate nutrition has the server save it, and shows it with
   await page.goto(`${ORIGIN}/recipe.html?id=50`);
   const btn = page.getByRole('button', { name: /Calculate nutrition/ });
   await btn.click();
-  await expect(nutritionBox(page)).toContainText('452 kcal · 48 g protein · 22 g carbs · 18 g fat');
+  await expect(nutritionBox(page)).toContainText(/452 cal\s+48g protein 43%\s+22g carbs 20%\s+18g fat 35%/);
   await expect(nutritionBox(page)).toContainText('per serving, 6 servings · estimated by AI');
   await expect(btn).toBeHidden();
   await expect(page).toHaveURL(`${ORIGIN}/recipe.html?id=50`);
@@ -164,7 +164,7 @@ test('recipe page: while it calculates it says you can leave; reopened later it 
   await expect(page.getByText("You can leave — it saves when it's done.")).toBeVisible();
 
   SAVED_REPLY(chili)();      // the server finishes
-  await expect(nutritionBox(page)).toContainText('452 kcal', { timeout: 10_000 });
+  await expect(nutritionBox(page)).toContainText('452 cal', { timeout: 10_000 });
   await expect(page.getByRole('button', { name: /Calculate nutrition/ })).toBeHidden();
   expect(await marks(page)).toEqual({});
 });
@@ -194,7 +194,7 @@ test('recipe page: no Calculate when it has nutrition, has no ingredients, or is
   // Each waits for something drawn only once the recipe and sign-in are in,
   // so the button's absence is checked on the finished page.
   const cases = [
-    [51, page.getByText('400 kcal')],
+    [51, page.getByText('400 cal', { exact: true })],
     [52, page.getByRole('link', { name: 'Edit', exact: true })],
     [53, page.getByRole('button', { name: /Copy to mine/ })],
   ];

@@ -374,6 +374,30 @@ export function parseSearch(search) {
   return { include, exclude };
 }
 
+/** Minutes as people say them: "45 min", "1 hr", "6½ hr", "1 hr 15 min". */
+export function fmtMinutes(min) {
+  const n = Math.round(Number(min) || 0);
+  if (n < 60) return `${n} min`;
+  const h = Math.floor(n / 60), m = n % 60;
+  if (m === 0) return `${h} hr`;
+  if (m === 30) return `${h}½ hr`;
+  return `${h} hr ${m} min`;
+}
+
+/**
+ * Splits a shown ingredient line into its leading amount and the rest, so the
+ * amount can be tapped to switch its units: "24 fl oz chicken broth" →
+ * ["24 fl oz", " chicken broth"]. The amount is the number (or range) plus its
+ * unit, or the next word when there is no unit ("2 cans", "4 poblano").
+ * Null when the line doesn't start with a number.
+ */
+export function splitAmount(text) {
+  const q = `(?:\\d+\\s+[${UFC}]|${QTY})`;   // fmtFrac shows 1.5 as "1 ½"
+  const m = String(text ?? '').match(new RegExp(`^\\s*${q}(?:\\s*[-–]\\s*${q})?(?:\\s*fl\\.?\\s*oz\\b\\.?|\\s*[A-Za-z]+\\.?)?`));
+  if (!m) return null;
+  return [m[0], String(text).slice(m[0].length)];
+}
+
 /** Prep + cook minutes, or null when neither is known. */
 export function totalMinutes(r) {
   const p = Number(r?.prep_time_minutes) || 0;

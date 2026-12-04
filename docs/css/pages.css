@@ -211,10 +211,33 @@ body { background: var(--color-bg); }
 .ingredient-list.checkable li, .instruction-list.checkable li span { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ingredient-list.checkable li.checked, .instruction-list.checkable li.checked { color: var(--color-text-muted); text-decoration: line-through; }
 
-/* Notes callout */
-.recipe-notes { background: var(--color-accent-soft); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-6); }
-.recipe-notes .notes-label { font-family: var(--font-display); font-weight: 700; font-size: var(--text-xs); text-transform: uppercase; letter-spacing: .06em; color: #9a6b18; }
-.recipe-notes p { margin: 4px 0 0; line-height: 1.5; }
+/* The amount at the start of an ingredient: tap it to switch its units. */
+.ing-amount {
+  padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer;
+  text-decoration: underline dotted var(--color-text-muted); text-underline-offset: 3px;
+  -webkit-tap-highlight-color: transparent;
+}
+.checked .ing-amount { text-decoration: line-through; }
+
+/* Title with small icon buttons beside it */
+.recipe-title-row { display: flex; align-items: flex-start; gap: var(--space-3); }
+.recipe-title-row h1 { flex: 1; min-width: 0; }
+.recipe-icons { display: flex; gap: var(--space-1); flex: 0 0 auto; padding-top: 4px; }
+.icon-action {
+  width: 36px; height: 36px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--color-border); border-radius: var(--radius-pill); background: var(--color-surface-raised);
+  color: var(--color-text); font: inherit; font-size: 1.05rem; line-height: 1; text-decoration: none; cursor: pointer;
+}
+.icon-action:hover { border-color: var(--color-primary); color: var(--color-primary-hover); }
+.icon-action.on { color: var(--color-accent); }
+
+/* Nutrition and the note, in one light panel */
+.recipe-facts { border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-6); display: grid; gap: var(--space-2); }
+.recipe-facts .macro-bar { margin-top: 6px; }
+.recipe-facts p { margin: 0; }
+.facts-small { font-size: var(--text-xs); color: var(--color-text-muted); }
+.recipe-nutrition:not([style*="none"]) + .recipe-note { border-top: 1px solid var(--color-border); padding-top: var(--space-2); }
+.recipe-note { line-height: 1.5; }
 
 /* Cooking for Plates: tags, the inline amount editor, added ingredients */
 .plates-hint { margin: 0 0 var(--space-2); font-size: var(--text-xs); color: var(--color-text-muted); }
