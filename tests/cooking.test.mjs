@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   parseQty, fmtFrac, transform, convertTemps, parseTimers, segmentStep, fmtClock, filterRecipes,
-  filterByOwner, collectTags, totalMinutes, proteinPct, parseSearch, withTag, tagFromInput, tagSuggestions, nextUnitSystem,
+  filterByOwner, collectTags, totalMinutes, proteinPct, parseSearch, withTag, tagFromInput, tagSuggestions, nextUnitSystem, fmtMinutes, splitAmount,
 } from '../docs/js/cooking.js';
 
 test('parseQty: integers, decimals, fractions, unicode, mixed', () => {
@@ -493,4 +493,23 @@ test('collectTags over an owner view only shows that view\'s tags', () => {
   const mine = ['me@example.com', 'partner@example.com'];
   assert.deepEqual(collectTags(filterByOwner(OWNED, 'mine', mine)), ['baking', 'dinner', 'soup']);
   assert.deepEqual(collectTags(filterByOwner(OWNED, 'others', mine)), ['mom', 'old']);
+});
+
+test('fmtMinutes: minutes under an hour, then hours, with half hours as ½', () => {
+  assert.equal(fmtMinutes(20), '20 min');
+  assert.equal(fmtMinutes(60), '1 hr');
+  assert.equal(fmtMinutes(90), '1½ hr');
+  assert.equal(fmtMinutes(390), '6½ hr');
+  assert.equal(fmtMinutes(410), '6 hr 50 min');
+  assert.equal(fmtMinutes(75), '1 hr 15 min');
+});
+
+test('splitAmount: the leading amount with its unit, and the rest', () => {
+  assert.deepEqual(splitAmount('3 cups chicken broth'), ['3 cups', ' chicken broth']);
+  assert.deepEqual(splitAmount('24 fl oz chicken broth'), ['24 fl oz', ' chicken broth']);
+  assert.deepEqual(splitAmount('1 ½ cups rice'), ['1 ½ cups', ' rice']);
+  assert.deepEqual(splitAmount('2–3 tbsp lime juice'), ['2–3 tbsp', ' lime juice']);
+  assert.deepEqual(splitAmount('710 ml chicken broth'), ['710 ml', ' chicken broth']);
+  assert.deepEqual(splitAmount('2 cans diced tomatoes (14.5 oz each)'), ['2 cans', ' diced tomatoes (14.5 oz each)']);
+  assert.equal(splitAmount('Salt to taste'), null);
 });

@@ -5,8 +5,8 @@
  */
 
 import { supabase } from '../supabase.js';
-import { fmtFrac, transform, convertTemps, segmentStep, fmtClock, nextUnitSystem } from '../cooking.js';
-import { nutritionLine, hasNutrition, calculateNutrition, waitForSaved, CALC_COLUMNS } from '../nutrition.js';
+import { fmtFrac, transform, convertTemps, segmentStep, fmtClock, nextUnitSystem, fmtMinutes, splitAmount } from '../cooking.js';
+import { nutritionLine, hasNutrition, calculateNutrition, waitForSaved, CALC_COLUMNS, macroSplit } from '../nutrition.js';
 import { canEditRecipe } from '../access.js';
 import { tagSheet } from '../tag-sheet.js';
 import * as plates from '../plates-cook.js';
@@ -81,6 +81,9 @@ window.recipePage = function recipePage() {
     // ── nutrition ──
     get hasNutrition() { return hasNutrition(this.recipe); },
     get nutritionLine() { return nutritionLine(this.recipe); },
+    /** Calories and each macro's grams and share, as on the browse list; null without all three macros. */
+    get macros() { return macroSplit(this.recipe); },
+    fmtMinutes,
     get nutritionNote() {
       const r = this.recipe;
       if (!r || !hasNutrition(r)) return '';
@@ -158,6 +161,16 @@ window.recipePage = function recipePage() {
     canSwitchLine(i) {
       const line = this.recipe?.ingredients?.[i];
       return line != null && nextUnitSystem(line, this.scale, 'us') !== 'us';
+    },
+    /**
+     * How ingredient line i is drawn: its amount (tapped to switch units) and
+     * the rest, or the whole line as plain text when there is nothing to switch
+     * or no leading amount to tap.
+     */
+    lineParts(i) {
+      const text = this.converted[i];
+      const split = this.canSwitchLine(i) ? splitAmount(text) : null;
+      return split ? { amount: split[0], rest: split[1] } : { amount: '', rest: text };
     },
     cycleLine(i) {
       const current = this.lineSystem[i] ?? this.system;
@@ -336,13 +349,12 @@ window.recipePage = function recipePage() {
 
     // ── cook mode ──
     enterCook() { this.cookStep = 0; this.cookIngOpen = false; this.cookMode = true; if (this.wakeSupported && !this.keepAwake) { this.keepAwake = true; this._syncWake(); } },
-    exitCook() { this.cookMode = false; },
+    exitCook() { this.cookMode = false; if (this.keepAwake) { this.keepAwake = false; this._syncWake(); } },
     cookNext() { if (this.cookStep < this.convertedSteps.length - 1) this.cookStep++; },
     cookPrev() { if (this.cookStep > 0) this.cookStep--; },
 
     // ── keep screen on ──
     get wakeSupported() { return 'wakeLock' in navigator; },
-    toggleWake() { this.keepAwake = !this.keepAwake; this._syncWake(); },
     async _syncWake() {
       try {
         if (this.keepAwake && !this._wakeLock && document.visibilityState === 'visible') {
