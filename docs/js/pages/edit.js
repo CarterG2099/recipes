@@ -295,7 +295,7 @@ window.editPage = function editPage() {
     // node itself, which would desync Alpine's index-keyed x-for — so we put the
     // row back where it was and reorder the array instead, letting Alpine re-render.
     _makeSortable(el, key) {
-      // Alpine runs init() twice (auto-call + x-init); a second Sortable on the
+      // Never put two Sortables on one list: a second one on the
       // same list hijacks Sortable's element→instance map and breaks touch drags.
       if (el._sortable) return;
       el._sortable = true;

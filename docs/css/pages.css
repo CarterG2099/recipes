@@ -410,7 +410,7 @@ body { background: var(--color-bg); }
 
 /* Bulk add */
 .bulk { max-width: 640px; margin: 0 auto; }
-.bulk .wizard-top { justify-content: flex-start; margin-bottom: var(--space-2); }
+.bulk .wizard-top { justify-content: flex-end; margin-bottom: var(--space-2); }
 .bulk .wizard-back { position: static; display: grid; place-items: center; text-decoration: none; }
 .bulk-row-end { display: flex; justify-content: flex-end; margin-top: var(--space-2); }
 .bulk-pick { display: grid; grid-template-columns: 1fr auto; gap: var(--space-3); align-items: stretch; }
@@ -462,7 +462,7 @@ body { background: var(--color-bg); }
 
 /* Prices */
 .prices { max-width: 680px; margin: 0 auto; }
-.prices .wizard-top { justify-content: flex-start; margin-bottom: var(--space-2); }
+.prices .wizard-top { justify-content: flex-end; margin-bottom: var(--space-2); }
 .prices .wizard-back { position: static; display: grid; place-items: center; text-decoration: none; }
 .prices .step-error, .prices .found-banner { margin-bottom: var(--space-4); }
 .receipt-card { border: 2px solid #e6c88f; }
@@ -600,3 +600,5 @@ body { background: var(--color-bg); }
 }
 .potential-note { margin: var(--space-6) 0 0; text-align: center; font-size: var(--text-sm); color: var(--color-text-muted); }
 .potential-note .link-btn { margin-left: var(--space-1); color: var(--color-primary-hover); }
+.added-by-row { display: flex; justify-content: flex-end; margin-bottom: var(--space-2); }
+.added-by { background: var(--color-surface); color: var(--color-text-muted); font-weight: 500; }
