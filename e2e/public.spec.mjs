@@ -37,7 +37,7 @@ test('recipe: scale, US/Metric convert, and cook mode', async ({ page }) => {
   await page.goto('/');
   await page.locator('.recipe-row').first().click();
   await expect(page.locator('.recipe-detail h1')).toBeVisible();
-  await expect(page.locator('.ingredient-list li').first()).toBeVisible();
+  await expect(page.locator('.ingredient-list.checkable li').first()).toBeVisible();
 
   // Scale up a batch → label reflects it.
   await page.locator('.scale-control .btn-icon', { hasText: '+' }).click();
@@ -45,7 +45,7 @@ test('recipe: scale, US/Metric convert, and cook mode', async ({ page }) => {
 
   // Convert to metric → at least one ingredient shows a metric unit.
   await page.getByRole('button', { name: 'Metric', exact: true }).click();
-  await expect(page.locator('.ingredient-list')).toContainText(/\b(ml|g|L|kg)\b/);
+  await expect(page.locator('.ingredient-list.checkable')).toContainText(/\b(ml|g|L|kg)\b/);
 
   // Cook mode: open, ingredients sheet, step navigation, close.
   await page.getByRole('button', { name: /Cook mode/ }).click();

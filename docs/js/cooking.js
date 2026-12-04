@@ -393,15 +393,20 @@ function fitsChoice(choices, value, n) {
   return n != null && choice.test(n);
 }
 
+/** Tagged "potential": a recipe being tried out, hidden from the list until its tag is picked. */
+export const isPotential = (r) => (r.tags || []).some((t) => t.toLowerCase() === 'potential');
+
 export function filterRecipes(all, {
   search = '', activeTags = [], favoritesOnly = false, reviewOnly = false, sort = 'oldest', owner = 'all', mine = [],
-  totalTime = '', prepTime = '', minProtein = 0, calories = '', minPlants = 0,
+  totalTime = '', prepTime = '', minProtein = 0, calories = '', minPlants = 0, hidePotential = false,
 } = {}) {
   // Multi-term AND search: every term must appear somewhere (title, description,
   // ingredients, or tags), in any order. "flour sugar" finds recipes containing
   // both. "-mushroom" leaves out recipes with mushroom in their ingredients.
   const { include, exclude } = parseSearch(search);
+  const showPotential = !hidePotential || activeTags.some((t) => t.toLowerCase() === 'potential');
   let list = filterByOwner(all, owner, mine).filter((r) => {
+    if (!showPotential && isPotential(r)) return false;
     if (favoritesOnly && !r.is_favorite) return false;
     if (reviewOnly && !r.needs_review) return false;
     if (!fitsChoice(TOTAL_TIME_CHOICES, totalTime, totalMinutes(r))) return false;

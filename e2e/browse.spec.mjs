@@ -116,6 +116,24 @@ test('browse: calories and plants filters, and "-word" in search leaves recipes 
   await expect(titles(page)).toHaveText(['Plain Chicken']);
 });
 
+test('browse: potential recipes are hidden, with a note that shows them', async ({ page }) => {
+  const TRYING = { ...PLAIN, id: 33, title: 'Trying This Chili', tags: ['potential', 'chili'] };
+  const TRYING2 = { ...PLAIN, id: 34, title: 'Trying This Soup', tags: ['potential'] };
+  await setUp(page, { recipes: [CHILI, PLAIN, TRYING, TRYING2] });
+  await page.goto(`${ORIGIN}/`);
+  await expect(titles(page)).toHaveText(['High-Protein White Chicken Chili', 'Plain Chicken']);
+  await expect(page.locator('.potential-note')).toContainText('2 potential recipes are hidden.');
+
+  await page.getByRole('button', { name: 'Show them' }).click();
+  await expect(titles(page)).toHaveText(['Trying This Chili', 'Trying This Soup']);
+  await expect(page.locator('.tag-chip', { hasText: 'potential' })).toHaveClass(/active/);
+  await expect(page.locator('.potential-note')).toBeHidden();
+
+  await page.locator('.tag-chip', { hasText: 'potential' }).click();
+  await expect(titles(page)).toHaveCount(2);
+  await expect(page.locator('.potential-note')).toBeVisible();
+});
+
 test('browse: no macro line without nutrition, and no plant chips without plants', async ({ page }) => {
   await setUp(page, { recipes: [CHILI, PLAIN] });
   await page.goto(`${ORIGIN}/`);
