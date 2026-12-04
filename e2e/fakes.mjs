@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const DOCS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../docs');
+const MEASURES = path.resolve(DOCS, '../tests/helpers/measures.js');
+export const MEASURES_URL = 'https://plates.cartergividen.com/js/measures.js';
 export const SAMPLE_IMAGE = path.resolve(DOCS, '../sample-photo.jpeg');
 export const ORIGIN = 'https://recipes.test';
 export const SUPABASE = 'https://hyxttezhchkihuubyprb.supabase.co';
@@ -60,12 +62,18 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *   editors    — the allowlist rows the Admin page sees; editor_name() reads their display_name
  *   signedOut  — no session at all, as for a visitor who isn't logged in
  *   household  — emails in the signed-in editor's household, their own included
- *   updated    — (id, body) => the row a recipe update sends back, as the database
- *                would after its triggers (e.g. recomputed costs); omit for no reply
+ *   updated    — (id, body) => the row a recipe update sends back; omit for no reply
+ *   priceBook  — what recipe_prices() says of the recipe's price book: 'own' (the
+ *                prices above, yours to change), 'other' (the prices above, someone
+ *                else's) or 'none' (not yours to see)
+ *   measures   — false to fail loading Plates' measures.js (otherwise the copy in tests/helpers)
+ *   learned    — the weights lookup-usda's reference mode returns (ingredient_measures rows),
+ *                or 'fail' for it to fail
  */
 export async function setUp(page, {
   draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED], admin = true, estimate = null,
   prices = [], receipt = null, editors = [], signedOut = false, household = [], updated = null,
+  priceBook = 'own', measures = true, learned = [],
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
@@ -99,6 +107,11 @@ export async function setUp(page, {
     'access-control-allow-headers': '*',
     'access-control-allow-methods': '*',
   };
+
+  await page.route(MEASURES_URL, async (route) => {
+    if (!measures) return route.fulfill({ status: 404, headers: cors, body: '' });
+    return route.fulfill({ headers: cors, contentType: 'text/javascript', body: await readFile(MEASURES) });
+  });
   const json = (route, body, status = 200) =>
     route.fulfill({ status, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(body) });
 
@@ -118,6 +131,14 @@ export async function setUp(page, {
       return json(route, reply);
     }
     if (pathname === '/rest/v1/rpc/my_household') return json(route, household);
+    if (pathname === '/functions/v1/lookup-usda' && req.postDataJSON()?.mode === 'reference') {
+      if (learned === 'fail') return json(route, { error: 'down' }, 502);
+      return json(route, { nutrition: [], measures: learned, products: [] });
+    }
+    if (pathname === '/rest/v1/rpc/recipe_prices') {
+      if (priceBook === 'none') return json(route, null);
+      return json(route, { own: priceBook === 'own', prices: [...db.prices].sort((a, b) => a.name.localeCompare(b.name)) });
+    }
     if (pathname === '/rest/v1/rpc/editor_name') {
       const { who } = req.postDataJSON();
       calls.nameLookups.push(who);
@@ -166,8 +187,13 @@ export async function setUp(page, {
       }
       if (req.method() === 'PATCH') {
         const body = req.postDataJSON();
-        calls.priceWrites.push({ update: id, ...body });
-        Object.assign(db.prices.find((p) => p.id === id) || {}, body);
+        const idIs = searchParams.get('id') || '';
+        const keyIs = searchParams.get('ingredient_key');
+        if (keyIs == null && idIs.startsWith('eq.')) calls.priceWrites.push({ update: id, ...body });
+        else calls.priceWrites.push({ where: Object.fromEntries(searchParams), ...body });
+        const hit = (p) => (!idIs || (idIs.startsWith('eq.') ? p.id === Number(idIs.slice(3)) : p.id !== Number(idIs.slice(4))))
+          && (keyIs == null || p.ingredient_key === keyIs.replace(/^eq\./, ''));
+        db.prices.filter(hit).forEach((p) => Object.assign(p, body));
         return json(route, null, 204);
       }
       if (req.method() === 'DELETE') {
