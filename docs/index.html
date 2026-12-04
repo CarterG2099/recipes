@@ -146,6 +146,7 @@
                 <span x-show="!r.calculating">🧮 Calculate macros</span>
                 <span x-show="r.calculating"><span class="spinner" style="width:12px;height:12px;border-width:2px;"></span> Calculating…</span>
               </button>
+              <span class="calc-note" x-show="r.calculating">You can leave — it saves when it's done.</span>
               <span class="calc-error" x-show="r.calcError" x-text="r.calcError"></span>
             </div>
             <div class="row-plants" x-show="r.plants.total" :title="plantNames(r)">

@@ -64,3 +64,29 @@ export function isOffline(error) {
   const msg = String(error?.message ?? error ?? '');
   return /Failed to fetch|NetworkError|Load failed|network/i.test(msg);
 }
+
+// ---- nutrition being calculated on the server ---------------------------------
+
+const CALC_KEY = 'recipes:calculating';
+
+/** How long a Calculate is waited on before it counts as failed. */
+export const CALC_WAIT_MS = 3 * 60 * 1000;
+
+/**
+ * Recipes whose Calculate was pressed on this phone, by id, with when. The
+ * server saves the numbers even if the page closes, so a page opened while one
+ * is running shows it as running and waits for the saved numbers.
+ */
+export const calculating = {
+  mark(id, now = Date.now()) { write(CALC_KEY, { ...(read(CALC_KEY) ?? {}), [id]: now }); },
+  /** When it was pressed, or null when it wasn't or it has been too long. */
+  since(id, now = Date.now()) {
+    const at = (read(CALC_KEY) ?? {})[id];
+    return typeof at === 'number' && now - at < CALC_WAIT_MS ? at : null;
+  },
+  forget(id) {
+    const all = read(CALC_KEY) ?? {};
+    delete all[id];
+    write(CALC_KEY, all);
+  },
+};

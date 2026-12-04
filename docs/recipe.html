@@ -76,10 +76,18 @@
         <button type="button" class="badge ct-add" x-cloak x-show="canEdit" @click="openTagPicker(recipe, $event)" aria-label="Add a tag">+</button>
       </div>
 
-      <div class="recipe-notes" x-show="hasNutrition" x-cloak>
+      <div class="recipe-notes" x-show="hasNutrition || canCalc || calculatingNutrition" x-cloak>
         <span class="notes-label">Nutrition</span>
-        <p><strong x-text="nutritionLine"></strong></p>
-        <p class="text-muted" style="font-size:var(--text-xs); margin-top:2px;" x-text="nutritionNote"></p>
+        <p x-show="hasNutrition"><strong x-text="nutritionLine"></strong></p>
+        <p class="text-muted" x-show="hasNutrition" style="font-size:var(--text-xs); margin-top:2px;" x-text="nutritionNote"></p>
+        <div class="row-calc" x-show="!hasNutrition">
+          <button type="button" class="calc-btn" @click="calcNutrition()" :disabled="calculatingNutrition">
+            <span x-show="!calculatingNutrition">🧮 Calculate nutrition</span>
+            <span x-show="calculatingNutrition"><span class="spinner" style="width:12px;height:12px;border-width:2px;"></span> Calculating…</span>
+          </button>
+          <span class="calc-note" x-show="calculatingNutrition">You can leave — it saves when it's done.</span>
+          <span class="calc-error" x-show="calcError" x-text="calcError"></span>
+        </div>
       </div>
 
       <div class="recipe-notes" x-show="recipe?.notes" x-cloak>

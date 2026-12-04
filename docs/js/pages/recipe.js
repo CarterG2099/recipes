@@ -6,11 +6,25 @@
 
 import { supabase } from '../supabase.js';
 import { fmtFrac, transform, convertTemps, segmentStep, fmtClock, nextUnitSystem } from '../cooking.js';
-import { nutritionLine, hasNutrition } from '../nutrition.js';
+import { nutritionLine, hasNutrition, calculateNutrition, waitForSaved, CALC_COLUMNS } from '../nutrition.js';
 import { canEditRecipe } from '../access.js';
 import { tagSheet } from '../tag-sheet.js';
 import * as plates from '../plates-cook.js';
-import { savedRecipe, saveRecipe, forgetRecipe, isOffline } from '../offline.js';
+import { savedRecipe, saveRecipe, forgetRecipe, isOffline, calculating } from '../offline.js';
+import { invokeFunction } from '../reading.js';
+
+/** What calculateNutrition needs to reach the server and wait for it. */
+const calcDeps = {
+  invoke: invokeFunction,
+  async fetchRow(id) {
+    const { data, error } = await supabase.from('recipes').select(CALC_COLUMNS.join(',')).eq('id', id).maybeSingle();
+    if (error) throw error;
+    return data;
+  },
+  marks: calculating,
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  now: () => Date.now(),
+};
 
 function beep() {
   try {
@@ -43,6 +57,8 @@ window.recipePage = function recipePage() {
     cookStep: 0,
     cookIngOpen: false,
     confirmDelete: false,
+    calculatingNutrition: false,
+    calcError: '',
     // Cooking for Plates: only for Plates members (see plates-cook.js).
     platesMember: false,
     platesRun: null,      // the cook being filled in, or null when not cooking for Plates
@@ -69,6 +85,29 @@ window.recipePage = function recipePage() {
       const per = r.servings_count ? `per serving, ${r.servings_count} servings` : 'per serving';
       const how = { gemini: 'estimated by AI', manual: 'entered by hand', ingredients: 'added up from the ingredients' }[r.nutrition_source] ?? '';
       return how ? `${per} · ${how}` : per;
+    },
+    /** Calculate is offered to whoever may change the recipe, until it has numbers. */
+    get canCalc() {
+      return this.canEdit && !this.hasNutrition && (this.recipe?.ingredients || []).some((s) => String(s).trim());
+    },
+    /**
+     * Estimate the nutrition with the AI estimator. The server saves it onto the
+     * recipe, so leaving the page or the app before it's done loses nothing.
+     */
+    async calcNutrition() {
+      if (this.calculatingNutrition) return;
+      this.calculatingNutrition = true;
+      this.calcError = '';
+      this._calcDone(await calculateNutrition(this.recipe, calcDeps));
+    },
+    _calcDone(out) {
+      if (out.update) {
+        Object.assign(this.recipe, out.update);
+        saveRecipe(this.recipe);
+      } else {
+        this.calcError = out.message;
+      }
+      this.calculatingNutrition = false;
     },
 
     /**
@@ -333,6 +372,11 @@ window.recipePage = function recipePage() {
         this.recipe = data;
       }
       this.loading = false;
+      // Calculate was pressed before the page last closed: wait for its numbers.
+      if (this.recipe && !hasNutrition(this.recipe) && calculating.since(this.recipe.id) != null) {
+        this.calculatingNutrition = true;
+        waitForSaved(this.recipe.id, calcDeps).then((out) => this._calcDone(out));
+      }
       if (this.recipe) await this._platesInit();
     },
 

@@ -1,7 +1,13 @@
 // estimate-nutrition — estimates a recipe's macros from its ingredient list with
-// the Google Gemini API and returns an unsaved draft for the edit form to
-// review. It never writes to the database; the human corrects and saves, which
-// is also the override mechanism — editing any number marks the row `manual`.
+// the Google Gemini API. By default it returns an unsaved draft for the edit
+// form to review; the human corrects and saves, which is also the override
+// mechanism — editing any number marks the row `manual`.
+//
+// With `save: true` and a `recipe_id` (the Calculate buttons on the browse list
+// and recipe page) it saves the estimate onto the recipe itself, with the
+// caller's JWT so RLS still decides. That work is handed to
+// EdgeRuntime.waitUntil, so it finishes and saves even when the person leaves
+// the page or the app before the reply arrives.
 //
 // Mirrors import-photo: editor-only via is_editor() with the caller's JWT, the
 // Gemini key from the GEMINI_API_KEY function secret, the same model fallback.
@@ -11,6 +17,9 @@
 // number can always be traced to the ingredient that caused it and the three
 // levels can never disagree with each other.
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { saveEstimate } from "./save.js";
+
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
 const MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-flash-latest";
 
@@ -115,6 +124,8 @@ Deno.serve(async (req) => {
   let title = "";
   let ingredients: string[] = [];
   let servingsCount: number | null = null;
+  let save = false;
+  let recipeId: number | null = null;
   try {
     const body = await req.json();
     title = String(body?.title ?? "").trim();
@@ -122,9 +133,37 @@ Deno.serve(async (req) => {
       ? body.ingredients.map((s: unknown) => String(s).trim()).filter(Boolean)
       : [];
     servingsCount = num(body?.servings_count);
+    save = body?.save === true;
+    recipeId = num(body?.recipe_id);
   } catch (_) { /* falls through to the empty check */ }
   if (!ingredients.length) return json({ error: "No ingredients to estimate from." }, 400);
+  if (save && recipeId == null) return json({ error: "Which recipe? (recipe_id is missing)" }, 400);
 
+  if (!save) {
+    const r = await estimate(apiKey, title, ingredients, servingsCount);
+    return json(r.body, r.status);
+  }
+
+  const work = estimate(apiKey, title, ingredients, servingsCount).then(async (r) => {
+    if (r.status !== 200) return r;
+    try {
+      return { status: 200, body: { ...r.body, ...(await saveEstimate(supabase, recipeId, r.body)) } };
+    } catch (e) {
+      console.error("save failed", recipeId, String(e));
+      return { status: 500, body: { error: `Couldn't save the numbers: ${(e as Error).message}` } };
+    }
+  });
+  EdgeRuntime.waitUntil(work);
+  const r = await work;
+  return json(r.body, r.status);
+});
+
+type Reply = { status: number; body: Record<string, unknown> };
+const reply = (body: Record<string, unknown>, status = 200): Reply => ({ status, body });
+
+async function estimate(
+  apiKey: string, title: string, ingredients: string[], servingsCount: number | null,
+): Promise<Reply> {
   const request =
     `Recipe: ${title || "(untitled)"}\n` +
     (servingsCount ? `Makes ${servingsCount} servings.\n` : "The number of servings is not known; include your best guess as servings_guess.\n") +
@@ -178,7 +217,7 @@ Deno.serve(async (req) => {
     const friendly = lastStatus === 503
       ? "The estimator is busy right now — please try again in a moment."
       : `Nutrition estimator error (${lastStatus}): ${lastDetail}`;
-    return json({ error: friendly }, 502);
+    return reply({ error: friendly }, 502);
   }
 
   let parsed: { ingredients?: unknown[]; servings_guess?: unknown };
@@ -187,12 +226,12 @@ Deno.serve(async (req) => {
     const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
     if (!text) {
       const reason = data?.promptFeedback?.blockReason || data?.candidates?.[0]?.finishReason || "empty response";
-      return json({ error: `The estimator returned nothing (${reason}).` }, 502);
+      return reply({ error: `The estimator returned nothing (${reason}).` }, 502);
     }
     parsed = JSON.parse(text);
   } catch (e) {
     console.error("Gemini parse error", String(e));
-    return json({ error: "Couldn't read an estimate back from the model." }, 502);
+    return reply({ error: "Couldn't read an estimate back from the model." }, 502);
   }
 
   const rows = (Array.isArray(parsed.ingredients) ? parsed.ingredients : []).map((r) => {
@@ -205,7 +244,7 @@ Deno.serve(async (req) => {
     return out as Row & { ingredient: string; note: string | null };
   });
 
-  if (!rows.length) return json({ error: "The estimator returned no ingredients." }, 502);
+  if (!rows.length) return reply({ error: "The estimator returned no ingredients." }, 502);
 
   const totals = sum(rows);
   const servings = servingsCount ?? num(parsed.servings_guess) ?? null;
@@ -225,5 +264,5 @@ Deno.serve(async (req) => {
     draft.warning = "Enter how many servings this makes to get per-serving numbers.";
   }
 
-  return json(draft);
-});
+  return reply(draft);
+}

@@ -6,16 +6,29 @@
  */
 
 import { supabase } from '../supabase.js';
-import { savedRecipes, saveRecipes, isOffline } from '../offline.js';
+import { savedRecipes, saveRecipes, isOffline, calculating } from '../offline.js';
 import {
   filterRecipes, filterByOwner, collectTags, TOTAL_TIME_CHOICES, PREP_TIME_CHOICES, PROTEIN_CHOICES,
   CALORIE_CHOICES, PLANT_CHOICES,
 } from '../cooking.js';
-import { macroSplit, servingsCountFrom, estimateUpdate } from '../nutrition.js';
+import { macroSplit, hasNutrition, calculateNutrition, waitForSaved, CALC_COLUMNS } from '../nutrition.js';
 import { plantCount, PLANT_KINDS } from '../plants.js';
 import { canEditRecipe } from '../access.js';
 import { invokeFunction } from '../reading.js';
 import { tagSheet } from '../tag-sheet.js';
+
+/** What calculateNutrition needs to reach the server and wait for it. */
+const calcDeps = {
+  invoke: invokeFunction,
+  async fetchRow(id) {
+    const { data, error } = await supabase.from('recipes').select(CALC_COLUMNS.join(',')).eq('id', id).maybeSingle();
+    if (error) throw error;
+    return data;
+  },
+  marks: calculating,
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  now: () => Date.now(),
+};
 
 window.browsePage = function browsePage() {
   return {
@@ -59,12 +72,18 @@ window.browsePage = function browsePage() {
         this._show(data || []);
       }
       this.loading = false;
+      // A Calculate pressed before the page last closed: the server is still
+      // saving it, so wait for the numbers.
+      for (const r of this.all.filter((x) => x.calculating)) {
+        waitForSaved(r.id, calcDeps).then((out) => this._calcDone(r.id, out));
+      }
     },
 
     // Worked out once here rather than on every re-render of the list.
     _show(rows) {
       this.all = rows.map((r) => ({
-        ...r, macros: macroSplit(r), plants: plantCount(r.ingredients), calculating: false, calcError: '',
+        ...r, macros: macroSplit(r), plants: plantCount(r.ingredients), calcError: '',
+        calculating: !hasNutrition(r) && calculating.since(r.id) != null,
       }));
     },
 
@@ -135,33 +154,26 @@ window.browsePage = function browsePage() {
     },
 
     /**
-     * Estimate a recipe's macros with the AI estimator and save them straight
-     * away (as the estimator's numbers, which the edit form labels). Shown only
-     * on recipes with ingredients and no macros yet.
+     * Estimate a recipe's macros with the AI estimator, which saves them onto
+     * the recipe (as the estimator's numbers, which the edit form labels) even
+     * if this page is closed before it's done. Shown only on recipes with
+     * ingredients and no macros yet.
      */
     async calcMacros(r) {
       if (r.calculating) return;
       r.calculating = true;
       r.calcError = '';
-      try {
-        const estimate = await invokeFunction('estimate-nutrition', {
-          title: r.title,
-          ingredients: (r.ingredients || []).map((s) => String(s).trim()).filter(Boolean),
-          servings_count: r.servings_count ?? servingsCountFrom(r.servings),
-        });
-        const update = estimateUpdate(estimate);
-        if (!update) {
-          r.calcError = "Couldn't tell how many servings it makes — add that in Edit, then try again.";
-        } else {
-          const { error } = await supabase.from('recipes').update(update).eq('id', r.id);
-          if (error) throw new Error(error.message);
-          Object.assign(r, update);
-          r.macros = macroSplit(r);
-        }
-      } catch (e) {
-        r.calcError = /busy/i.test(e.message || '')
-          ? 'The estimator is busy — try again in a moment.'
-          : "Couldn't calculate macros just now. Try again in a moment.";
+      this._calcDone(r.id, await calculateNutrition(r, calcDeps));
+    },
+    // By id: the list may have been reloaded while it ran.
+    _calcDone(id, out) {
+      const r = this.all.find((x) => x.id === id);
+      if (!r) return;
+      if (out.update) {
+        Object.assign(r, out.update);
+        r.macros = macroSplit(r);
+      } else {
+        r.calcError = out.message;
       }
       r.calculating = false;
     },

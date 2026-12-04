@@ -54,6 +54,7 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *   recipes    — rows for the browse list and for ?id= lookups (SAVED is id 31)
  *   admin      — whether the signed-in editor is an admin (admins may edit anything)
  *   estimate   — what estimate-nutrition returns (or (body) => reply); an `error` key fails it
+ *                'drop' loses the connection before the reply, as when the page is left
  *   prices     — the starting price list; kept in memory and changed by the page's writes
  *   receipt    — what read-receipt reads (or (body) => reply); an `error` key fails it
  */
@@ -104,7 +105,8 @@ export async function setUp(page, {
     if (pathname === '/functions/v1/estimate-nutrition') {
       const body = req.postDataJSON();
       calls.estimates.push(body);
-      const reply = pick(estimate, body);
+      const reply = await pick(estimate, body);
+      if (reply === 'drop') return route.abort('failed');
       if (reply?.error) return json(route, reply, 502);
       return json(route, reply);
     }
