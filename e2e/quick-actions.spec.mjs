@@ -322,3 +322,40 @@ test('browse: on a wide screen the + stays on the tags\' line, and time/servings
   expect(meta.y).toBeLessThan(title.y + title.height);
   expect(meta.x).toBeGreaterThan(title.x + title.width);
 });
+
+test('browse: with the phone keyboard up, the tag dropdown moves above the "+" so it can be seen', async ({ page }) => {
+  // A stand-in for the browser's visible-area object, so the test can raise "the keyboard".
+  await page.addInitScript(() => {
+    const vv = new EventTarget();
+    vv.offsetTop = 0;
+    let keyboard = 0;
+    Object.defineProperty(vv, 'height', { get: () => window.innerHeight - keyboard });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => vv });
+    window.__keyboard = (px) => { keyboard = px; vv.dispatchEvent(new Event('resize')); };
+  });
+  const many = Array.from({ length: 12 }, (_, i) => mine(70 + i, `Soup ${i}`, { tags: ['soup'], ingredients: ['1 onion'] }));
+  await setUp(page, { recipes: [...many, NO_MACROS, HAS_MACROS] });
+  await page.goto(`${ORIGIN}/`);
+  const plus = row(page, 'Soup 8').getByRole('button', { name: 'Add a tag to Soup 8' });
+  await plus.scrollIntoViewIfNeeded();
+  // Put the "+" low on the screen, where a keyboard would cover what's under it.
+  const height = await page.evaluate(() => window.innerHeight);
+  await plus.evaluate((el, h) => window.scrollBy(0, el.getBoundingClientRect().top - (h - 160)), height);
+  await plus.click();
+  await expect(picker(page)).toBeVisible();
+
+  const keyboard = Math.round(height * 0.4);
+  await page.evaluate((px) => window.__keyboard(px), keyboard);
+  const visibleBottom = height - keyboard;
+  await expect.poll(async () => { const b = await picker(page).boundingBox(); return b.y + b.height; })
+    .toBeLessThanOrEqual(visibleBottom);
+  const box = await picker(page).boundingBox();
+  const p = await plus.boundingBox();
+  expect(box.y + box.height).toBeLessThanOrEqual(Math.min(p.y, visibleBottom));   // above the "+" and the keyboard
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  await expect(picker(page).getByRole('option').first()).toBeVisible();
+
+  // Keyboard down again: it settles right on the "+" (more room above than below it, this low).
+  await page.evaluate(() => window.__keyboard(0));
+  await expect.poll(async () => { const b = await picker(page).boundingBox(); return Math.round(p.y - (b.y + b.height)); }).toBe(6);
+});

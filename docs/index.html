@@ -182,7 +182,7 @@
     <!-- One element shows and hides both, so a tap outside can never land before the catcher is there. -->
     <div x-show="tagging" x-cloak @keydown.escape.window="closeTagPicker()">
     <div class="tag-picker-catch" @click="closeTagPicker()"></div>
-    <div class="tag-picker" role="dialog" aria-label="Add a tag" :style="`top:${tagPos.top}px; left:${tagPos.left}px`">
+    <div class="tag-picker" role="dialog" aria-label="Add a tag" :style="tagStyle()">
       <input x-ref="tagSearch" class="input" type="text" placeholder="Search or make a tag…" aria-label="Search tags"
              x-model="tagQuery" @input="tagActive = 0" autocomplete="off"
              @keydown.arrow-down.prevent="moveTagActive(1)" @keydown.arrow-up.prevent="moveTagActive(-1)"
