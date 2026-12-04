@@ -47,6 +47,7 @@ window.browsePage = function browsePage() {
     calorieFilter: '',    // '' or a CALORIE_CHOICES value
     minPlants: 0,         // minimum number of different plants
     filtersOpen: false,
+    tagsOpen: false,      // the tag chips stay folded away until asked for
     totalTimeChoices: TOTAL_TIME_CHOICES,
     prepTimeChoices: PREP_TIME_CHOICES,
     proteinChoices: PROTEIN_CHOICES,
