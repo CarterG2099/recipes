@@ -14,7 +14,7 @@
  */
 
 import { supabase } from './supabase.js';
-import { collectTags, withTag, tagFromInput, tagSuggestions } from './cooking.js';
+import { collectTags, withTag, tagFromInput, tagSuggestions, filterByOwner } from './cooking.js';
 
 export function tagSheet() {
   let onViewChange = null;
@@ -39,8 +39,12 @@ export function tagSheet() {
       this.tagActive = 0;
       this.tagOptions = collectTags([recipe]);
       this.$nextTick(() => this.$refs.tagSearch?.focus({ preventScroll: true }));
-      const { data } = await supabase.from('recipes').select('tags');
-      this.tagOptions = collectTags([...(data || []), recipe]);
+      // Suggest only the tags you and your household use, as the browse list's
+      // Mine view does, not everyone's.
+      const { data } = await supabase.from('recipes').select('tags, created_by');
+      const a = Alpine.store('auth');
+      const mine = [a.user?.email, ...(a.household || [])];
+      this.tagOptions = collectTags([...filterByOwner(data || [], 'mine', mine), recipe]);
     },
 
     closeTagPicker() {

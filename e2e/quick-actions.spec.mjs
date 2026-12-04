@@ -365,3 +365,23 @@ test('browse: the tag panel opens in the same place from any "+", and stays put 
   expect((await picker(page).boundingBox()).y).toBeCloseTo(fromLow.y, 0);
   await expect(picker(page).getByLabel('Search tags')).toBeFocused();
 });
+
+test('tags offered are only yours and your household\'s, in the tag panel and the Tags list', async ({ page }) => {
+  const PARTNER = 'partner@test.invalid';
+  const recipes = [
+    mine(90, 'My Soup', { tags: ['soup'], ingredients: ['1 onion'] }),
+    mine(91, 'Partner Curry', { tags: ['curry'], created_by: PARTNER }),
+    mine(92, 'Mom Pie', { tags: ['pie'], created_by: 'mom@test.invalid' }),
+  ];
+  await setUp(page, { recipes, household: [EMAIL, PARTNER], admin: false });
+  await page.goto(`${ORIGIN}/`);
+
+  await page.getByRole('button', { name: /Tags/ }).click();
+  await expect(page.locator('.tag-drawer .tag-chip')).toHaveText(['curry', 'soup']);
+
+  await row(page, 'My Soup').getByRole('button', { name: 'Add a tag to My Soup' }).click();
+  await expect(picker(page).getByRole('option')).toHaveText(['curry']);
+  // Typing someone else's tag offers to make it, rather than suggesting theirs.
+  await picker(page).getByLabel('Search tags').fill('pi');
+  await expect(picker(page).getByRole('option')).toHaveText(['Create “pi”']);
+});

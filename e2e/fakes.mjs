@@ -59,10 +59,11 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *   receipt    — what read-receipt reads (or (body) => reply); an `error` key fails it
  *   editors    — the allowlist rows the Admin page sees; editor_name() reads their display_name
  *   signedOut  — no session at all, as for a visitor who isn't logged in
+ *   household  — emails in the signed-in editor's household, their own included
  */
 export async function setUp(page, {
   draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED], admin = true, estimate = null,
-  prices = [], receipt = null, editors = [], signedOut = false,
+  prices = [], receipt = null, editors = [], signedOut = false, household = [],
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
@@ -114,7 +115,7 @@ export async function setUp(page, {
       if (reply?.error) return json(route, reply, 502);
       return json(route, reply);
     }
-    if (pathname === '/rest/v1/rpc/my_household') return json(route, []);
+    if (pathname === '/rest/v1/rpc/my_household') return json(route, household);
     if (pathname === '/rest/v1/rpc/editor_name') {
       const { who } = req.postDataJSON();
       calls.nameLookups.push(who);
