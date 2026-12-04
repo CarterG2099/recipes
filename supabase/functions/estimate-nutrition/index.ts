@@ -27,7 +27,7 @@ import { saveEstimate } from "./save.js";
 import { ingredientLookup, workOut } from "./lookup.js";
 // Plates' measures.js, pinned to the Plates commit that put nutritionLines in
 // it. Move the pin to pick up later changes to its weights.
-import { gramsOf, nutritionLines } from "https://cdn.jsdelivr.net/gh/CarterG2099/plates@a91195fb046f1f7a1a0903c6cec25d113970f30e/docs/js/measures.js";
+import { gramsOf, nutritionLines } from "https://cdn.jsdelivr.net/gh/CarterG2099/plates@9455ddfa6cb02624fcd6b24aa6e636834348fcf0/docs/js/measures.js";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
