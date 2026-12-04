@@ -323,7 +323,7 @@ test('browse: on a wide screen the + stays on the tags\' line, and time/servings
   expect(meta.x).toBeGreaterThan(title.x + title.width);
 });
 
-test('browse: with the phone keyboard up, the tag dropdown moves above the "+" so it can be seen', async ({ page }) => {
+test('browse: the tag panel opens in the same place from any "+", and stays put above the keyboard', async ({ page }) => {
   // A stand-in for the browser's visible-area object, so the test can raise "the keyboard".
   await page.addInitScript(() => {
     const vv = new EventTarget();
@@ -333,29 +333,35 @@ test('browse: with the phone keyboard up, the tag dropdown moves above the "+" s
     Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => vv });
     window.__keyboard = (px) => { keyboard = px; vv.dispatchEvent(new Event('resize')); };
   });
-  const many = Array.from({ length: 12 }, (_, i) => mine(70 + i, `Soup ${i}`, { tags: ['soup'], ingredients: ['1 onion'] }));
-  await setUp(page, { recipes: [...many, NO_MACROS, HAS_MACROS] });
+  // Plenty of tags, so the list is long enough to run under a keyboard.
+  const many = Array.from({ length: 14 }, (_, i) => mine(70 + i, `Soup ${i}`, { tags: [`tag ${i}`], ingredients: ['1 onion'] }));
+  await setUp(page, { recipes: many });
   await page.goto(`${ORIGIN}/`);
-  const plus = row(page, 'Soup 8').getByRole('button', { name: 'Add a tag to Soup 8' });
-  await plus.scrollIntoViewIfNeeded();
-  // Put the "+" low on the screen, where a keyboard would cover what's under it.
   const height = await page.evaluate(() => window.innerHeight);
-  await plus.evaluate((el, h) => window.scrollBy(0, el.getBoundingClientRect().top - (h - 160)), height);
-  await plus.click();
-  await expect(picker(page)).toBeVisible();
+  const plusOf = (n) => row(page, `Soup ${n}`).getByRole('button', { name: `Add a tag to Soup ${n}` });
 
-  const keyboard = Math.round(height * 0.4);
+  await plusOf(0).click();
+  await expect(picker(page)).toContainText('Add a tag to Soup 0');
+  const fromTop = await picker(page).boundingBox();
+  await picker(page).getByRole('button', { name: 'Close' }).click();
+  await expect(picker(page)).toBeHidden();
+
+  // A "+" low on the screen opens the panel in exactly the same place.
+  const low = plusOf(12);
+  await low.scrollIntoViewIfNeeded();
+  await low.evaluate((el, h) => window.scrollBy(0, el.getBoundingClientRect().top - (h - 120)), height);
+  await low.click();
+  await expect(picker(page)).toContainText('Add a tag to Soup 12');
+  const fromLow = await picker(page).boundingBox();
+  expect(fromLow.x).toBeCloseTo(fromTop.x, 0);
+  expect(fromLow.y).toBeCloseTo(fromTop.y, 0);
+  expect(fromLow.y).toBeLessThan(40);
+
+  // Keyboard up: the panel doesn't move, and its list shortens to stay above the keyboard.
+  const keyboard = Math.round(height * 0.55);
   await page.evaluate((px) => window.__keyboard(px), keyboard);
-  const visibleBottom = height - keyboard;
   await expect.poll(async () => { const b = await picker(page).boundingBox(); return b.y + b.height; })
-    .toBeLessThanOrEqual(visibleBottom);
-  const box = await picker(page).boundingBox();
-  const p = await plus.boundingBox();
-  expect(box.y + box.height).toBeLessThanOrEqual(Math.min(p.y, visibleBottom));   // above the "+" and the keyboard
-  expect(box.y).toBeGreaterThanOrEqual(0);
-  await expect(picker(page).getByRole('option').first()).toBeVisible();
-
-  // Keyboard down again: it settles right on the "+" (more room above than below it, this low).
-  await page.evaluate(() => window.__keyboard(0));
-  await expect.poll(async () => { const b = await picker(page).boundingBox(); return Math.round(p.y - (b.y + b.height)); }).toBe(6);
+    .toBeLessThanOrEqual(height - keyboard);
+  expect((await picker(page).boundingBox()).y).toBeCloseTo(fromLow.y, 0);
+  await expect(picker(page).getByLabel('Search tags')).toBeFocused();
 });
