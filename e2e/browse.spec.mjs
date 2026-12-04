@@ -131,9 +131,35 @@ test('browse: potential recipes are hidden, with a note that shows them', async 
   await expect(page.locator('.tag-chip', { hasText: 'potential' })).toHaveClass(/active/);
   await expect(page.locator('.potential-note')).toBeHidden();
 
+  await page.getByRole('button', { name: /Tags/ }).click();
   await page.locator('.tag-chip', { hasText: 'potential' }).click();
   await expect(titles(page)).toHaveCount(2);
   await expect(page.locator('.potential-note')).toBeVisible();
+});
+
+test('browse: tags fold away behind a Tags button; Mine, Others and Favorites stay out', async ({ page }) => {
+  const SOUP = { ...PLAIN, id: 35, title: 'Bean Soup', tags: ['soup'] };
+  await setUp(page, { recipes: [CHILI, PLAIN, { ...CHILI, id: 39, title: 'Other Chili', tags: ['chili'] }, SOUP] });
+  await page.goto(`${ORIGIN}/`);
+  for (const name of ['Mine', 'Others', '⭐ Favorites']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  const toggle = page.getByRole('button', { name: /Tags/ });
+  const soup = page.locator('.tag-chip', { hasText: 'soup' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(soup).toBeHidden();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await soup.click();
+  await expect(titles(page)).toHaveText(['Bean Soup']);
+
+  // Folded up again, the button still shows a tag is on.
+  await toggle.click();
+  await expect(soup).toBeHidden();
+  await expect(toggle.locator('.chip-count')).toHaveText('1');
+  await expect(toggle).toHaveClass(/active/);
+  await expect(titles(page)).toHaveText(['Bean Soup']);
 });
 
 test('browse: no macro line without nutrition, and no plant chips without plants', async ({ page }) => {
