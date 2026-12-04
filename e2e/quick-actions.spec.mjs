@@ -318,7 +318,7 @@ test('browse: on a wide screen the + stays on the tags\' line, and time/servings
   expect(Math.abs(plus.y - lastTag.y)).toBeLessThan(4);
   const title = await r.locator('.row-title').boundingBox();
   const meta = await r.locator('.row-meta').boundingBox();
-  await expect(r.locator('.row-meta')).toHaveText('470 min · serves 6 (about 2 cups)');
+  await expect(r.locator('.row-meta')).toHaveText('7 hr 50 min · serves 6 (about 2 cups)');
   expect(meta.y).toBeLessThan(title.y + title.height);
   expect(meta.x).toBeGreaterThan(title.x + title.width);
 });
