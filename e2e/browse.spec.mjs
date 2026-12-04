@@ -67,7 +67,7 @@ test('browse: filters for total time, prep time and protein, with a count and Cl
   await group('Total time').getByRole('button', { name: 'Slow cook (2 hr+)' }).click();
   await expect(titles(page)).toHaveText(['Crockpot Chili']);
   // Each row's own time line still works with a time filter on.
-  await expect(page.locator('.recipe-row .row-meta')).toHaveText('410 min');
+  await expect(page.locator('.recipe-row .row-meta')).toHaveText('6 hr 50 min');
   await expect(filters).toContainText('1');
 
   await group('Total time').getByRole('button', { name: 'Any' }).click();
@@ -81,6 +81,8 @@ test('browse: filters for total time, prep time and protein, with a count and Cl
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(titles(page)).toHaveCount(4);
   await expect(filters.locator('.chip-count')).toBeHidden();
+  // Under an hour in minutes, longer in hours.
+  await expect(page.locator('.recipe-row .row-meta')).toHaveText(['10 min', '45 min', '6 hr 50 min', '1 hr 50 min']);
 });
 
 test('browse: sort by most protein %', async ({ page }) => {
@@ -129,9 +131,35 @@ test('browse: potential recipes are hidden, with a note that shows them', async 
   await expect(page.locator('.tag-chip', { hasText: 'potential' })).toHaveClass(/active/);
   await expect(page.locator('.potential-note')).toBeHidden();
 
+  await page.getByRole('button', { name: /Tags/ }).click();
   await page.locator('.tag-chip', { hasText: 'potential' }).click();
   await expect(titles(page)).toHaveCount(2);
   await expect(page.locator('.potential-note')).toBeVisible();
+});
+
+test('browse: tags fold away behind a Tags button; Mine, Others and Favorites stay out', async ({ page }) => {
+  const SOUP = { ...PLAIN, id: 35, title: 'Bean Soup', tags: ['soup'] };
+  await setUp(page, { recipes: [CHILI, PLAIN, { ...CHILI, id: 39, title: 'Other Chili', tags: ['chili'] }, SOUP] });
+  await page.goto(`${ORIGIN}/`);
+  for (const name of ['Mine', 'Others', '⭐ Favorites']) {
+    await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+  }
+  const toggle = page.getByRole('button', { name: /Tags/ });
+  const soup = page.locator('.tag-chip', { hasText: 'soup' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(soup).toBeHidden();
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await soup.click();
+  await expect(titles(page)).toHaveText(['Bean Soup']);
+
+  // Folded up again, the button still shows a tag is on.
+  await toggle.click();
+  await expect(soup).toBeHidden();
+  await expect(toggle.locator('.chip-count')).toHaveText('1');
+  await expect(toggle).toHaveClass(/active/);
+  await expect(titles(page)).toHaveText(['Bean Soup']);
 });
 
 test('browse: no macro line without nutrition, and no plant chips without plants', async ({ page }) => {

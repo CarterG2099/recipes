@@ -16,21 +16,26 @@ import { supabase } from './supabase.js';
 import { collectTags, withTag, tagFromInput, tagSuggestions } from './cooking.js';
 
 export function tagSheet() {
+  // Kept out of Alpine's data: it would wrap the button in a proxy, and a
+  // proxied element can't be measured.
+  let anchor = null;
+  let onViewChange = null;
   return {
     tagging: null,       // the recipe whose "+" is open
     tagOptions: [],      // every tag in use
     tagQuery: '',
     tagActive: 0,        // highlighted suggestion, for the arrow keys
-    tagPos: { top: 0, left: 0 },
+    tagPos: { top: 0, bottom: null, left: 0, listMax: 240 },
     tagSaving: false,
 
     async openTagPicker(recipe, event) {
-      const rect = event.currentTarget.getBoundingClientRect();
-      const width = Math.min(280, window.innerWidth - 16);
-      this.tagPos = {
-        top: rect.bottom + 6,
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)),
-      };
+      anchor = event.currentTarget;
+      this._placeTagPicker();
+      // The phone's keyboard comes up once the search box is focused and covers
+      // the bottom of the screen; move the dropdown to stay in what's left.
+      onViewChange = () => this._placeTagPicker();
+      window.visualViewport?.addEventListener('resize', onViewChange);
+      window.visualViewport?.addEventListener('scroll', onViewChange);
       this.tagging = recipe;
       this.tagQuery = '';
       this.tagActive = 0;
@@ -42,6 +47,43 @@ export function tagSheet() {
 
     closeTagPicker() {
       this.tagging = null;
+      window.visualViewport?.removeEventListener('resize', onViewChange);
+      window.visualViewport?.removeEventListener('scroll', onViewChange);
+      anchor = null;
+    },
+
+    /**
+     * Below the "+" when the dropdown fits in the visible part of the screen
+     * (above the keyboard, if it's up), otherwise above it, whichever has more
+     * room, with the list shortened to fit.
+     */
+    _placeTagPicker() {
+      const a = anchor;
+      if (!a) return;
+      const rect = a.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const viewTop = vv ? vv.offsetTop : 0;
+      const viewBottom = viewTop + (vv ? vv.height : window.innerHeight);
+      const width = Math.min(280, window.innerWidth - 16);
+      const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+      const BOX = 64, LIST = 240, GAP = 6, EDGE = 8;   // search box and padding; list; spacing
+      const below = viewBottom - rect.bottom - GAP - EDGE;
+      // Above means above the "+", or above the keyboard when the "+" is behind it.
+      const bottomEdge = Math.min(rect.top - GAP, viewBottom - EDGE);
+      const above = bottomEdge - viewTop - EDGE;
+      const fit = (room) => Math.max(60, Math.min(LIST, room - BOX));
+      if (below >= BOX + LIST || below >= above) {
+        this.tagPos = { top: rect.bottom + GAP, bottom: null, left, listMax: fit(below) };
+      } else {
+        // Anchored by its bottom edge so a short list still sits right on the "+".
+        this.tagPos = { top: null, bottom: window.innerHeight - bottomEdge, left, listMax: fit(above) };
+      }
+    },
+
+    tagStyle() {
+      const p = this.tagPos;
+      const v = p.top != null ? `top:${p.top}px` : `bottom:${p.bottom}px`;
+      return `${v}; left:${p.left}px; --tp-list-max:${p.listMax}px`;
     },
 
     tagChoices() {

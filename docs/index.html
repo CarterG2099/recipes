@@ -106,6 +106,13 @@
       <button class="tag-chip review-chip" x-show="showReview" :class="{ active: reviewOnly }" @click="reviewOnly = !reviewOnly">
         🕐 Needs review <span class="chip-count" x-text="reviewCount"></span>
       </button>
+      <button type="button" class="tag-chip tags-toggle" x-show="tags.length" :class="{ active: activeTags.length }"
+              @click="tagsOpen = !tagsOpen" :aria-expanded="tagsOpen" aria-controls="tag-drawer">
+        🏷 Tags<span class="chip-count" x-show="activeTags.length" x-text="activeTags.length"></span>
+        <span aria-hidden="true" x-text="tagsOpen ? '▴' : '▾'"></span>
+      </button>
+    </div>
+    <div class="tag-filter-row tag-drawer" id="tag-drawer" x-show="tagsOpen" x-cloak>
       <template x-for="tag in tags" :key="tag">
         <button class="tag-chip" :class="{ active: isTagActive(tag) }" @click="toggleTag(tag)" x-text="tag"></button>
       </template>
@@ -175,7 +182,7 @@
     <!-- One element shows and hides both, so a tap outside can never land before the catcher is there. -->
     <div x-show="tagging" x-cloak @keydown.escape.window="closeTagPicker()">
     <div class="tag-picker-catch" @click="closeTagPicker()"></div>
-    <div class="tag-picker" role="dialog" aria-label="Add a tag" :style="`top:${tagPos.top}px; left:${tagPos.left}px`">
+    <div class="tag-picker" role="dialog" aria-label="Add a tag" :style="tagStyle()">
       <input x-ref="tagSearch" class="input" type="text" placeholder="Search or make a tag…" aria-label="Search tags"
              x-model="tagQuery" @input="tagActive = 0" autocomplete="off"
              @keydown.arrow-down.prevent="moveTagActive(1)" @keydown.arrow-up.prevent="moveTagActive(-1)"

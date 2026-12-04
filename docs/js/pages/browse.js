@@ -9,7 +9,7 @@ import { supabase } from '../supabase.js';
 import { savedRecipes, saveRecipes, isOffline, calculating } from '../offline.js';
 import {
   filterRecipes, filterByOwner, collectTags, TOTAL_TIME_CHOICES, PREP_TIME_CHOICES, PROTEIN_CHOICES,
-  CALORIE_CHOICES, PLANT_CHOICES, isPotential,
+  CALORIE_CHOICES, PLANT_CHOICES, isPotential, fmtMinutes,
 } from '../cooking.js';
 import { macroSplit, hasNutrition, calculateNutrition, waitForSaved, CALC_COLUMNS } from '../nutrition.js';
 import { plantCount, PLANT_KINDS } from '../plants.js';
@@ -47,6 +47,7 @@ window.browsePage = function browsePage() {
     calorieFilter: '',    // '' or a CALORIE_CHOICES value
     minPlants: 0,         // minimum number of different plants
     filtersOpen: false,
+    tagsOpen: false,      // the tag chips stay folded away until asked for
     totalTimeChoices: TOTAL_TIME_CHOICES,
     prepTimeChoices: PREP_TIME_CHOICES,
     proteinChoices: PROTEIN_CHOICES,
@@ -204,7 +205,7 @@ window.browsePage = function browsePage() {
 
     totalTime(r) {
       const total = (r.prep_time_minutes || 0) + (r.cook_time_minutes || 0);
-      return total ? `${total} min` : '';
+      return total ? fmtMinutes(total) : '';
     },
     metaLine(r) {
       const parts = [];

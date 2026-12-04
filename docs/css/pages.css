@@ -55,6 +55,7 @@ body { background: var(--color-bg); }
 .browse-toolbar .input { flex: 1 1 auto; padding: var(--space-3) var(--space-4); border-radius: var(--radius-pill); }
 .browse-toolbar .browse-sort { flex: 0 0 auto; width: auto; border-radius: var(--radius-pill); }
 .tag-filter-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-6); }
+.tag-drawer { margin-top: calc(-1 * var(--space-4)); padding-top: var(--space-2); border-top: 1px dashed var(--color-border); }
 .filters-btn {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--space-4);
   border: 1px solid var(--color-border); border-radius: var(--radius-pill); background: var(--color-control);
@@ -153,7 +154,7 @@ body { background: var(--color-bg); }
   background: var(--color-surface-raised); border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); border: 1px solid var(--color-border);
 }
 .tag-picker .input { border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); }
-.tag-picker-list { list-style: none; margin: var(--space-1) 0 0; padding: 0; max-height: 240px; overflow-y: auto; }
+.tag-picker-list { list-style: none; margin: var(--space-1) 0 0; padding: 0; max-height: var(--tp-list-max, 240px); overflow-y: auto; }
 .tag-picker-list li { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); cursor: pointer; font-size: var(--text-sm); }
 .tag-picker-list li.active { background: var(--color-accent-soft); }
 .tag-picker-list li.create { color: var(--color-primary-hover); font-weight: 700; }
