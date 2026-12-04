@@ -66,7 +66,7 @@ export async function setUp(page, {
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
-    receiptReads: [], priceWrites: [], receiptWrites: [], nameLookups: [], editorWrites: [],
+    receiptReads: [], priceWrites: [], receiptWrites: [], nameLookups: [], editorWrites: [], recipeReads: [],
   };
   const db = { prices: prices.map((p) => ({ ...p })), receipts: [], nextId: 1000 };
   const user = { id: 'u1', email: EMAIL, aud: 'authenticated', role: 'authenticated' };
@@ -201,6 +201,7 @@ export async function setUp(page, {
         return json(route, null, 204);
       }
       const id = searchParams.get('id');
+      calls.recipeReads.push(id);
       if (id) return json(route, recipes.find((r) => `eq.${r.id}` === id) ?? null);
       return json(route, recipes);
     }

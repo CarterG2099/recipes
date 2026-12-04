@@ -15,21 +15,38 @@ const MOMS = { ...SAVED, id: 31, title: 'Banana Bread', created_by: MOM };
 test('recipe: a signed-in editor sees who added it, by name', async ({ page }) => {
   const calls = await setUp(page, { recipes: [MOMS], editors: EDITORS });
   await page.goto(`${ORIGIN}/recipe.html?id=31`);
-  await expect(page.locator('.recipe-meta .added-by')).toHaveText('Added by Mom');
-  expect(new Set(calls.nameLookups)).toEqual(new Set([MOM]));
+  await expect(page.locator('.added-by')).toHaveText('Added by Mom');
+  // Above the title, at the right.
+  const pill = await page.locator('.added-by').boundingBox();
+  const title = await page.locator('.recipe-detail h1').boundingBox();
+  expect(pill.y + pill.height).toBeLessThanOrEqual(title.y);
+  expect(pill.x + pill.width).toBeGreaterThan(title.x + title.width);
+  expect(calls.nameLookups).toEqual([MOM]);
+});
+
+test('each page sets itself up once, not twice', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [MOMS, { ...SAVED, id: 50, title: 'Mine' }], editors: EDITORS });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  await expect(page.locator('.added-by')).toBeVisible();
+  expect(calls.recipeReads).toEqual(['eq.31']);
+
+  calls.recipeReads.length = 0;
+  await page.goto(`${ORIGIN}/`);
+  await expect(page.locator('.recipe-row', { hasText: 'Mine' })).toHaveCount(1);
+  expect(calls.recipeReads).toEqual([null]);
 });
 
 test('recipe: someone with no name set shows as their email', async ({ page }) => {
   await setUp(page, { recipes: [MOMS], editors: [{ email: MOM, is_admin: true, display_name: null }] });
   await page.goto(`${ORIGIN}/recipe.html?id=31`);
-  await expect(page.locator('.recipe-meta .added-by')).toHaveText(`Added by ${MOM}`);
+  await expect(page.locator('.added-by')).toHaveText(`Added by ${MOM}`);
 });
 
 test('recipe: signed out, no one is named and nothing is asked', async ({ page }) => {
   const calls = await setUp(page, { recipes: [MOMS], editors: EDITORS, signedOut: true });
   await page.goto(`${ORIGIN}/recipe.html?id=31`);
   await expect(page.locator('.recipe-detail h1')).toHaveText('Banana Bread');
-  await expect(page.locator('.recipe-meta .added-by')).toBeHidden();
+  await expect(page.locator('.added-by')).toBeHidden();
   expect(calls.nameLookups).toEqual([]);
 });
 
