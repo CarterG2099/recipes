@@ -88,7 +88,7 @@ window.recipePage = function recipePage() {
       const r = this.recipe;
       if (!r || !hasNutrition(r)) return '';
       const per = r.servings_count ? `per serving, ${r.servings_count} servings` : 'per serving';
-      const how = { gemini: 'estimated by AI', manual: 'entered by hand', ingredients: 'added up from the ingredients' }[r.nutrition_source] ?? '';
+      const how = { gemini: 'estimated by AI', manual: 'entered by hand', ingredients: 'added up from the ingredients', lookup: 'looked up from the ingredients, some estimated by AI' }[r.nutrition_source] ?? '';
       return how ? `${per} · ${how}` : per;
     },
     /** Calculate is offered to whoever may change the recipe, until it has numbers. */

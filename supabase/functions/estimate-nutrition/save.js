@@ -9,7 +9,8 @@ export function estimateColumns(draft, now = new Date()) {
   if (!per) return null;
   const out = { servings_count: draft.servings_count ?? null };
   for (const m of MACROS) out[m] = per[m] ?? null;
-  out.nutrition_source = "gemini";
+  // Worked out from the ingredients ('ingredients' or 'lookup'), else the AI's.
+  out.nutrition_source = draft.source ?? "gemini";
   out.nutrition_updated_at = now.toISOString();
   return out;
 }

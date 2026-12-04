@@ -29,6 +29,7 @@ test('the recipe page says where the numbers came from', () => {
   assert.equal(note('ingredients'), 'per serving, 6 servings · added up from the ingredients');
   assert.equal(note('gemini'), 'per serving, 6 servings · estimated by AI');
   assert.equal(note('manual'), 'per serving, 6 servings · entered by hand');
+  assert.equal(note('lookup'), 'per serving, 6 servings · looked up from the ingredients, some estimated by AI');
   assert.equal(note(null), 'per serving, 6 servings');
 });
 
@@ -42,9 +43,19 @@ test('the edit page labels them, and keeps them as worked out when they aren\'t 
   assert.equal(page._nutritionPayload().nutrition_source, 'manual', 'a number changed by hand is yours, and Plates leaves it');
 });
 
+test('Calculate\'s looked-up numbers are labelled on the edit page, and stay so when untouched', () => {
+  const page = window.editPage();
+  Object.assign(page.form, FIGURES, { nutrition_source: 'lookup', title: 'Chili' });
+  page._nutritionBefore = { ...FIGURES };
+  assert.equal(page.nutritionSourceLabel, 'Looked up from the ingredients, some estimated by AI — check before trusting');
+  assert.equal(page._nutritionPayload().nutrition_source, 'lookup');
+  page.form.protein_g = 50;
+  assert.equal(page._nutritionPayload().nutrition_source, 'manual');
+});
+
 test('the AI estimate isn\'t offered over worked-out numbers; the database allows the new source', async () => {
   const html = await readFile(new URL('../docs/edit.html', import.meta.url), 'utf8');
   assert.match(html, /@click="estimateNutrition\(\)"[^>]*x-show="form\.nutrition_source !== 'ingredients'"/);
   const sql = await readFile(new URL('../supabase/schema.sql', import.meta.url), 'utf8');
-  assert.match(sql, /add constraint recipes_nutrition_source_check\s+check \(nutrition_source is null or nutrition_source in \('gemini', 'manual', 'ingredients'\)\)/);
+  assert.match(sql, /add constraint recipes_nutrition_source_check\s+check \(nutrition_source is null or nutrition_source in \('gemini', 'manual', 'ingredients', 'lookup'\)\)/);
 });
