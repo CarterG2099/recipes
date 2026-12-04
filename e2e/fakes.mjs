@@ -57,14 +57,16 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *                'drop' loses the connection before the reply, as when the page is left
  *   prices     — the starting price list; kept in memory and changed by the page's writes
  *   receipt    — what read-receipt reads (or (body) => reply); an `error` key fails it
+ *   editors    — the allowlist rows the Admin page sees; editor_name() reads their display_name
+ *   signedOut  — no session at all, as for a visitor who isn't logged in
  */
 export async function setUp(page, {
   draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED], admin = true, estimate = null,
-  prices = [], receipt = null,
+  prices = [], receipt = null, editors = [], signedOut = false,
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
-    receiptReads: [], priceWrites: [], receiptWrites: [],
+    receiptReads: [], priceWrites: [], receiptWrites: [], nameLookups: [], editorWrites: [],
   };
   const db = { prices: prices.map((p) => ({ ...p })), receipts: [], nextId: 1000 };
   const user = { id: 'u1', email: EMAIL, aud: 'authenticated', role: 'authenticated' };
@@ -72,9 +74,11 @@ export async function setUp(page, {
     access_token: fakeJwt(), refresh_token: 'r', token_type: 'bearer',
     expires_in: 3600, expires_at: 4102444800, user,
   };
-  await page.addInitScript(([s]) => {
-    localStorage.setItem('sb-hyxttezhchkihuubyprb-auth-token', s);
-  }, [JSON.stringify(session)]);
+  if (!signedOut) {
+    await page.addInitScript(([s]) => {
+      localStorage.setItem('sb-hyxttezhchkihuubyprb-auth-token', s);
+    }, [JSON.stringify(session)]);
+  }
 
   await page.route(`${ORIGIN}/**`, async (route) => {
     let p = new URL(route.request().url()).pathname;
@@ -111,6 +115,19 @@ export async function setUp(page, {
       return json(route, reply);
     }
     if (pathname === '/rest/v1/rpc/my_household') return json(route, []);
+    if (pathname === '/rest/v1/rpc/editor_name') {
+      const { who } = req.postDataJSON();
+      calls.nameLookups.push(who);
+      const row = editors.find((e) => e.email.toLowerCase() === who.toLowerCase());
+      return json(route, row?.display_name?.trim() || who);
+    }
+    if (pathname === '/rest/v1/allowed_emails') {
+      if (req.method() === 'PATCH') {
+        calls.editorWrites.push({ email: searchParams.get('email'), ...req.postDataJSON() });
+        return json(route, null, 204);
+      }
+      return json(route, editors);
+    }
     if (pathname === '/auth/v1/user') return json(route, user);
     if (pathname === '/functions/v1/import-url') {
       const body = req.postDataJSON();

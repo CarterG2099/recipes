@@ -170,6 +170,27 @@ drop policy if exists allowed_emails_admin_delete on public.allowed_emails;
 create policy allowed_emails_admin_delete on public.allowed_emails
     for delete to authenticated using (public.is_admin());
 
+-- What to call each editor ("Mom", "Carter"), set on the Admin page.
+alter table public.allowed_emails add column if not exists display_name text;
+
+-- editor_name(who): the name to show for the editor with email `who`, for the
+-- recipe page's "Added by". Editors only: recipe pages are public, and the
+-- allowlist (and so everyone's email) is not. Falls back to the email itself
+-- when no name is set or `who` is no longer on the list.
+create or replace function public.editor_name(who text)
+returns text
+language sql
+security definer
+set search_path = ''
+as $$
+  select case when public.is_editor() then coalesce(
+    (select nullif(trim(display_name), '') from public.allowed_emails where lower(email) = lower(who)),
+    who)
+  end;
+$$;
+revoke all on function public.editor_name(text) from public, anon;
+grant execute on function public.editor_name(text) to authenticated;
+
 -- Write policies: admins may modify any recipe; non-admin editors only ones they
 -- or their household created (can_edit()). Inserts must stamp created_by as the
 -- creator themselves (admins exempt) so ownership can't be spoofed.

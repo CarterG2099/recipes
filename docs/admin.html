@@ -52,11 +52,13 @@
       <!-- List -->
       <div x-show="loading" style="display:flex; justify-content:center; padding:2rem;"><div class="spinner"></div></div>
       <table x-show="!loading">
-        <thead><tr><th>Email</th><th>Role</th><th></th></tr></thead>
+        <thead><tr><th>Email</th><th>Name</th><th>Role</th><th></th></tr></thead>
         <tbody>
           <template x-for="row in people" :key="row.email">
             <tr>
               <td x-text="row.email"></td>
+              <td><input class="input" type="text" placeholder="e.g. Mom" :aria-label="`Name for ${row.email}`"
+                x-model="row.display_name" @change="setName(row)" style="min-width:8rem;"></td>
               <td>
                 <span class="badge" x-show="row.is_admin">Admin</span>
                 <span class="text-muted" x-show="!row.is_admin">Editor</span>
