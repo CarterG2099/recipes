@@ -60,10 +60,12 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *   editors    — the allowlist rows the Admin page sees; editor_name() reads their display_name
  *   signedOut  — no session at all, as for a visitor who isn't logged in
  *   household  — emails in the signed-in editor's household, their own included
+ *   updated    — (id, body) => the row a recipe update sends back, as the database
+ *                would after its triggers (e.g. recomputed costs); omit for no reply
  */
 export async function setUp(page, {
   draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED], admin = true, estimate = null,
-  prices = [], receipt = null, editors = [], signedOut = false, household = [],
+  prices = [], receipt = null, editors = [], signedOut = false, household = [], updated = null,
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
@@ -198,7 +200,9 @@ export async function setUp(page, {
         return json(route, { id: 99 + calls.inserts.length - 1, title: body.title }, 201);
       }
       if (req.method() === 'PATCH') {
-        calls.updates.push({ id: searchParams.get('id'), body: req.postDataJSON() });
+        const body = req.postDataJSON();
+        calls.updates.push({ id: searchParams.get('id'), body });
+        if (updated) return json(route, updated(Number(searchParams.get('id').replace('eq.', '')), body));
         return json(route, null, 204);
       }
       const id = searchParams.get('id');

@@ -8,13 +8,13 @@
  * for 10 minutes, so right after a deploy a page could get a new browse.js with
  * an old cooking.js, and a missing import blanks the whole page. Unchanged files
  * cost a 304. */
-const CACHE = 'moms-kitchen-v28';
+const CACHE = 'moms-kitchen-v29';
 const FRESH = { cache: 'no-cache' };
 const SHELL = [
   '/', '/index.html', '/recipe.html', '/edit.html', '/bulk.html', '/prices.html', '/admin.html', '/manifest.json',
   '/css/tokens.css', '/css/base.css', '/css/components.css', '/css/pages.css',
   '/js/app.js', '/js/store.js', '/js/supabase.js', '/js/cooking.js', '/js/nutrition.js',
-  '/js/access.js', '/js/importing.js', '/js/reading.js', '/js/camera.js', '/js/bulk.js', '/js/plants.js', '/js/tag-sheet.js', '/js/prices.js', '/js/ingredients.js', '/js/plates-cook.js', '/js/offline.js',
+  '/js/access.js', '/js/importing.js', '/js/reading.js', '/js/camera.js', '/js/bulk.js', '/js/plants.js', '/js/tag-sheet.js', '/js/prices.js', '/js/costs.js', '/js/ingredients.js', '/js/plates-cook.js', '/js/offline.js',
   '/js/pages/browse.js', '/js/pages/recipe.js', '/js/pages/edit.js', '/js/pages/bulk.js', '/js/pages/prices.js', '/js/pages/admin.js',
   '/js/vendor/alpine.esm.js', '/js/vendor/Sortable.min.js',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',

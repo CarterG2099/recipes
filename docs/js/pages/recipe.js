@@ -12,6 +12,8 @@ import { tagSheet } from '../tag-sheet.js';
 import * as plates from '../plates-cook.js';
 import { savedRecipe, saveRecipe, forgetRecipe, isOffline, calculating } from '../offline.js';
 import { invokeFunction } from '../reading.js';
+import { lineCost, costSummary, hasCostLines, withPick } from '../costs.js';
+import { fmtMoney, filterPrices } from '../prices.js';
 
 /** What calculateNutrition needs to reach the server and wait for it. */
 const calcDeps = {
@@ -66,7 +68,8 @@ window.recipePage = function recipePage() {
     platesExtra: null,    // { name, qty, unit } while adding an ingredient
     _platesSaving: Promise.resolve(),
 
-    addedBy: '',          // who added it, for signed-in editors only (see editor_name())
+    addedBy: '',
+    costPick: null,       // { i, name, query, options } while choosing a price for line i          // who added it, for signed-in editors only (see editor_name())
 
     get id() { return new URLSearchParams(window.location.search).get('id'); },
     get totalTime() { return this.recipe ? (this.recipe.prep_time_minutes || 0) + (this.recipe.cook_time_minutes || 0) : 0; },
@@ -162,6 +165,37 @@ window.recipePage = function recipePage() {
       const line = this.recipe?.ingredients?.[i];
       return line != null && nextUnitSystem(line, this.scale, 'us') !== 'us';
     },
+    // ── cost ──
+    // Costs come from the owner's price list, which only their household can
+    // read, so only those who can edit the recipe see them.
+    get showCosts() { return this.canEdit && hasCostLines(this.recipe); },
+    lineCost(i) { return lineCost(this.recipe?.ingredient_costs?.[i], this.scale); },
+    get costSummary() { return costSummary(this.recipe, this.scale); },
+    fmtMoney,
+
+    async openCostPicker(i) {
+      const name = this.recipe?.ingredient_items?.[i]?.name;
+      if (!name || !this.canEdit) return;
+      this.costPick = { i, name, query: '', options: [], loading: true };
+      const { data } = await supabase.from('prices').select('id, name, size, price').order('name');
+      if (this.costPick?.i === i) this.costPick = { ...this.costPick, options: data || [], loading: false };
+    },
+    costChoices() {
+      return this.costPick ? filterPrices(this.costPick.options, this.costPick.query) : [];
+    },
+    /** choice: a price id, null for "no price", or 'auto' to match by name again. */
+    async pickPrice(choice) {
+      const pick = this.costPick;
+      if (!pick) return;
+      this.costPick = null;
+      const picks = withPick(this.recipe.price_picks, pick.name, choice);
+      const { data, error } = await supabase.from('recipes').update({ price_picks: picks })
+        .eq('id', this.recipe.id).select('price_picks, ingredient_costs, cost_total').single();
+      if (error) { Alpine.store('ui').showToast("Couldn't save that: " + error.message); return; }
+      Object.assign(this.recipe, data);
+      saveRecipe(this.recipe);
+    },
+
     /**
      * How ingredient line i is drawn: its amount (tapped to switch units) and
      * the rest, or the whole line as plain text when there is nothing to switch
