@@ -188,7 +188,7 @@ window.recipePage = function recipePage() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session || !this.recipe?.id) return;
       const [m, res, reference] = await Promise.all([
-        import(MEASURES_URL).catch(() => null),
+        import(MEASURES_URL).catch((e) => { console.warn("Couldn't load Plates' measures.js, so no costs:", e); return null; }),
         supabase.rpc('recipe_prices', { rid: this.recipe.id }),
         invokeFunction('lookup-usda', { mode: 'reference' }).catch(() => null),
       ]);

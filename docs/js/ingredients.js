@@ -48,16 +48,17 @@ const NUMBER_WORDS = {
 };
 
 // How something is prepared or picked, not what to buy. Kept for containers,
-// where they name the product ("1 can diced tomatoes").
+// where they name the product ("1 can diced tomatoes"). Not "cooked": a cup of
+// cooked rice weighs and feeds three times less than a cup of dry rice.
 const PREP_WORDS = ['diced', 'minced', 'chopped', 'shredded', 'grated', 'sliced', 'drained', 'rinsed', 'divided',
-  'softened', 'melted', 'packed', 'peeled', 'seeded', 'cubed', 'trimmed', 'halved', 'quartered', 'cooked',
+  'softened', 'melted', 'packed', 'peeled', 'seeded', 'cubed', 'trimmed', 'halved', 'quartered',
   'beaten', 'scrubbed', 'finely', 'roughly', 'coarsely', 'thinly', 'freshly', 'lightly', 'firmly', 'fresh',
   'boneless', 'skinless', 'small', 'medium', 'large', 'extra-large', 'heaping', 'level', 'about', 'approximately'];
 
 // Words that can sit before "or" and still describe the noun after it:
 // "red or russet potatoes" is red potatoes, not "red".
 const DESCRIBING = new Set(['red', 'yellow', 'white', 'green', 'orange', 'russet', 'gold', 'sweet', 'brown', 'black',
-  'dark', 'light', 'whole', 'frozen', 'canned', 'dried', 'low-fat', 'nonfat', 'fat-free', ...PREP_WORDS]);
+  'dark', 'light', 'whole', 'frozen', 'canned', 'dried', 'cooked', 'low-fat', 'nonfat', 'fat-free', ...PREP_WORDS]);
 
 const STAPLES = new Set(['salt', 'kosher salt', 'sea salt', 'table salt', 'coarse kosher salt', 'pepper', 'black pepper',
   'coarse black pepper', 'salt and pepper', 'water', 'cold water', 'warm water', 'hot water', 'ice', 'olive oil',
@@ -155,11 +156,13 @@ export function parseIngredient(line) {
   let unit = null;
   let size = null;
 
-  // "Juice of 1 lime", "zest from 2 lemons": the fruit is what to buy.
-  const juice = s.match(new RegExp(`^(?:juice|zest)\\s+(?:of|from)\\s+(${QTY}|a|an|one|two|three)\\s+(.+)$`, 'i'));
+  // "Juice of 1 lime": the fruit is what to buy. "Zest of 2 lemons" is two
+  // lemons' zest, a couple of grams, not two lemons' weight.
+  const juice = s.match(new RegExp(`^(juice|zest)\\s+(?:of|from)\\s+(${QTY}|a|an|one|two|three)\\s+(.+)$`, 'i'));
   if (juice) {
-    const n = NUMBER_WORDS[juice[1].toLowerCase()] ?? parseQty(juice[1]);
-    const name = cleanName(juice[2], null);
+    const n = NUMBER_WORDS[juice[2].toLowerCase()] ?? parseQty(juice[2]);
+    const fruit = cleanName(juice[3], null);
+    const name = juice[1].toLowerCase() === 'zest' && fruit ? `${fruit} zest` : fruit;
     return { qty: n, unit: null, size: null, name, staple: false };
   }
 
@@ -197,6 +200,8 @@ export function parseIngredient(line) {
     const big = word && CUPS_IN[word[1].toLowerCase()];
     if (big) {
       qty *= big; unit = 'cup'; s = s.slice(word[0].length);
+    } else if (word && /^dozens?$/i.test(word[1])) {
+      qty *= 12; s = s.slice(word[0].length);     // "1 dozen eggs" is 12 eggs
     } else if (word && LOOSE_MEASURES.has(word[1].toLowerCase())) {
       s = s.slice(word[0].length);
     } else if (word && unitOf(word[1])) {

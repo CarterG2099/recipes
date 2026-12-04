@@ -1,16 +1,14 @@
 /**
  * Calculate working nutrition out from the ingredients (estimate-nutrition's
- * lookup.js): each line weighed and looked up through Plates' lookup-usda,
- * USDA then FatSecret, with only what neither finds left to the AI.
- *
- * Plates' measures.js is stood in for by fakes with its shapes: nutritionLines
- * gives { i, name, key, nutritionKey, qty, unit }, gramsOf gives { grams },
- * { need } or { grams: null }.
+ * lookup.js): Plates' own workOut, on the food data Plates keeps, with foods
+ * nobody has kept looked up through lookup-usda, and only what is still not
+ * worked out left to the AI. Runs the test copy of Plates' measures.js.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as m from './helpers/measures.js';
 
-const { workOut, ingredientLookup, FIGURES } = await import('../supabase/functions/estimate-nutrition/lookup.js');
+const { workOut, ingredientLookup, referenceLoader } = await import('../supabase/functions/estimate-nutrition/lookup.js');
 const { estimateColumns } = await import('../supabase/functions/estimate-nutrition/save.js');
 
 const RECIPE = {
@@ -18,83 +16,94 @@ const RECIPE = {
   title: 'Turkey Chili',
   ingredients: ['2 lb ground turkey', '1 can black beans, drained', '1 package taco seasoning', 'salt to taste', '2 lb ground turkey'],
   ingredient_items: [
-    { qty: 2, unit: 'lb', name: 'ground turkey' },
-    { qty: 1, unit: 'can', name: 'black beans' },
-    { qty: 1, unit: 'package', name: 'taco seasoning' },
-    { qty: null, unit: null, name: 'salt' },
-    { qty: 2, unit: 'lb', name: 'ground turkey' },
+    { qty: 2, unit: 'lb', size: null, name: 'ground turkey' },
+    { qty: 1, unit: 'can', size: null, name: 'black beans' },
+    { qty: 1, unit: 'package', size: null, name: 'taco seasoning' },
+    { qty: null, unit: null, size: null, name: 'salt' },
+    { qty: 2, unit: 'lb', size: null, name: 'ground turkey' },
   ],
 };
-
-const nutritionLines = (r) => (r.ingredient_items ?? []).map((it, i) => ({
-  i, name: it.name, key: it.name, nutritionKey: it.unit === 'can' ? `canned ${it.name}` : it.name, qty: it.qty, unit: it.unit,
-})).filter((l) => l.name);
-const gramsOf = (qty, unit) => (unit === 'lb' ? { grams: qty * 453.592 } : unit === 'can' ? { grams: qty * 425 } : { need: unit });
 
 const per100 = (calories, protein_g, carbs_g, fat_g, fiber_g = null, sodium_mg = null) => ({ calories, protein_g, carbs_g, fat_g, fiber_g, sodium_mg });
 const TURKEY = { name: 'Turkey, ground, raw', source: 'usda', per100: per100(150, 19.7, 0, 8.3, null, 58) };
 const BEANS = { name: 'Black Beans (Canned)', source: 'fatsecret', per100: per100(91, 6, 16, 0.3, 7, 384) };
-const AI_LINE = (calories) => ({ calories, protein_g: 0, carbs_g: 4, fat_g: 0, fiber_g: 0, sodium_mg: 1000 });
+// Ground turkey's nutrition is already kept by the household.
+const KEPT = [{ ingredient_key: 'ground turkey', per100: TURKEY.per100, usda_name: TURKEY.name, source: 'usda', updated_at: '2026-11-01' }];
+const AI_LINE = () => ({ calories: 30, protein_g: 0, carbs_g: 4, fat_g: 0, fiber_g: 0, sodium_mg: 1000 });
 
-function deps(found, ai = (texts) => texts.map((t) => AI_LINE(/salt/.test(t) ? 0 : 30))) {
+function deps(found, { nutrition = KEPT, measures = [], ai = (texts) => texts.map(AI_LINE) } = {}) {
   const log = { looked: [], asked: [] };
   return {
     log,
-    nutritionLines,
-    gramsOf,
+    m,
+    reference: async () => ({ nutrition, measures }),
     lookUp: async (k) => { log.looked.push(k); return found[k] ?? null; },
     estimateLines: async (texts) => { log.asked.push(texts); return ai(texts); },
   };
 }
 
-test('each weighed line is looked up once, and only what can\'t be weighed or found goes to the AI', async () => {
-  const d = deps({ 'ground turkey': TURKEY, 'canned black beans': BEANS });
+test('kept nutrition is used, other foods are looked up once, and only what is still not worked out goes to the AI', async () => {
+  const d = deps({ 'canned black beans': BEANS });
   const out = await workOut(RECIPE, 6, d);
-  assert.deepEqual(d.log.looked, ['ground turkey', 'canned black beans'], 'turkey twice is one lookup; the package and the salt can\'t be weighed');
-  assert.deepEqual(d.log.asked, [['1 package taco seasoning', 'salt to taste']], 'the AI is given the lines as written');
+  assert.deepEqual(d.log.looked, ['canned black beans'], 'turkey is kept already; the package can\'t be weighed; salt has no amount');
+  assert.deepEqual(d.log.asked, [['1 package taco seasoning']], 'the AI is given the line as written');
   assert.deepEqual(out.lines.map((l) => [l.i, l.how, l.grams, l.match]), [
     [0, 'usda', 907, 'Turkey, ground, raw'],
     [1, 'fatsecret', 425, 'Black Beans (Canned)'],
     [2, 'ai', null, null],
-    [3, 'ai', null, null],
+    [3, 'none', null, null],
     [4, 'usda', 907, 'Turkey, ground, raw'],
   ]);
   assert.equal(out.source, 'lookup');
 });
 
-test('the totals are each line\'s grams of its per-100 g figures plus the AI\'s lines, per serving, rounded as Plates does', async () => {
-  const out = await workOut(RECIPE, 6, deps({ 'ground turkey': TURKEY, 'canned black beans': BEANS }));
+test('the totals are Plates\' add-up of the lines it worked out plus the AI\'s lines, per serving, rounded as Plates does', async () => {
+  const out = await workOut(RECIPE, 7, deps({ 'canned black beans': BEANS }));
   const turkey = 2 * 2 * 453.592 / 100;    // two lines of 2 lb, in hundreds of grams
-  const beans = 4.25;
-  assert.equal(out.perServing.calories, Math.round((turkey * 150 + beans * 91 + 30 + 0) / 6));
-  assert.equal(out.perServing.protein_g, Math.round(((turkey * 19.7 + beans * 6) / 6) * 10) / 10);
-  assert.equal(out.perServing.fiber_g, Math.round(((beans * 7 + 0 + 0) / 6) * 10) / 10, 'a figure USDA leaves out adds nothing');
-  assert.equal(out.perServing.sodium_mg, Math.round((turkey * 58 + beans * 384 + 2000) / 6));
-  assert.deepEqual(Object.keys(out.perServing), FIGURES);
+  const beans = 4.25;                       // a can, 425 g
+  const r1 = (n) => Math.round(n * 10) / 10;
+  assert.equal(out.perServing.calories, Math.round((Math.round(turkey * 150 + beans * 91) + 30) / 7));
+  assert.equal(out.perServing.protein_g, r1((r1(turkey * 19.7 + beans * 6) + 0) / 7));
+  assert.equal(out.perServing.fiber_g, r1(r1(beans * 7) / 7), 'a figure USDA leaves out adds nothing');
+  assert.equal(out.perServing.sodium_mg, Math.round((Math.round(turkey * 58 + beans * 384) + 1000) / 7));
+  assert.deepEqual(Object.keys(out.perServing), m.FIGURES);
 });
 
-test('every line found: no AI, and it counts as added up from the ingredients', async () => {
-  const recipe = { ...RECIPE, ingredients: RECIPE.ingredients.slice(0, 2), ingredient_items: RECIPE.ingredient_items.slice(0, 2) };
-  const d = deps({ 'ground turkey': TURKEY, 'canned black beans': BEANS });
-  const out = await workOut(recipe, 4, d);
+test('a weight Plates has learned lets a line be weighed instead of guessed', async () => {
+  const measures = [{ ingredient_key: 'taco seasoning', unit: 'package', grams: 28, updated_at: '2026-11-01' }];
+  const seasoning = { name: 'Taco seasoning', source: 'usda', per100: per100(300, 6, 60, 3, 10, 7000) };
+  const d = deps({ 'canned black beans': BEANS, 'taco seasoning': seasoning }, { measures });
+  const out = await workOut(RECIPE, 6, d);
   assert.deepEqual(d.log.asked, []);
+  assert.deepEqual(out.lines[2], { i: 2, text: '1 package taco seasoning', how: 'usda', grams: 28, match: 'Taco seasoning' });
   assert.equal(out.source, 'ingredients');
 });
 
-test('nothing found: all of it is the AI\'s, and labelled so', async () => {
+test('a line with no amount counts as nothing, and isn\'t sent to the AI', async () => {
+  const recipe = { ingredients: ['salt to taste', 'olive oil'], ingredient_items: [{ qty: null, unit: null, name: 'salt' }, { qty: null, unit: null, name: 'olive oil' }] };
   const d = deps({});
-  const out = await workOut(RECIPE, 6, d);
-  assert.equal(d.log.asked[0].length, 5);
-  assert.equal(out.source, 'gemini');
+  const out = await workOut(recipe, 4, d);
+  assert.deepEqual(d.log.asked, []);
+  assert.deepEqual(d.log.looked, []);
+  assert.deepEqual(out.lines.map((l) => l.how), ['none', 'none']);
+  assert.equal(out.perServing.calories, null);
 });
 
-test('a recipe whose lines were never read into amounts is left for the caller to estimate whole', async () => {
+test('nothing found: every counted line is the AI\'s, and labelled so', async () => {
+  const d = deps({}, { nutrition: [] });
+  const out = await workOut(RECIPE, 6, d);
+  assert.deepEqual(d.log.asked, [['2 lb ground turkey', '1 can black beans, drained', '1 package taco seasoning', '2 lb ground turkey']]);
+  assert.equal(out.source, 'gemini');
+  assert.equal(out.perServing.calories, Math.round(120 / 6));
+});
+
+test('a recipe whose lines were never read is left for the caller to estimate whole', async () => {
   assert.equal(await workOut({ ...RECIPE, ingredient_items: null }, 6, deps({})), null);
   assert.equal(await workOut({ ...RECIPE, ingredient_items: [] }, 6, deps({})), null);
 });
 
 test('an AI failure fails the calculation rather than saving partial numbers', async () => {
-  const d = deps({ 'ground turkey': TURKEY }, () => { throw new Error('The estimator is busy right now'); });
+  const d = deps({}, { ai: () => { throw new Error('The estimator is busy right now'); } });
   await assert.rejects(workOut(RECIPE, 6, d), /busy/);
 });
 
@@ -102,6 +111,20 @@ test('a line with no text of its own is given to the AI by name', async () => {
   const d = deps({});
   await workOut({ ingredients: [], ingredient_items: [{ qty: 1, unit: 'package', name: 'taco seasoning' }] }, 1, d);
   assert.deepEqual(d.log.asked, [['taco seasoning']]);
+});
+
+test('the reference is asked for as the caller; when it can\'t be had, there is none', async () => {
+  const calls = [];
+  const body = { nutrition: KEPT, measures: [{ ingredient_key: 'x', unit: 'cup', grams: 1 }], products: [] };
+  const fetchFn = async (url, init) => { calls.push({ url, init }); return { ok: true, json: async () => body }; };
+  const load = referenceLoader({ fetchFn, url: 'https://x.supabase.co/functions/v1/lookup-usda', authorization: 'Bearer me', apikey: 'anon' });
+  assert.deepEqual(await load(), { nutrition: body.nutrition, measures: body.measures });
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer me');
+  assert.deepEqual(JSON.parse(calls[0].init.body), { mode: 'reference' });
+  const refused = referenceLoader({ fetchFn: async () => ({ ok: false, status: 403 }), url: 'u', authorization: 'a', apikey: 'k' });
+  assert.deepEqual(await refused(), { nutrition: [], measures: [] });
+  const offline = referenceLoader({ fetchFn: async () => { throw new Error('down'); }, url: 'u', authorization: 'a', apikey: 'k' });
+  assert.deepEqual(await offline(), { nutrition: [], measures: [] });
 });
 
 // ---- asking lookup-usda ---------------------------------------------------------

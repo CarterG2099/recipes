@@ -9,11 +9,13 @@
 // EdgeRuntime.waitUntil, so it finishes and saves even when the person leaves
 // the page or the app before the reply arrives.
 //
-// Calculate works the numbers out the way Plates does, with Plates' code
-// (lookup.js): each line weighed by Plates' measures.js and looked up through
-// Plates' lookup-usda, USDA first and FatSecret second. Only the lines neither
-// finds go to the AI. A recipe whose lines haven't been read into amounts, or
-// whose servings aren't known, is estimated by the AI as a whole, as before.
+// Calculate adds the recipe up with Plates' own code (lookup.js): workOut from
+// Plates' measures.js, on the food data Plates keeps (lookup-usda's reference
+// mode), with foods nobody has kept looked up through lookup-usda, USDA first
+// and FatSecret second. Only the lines still not worked out go to the AI, and
+// a line with no amount counts as nothing, so a recipe adds up the same in both
+// apps. A recipe whose lines haven't been read, or whose servings aren't known,
+// is estimated by the AI as a whole, as before.
 //
 // Mirrors import-photo: editor-only via is_editor() with the caller's JWT, the
 // Gemini key from the GEMINI_API_KEY function secret, the same model fallback.
@@ -24,10 +26,10 @@
 // levels can never disagree with each other.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { saveEstimate } from "./save.js";
-import { ingredientLookup, workOut } from "./lookup.js";
-// Plates' measures.js, pinned to the Plates commit that put nutritionLines in
-// it. Move the pin to pick up later changes to its weights.
-import { gramsOf, nutritionLines } from "https://cdn.jsdelivr.net/gh/CarterG2099/plates@9455ddfa6cb02624fcd6b24aa6e636834348fcf0/docs/js/measures.js";
+import { ingredientLookup, referenceLoader, workOut } from "./lookup.js";
+// Plates' measures.js, the same file the recipe page loads. It is fetched when
+// the function is deployed, so redeploy to pick up a change to it.
+import * as measures from "https://plates.cartergividen.com/js/measures.js";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
@@ -110,9 +112,10 @@ function sum(rows: Row[]): Row {
   return out;
 }
 
+// Per serving, kept to Plates' places (calories and sodium whole numbers).
 function divide(totals: Row, by: number): Row {
   const out = {} as Row;
-  for (const m of MACROS) out[m] = totals[m] == null ? null : round(totals[m]! / by, 1);
+  for (const m of MACROS) out[m] = totals[m] == null ? null : round(totals[m]! / by, measures.PLACES[m]);
   return out;
 }
 
@@ -181,11 +184,13 @@ async function calculate(
   const { data: recipe } = await supabase.from("recipes")
     .select("id, title, ingredients, ingredient_items").eq("id", recipeId).maybeSingle();
   if (recipe && servingsCount) {
-    const lookUp = ingredientLookup({
+    const asCaller = {
       url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/lookup-usda`,
       authorization: authHeader,
       apikey: Deno.env.get("SUPABASE_ANON_KEY")!,
-    });
+    };
+    const lookUp = ingredientLookup(asCaller);
+    const reference = referenceLoader(asCaller);
     const estimateLines = async (texts: string[]) => {
       const r = await estimate(apiKey, recipe.title || title, texts, servingsCount);
       if (r.status !== 200) throw new Error(String(r.body.error ?? "The estimator failed."));
@@ -193,7 +198,7 @@ async function calculate(
     };
     let worked;
     try {
-      worked = await workOut(recipe, servingsCount, { nutritionLines, gramsOf, lookUp, estimateLines });
+      worked = await workOut(recipe, servingsCount, { m: measures, reference, lookUp, estimateLines });
     } catch (e) {
       return reply({ error: (e as Error).message }, 502);
     }

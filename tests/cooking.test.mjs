@@ -71,6 +71,11 @@ test('transform: scaling, with and without conversion', () => {
   assert.equal(transform('1 cup flour', 0.5, 'metric'), '120 ml flour');
 });
 
+test('transform: "1 ½ cups" with a space scales as one and a half', () => {
+  assert.equal(transform('1 ½ cups milk', 2, 'us'), '3 cups milk');
+  assert.equal(transform('1 ½ cups milk', 1, 'metric'), '355 ml milk');
+});
+
 test('transform: Ounces shows liquids in fl oz and weights in oz, like store labels', () => {
   assert.equal(transform('3 cups chicken broth', 1, 'oz'), '24 fl oz chicken broth');
   assert.equal(transform('3 cups chicken broth', 2, 'oz'), '48 fl oz chicken broth');
@@ -94,14 +99,14 @@ test('transform: Ounces keeps spoonfuls, oz amounts and counts as written (just 
 test('transform: counted produce gets its typical weight in Ounces and Metric, not in US', () => {
   const line = '4 poblano peppers (or green bell peppers), diced';
   assert.equal(transform(line, 1, 'us'), line);
-  assert.equal(transform(line, 1, 'oz'), `${line} (~16 oz)`);
-  assert.equal(transform(line, 1, 'metric'), `${line} (~450 g)`);
-  assert.equal(transform('2 onion, diced', 1, 'oz'), '2 onion, diced (~8 oz)');
+  assert.equal(transform(line, 1, 'oz'), `${line} (~17 oz)`);
+  assert.equal(transform(line, 1, 'metric'), `${line} (~480 g)`);
+  assert.equal(transform('2 onion, diced', 1, 'oz'), '2 onion, diced (~11 oz)');
   assert.equal(transform('1 lime, juiced', 1, 'oz'), '1 lime, juiced (~2 ½ oz)');
   assert.equal(transform('1 large sweet potato', 1, 'metric'), '1 large sweet potato (~170 g)');
   assert.equal(transform('2 zucchini', 2, 'oz'), '4 zucchini (~28 oz)');
   assert.equal(transform('2-3 carrots', 1, 'oz'), '2–3 carrots (~5 oz)');
-  assert.equal(transform('8 potatoes', 1, 'metric'), '8 potatoes (~1.7 kg)');
+  assert.equal(transform('8 potatoes', 1, 'metric'), '8 potatoes (~1.68 kg)');
 });
 
 test('transform: no produce weight for amounts given, containers, cloves, or non-produce', () => {

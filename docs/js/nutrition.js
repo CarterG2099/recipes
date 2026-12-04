@@ -6,7 +6,11 @@
 import { parseQty } from './cooking.js';
 import { isOffline } from './offline.js';
 
+// The same figures, kept to the same places, as FIGURES and PLACES in Plates'
+// measures.js, so a recipe reads the same in both apps. Copied rather than
+// loaded because the edit page and the offline copy need them at once.
 export const MACROS = ['calories', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g', 'sodium_mg'];
+export const PLACES = { calories: 0, sodium_mg: 0, protein_g: 1, carbs_g: 1, fat_g: 1, fiber_g: 1 };
 
 /**
  * A servings count from the free-text `servings` column.
@@ -30,14 +34,15 @@ export function servingsCountFrom(text) {
   return n != null && n > 0 ? n : null;
 }
 
-/** Per-serving figures from totals. Null stays null; a zero count gives nothing. */
+/** Per-serving figures from totals, rounded as PLACES says. Null stays null; a zero count gives nothing. */
 export function perServing(totals, count) {
   const n = Number(count);
   if (!Number.isFinite(n) || n <= 0) return null;
   const out = {};
   for (const m of MACROS) {
     const v = totals?.[m];
-    out[m] = v == null || v === '' ? null : Math.round((Number(v) / n) * 10) / 10;
+    const scale = 10 ** PLACES[m];
+    out[m] = v == null || v === '' ? null : Math.round((Number(v) / n) * scale) / scale;
   }
   return out;
 }

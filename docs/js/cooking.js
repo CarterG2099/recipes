@@ -13,7 +13,7 @@ import { plantCount, plantsInLine } from './plants.js';
 
 const UF = { '½': .5, '⅓': 1/3, '⅔': 2/3, '¼': .25, '¾': .75, '⅕': .2, '⅖': .4, '⅗': .6, '⅘': .8, '⅙': 1/6, '⅚': 5/6, '⅛': .125, '⅜': .375, '⅝': .625, '⅞': .875 };
 const UFC = '½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞';
-export const QTY = `(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+[${UFC}]|[${UFC}]|\\d*\\.?\\d+)`;
+export const QTY = `(?:\\d+\\s+\\d+\\/\\d+|\\d+\\/\\d+|\\d+\\s?[${UFC}]|[${UFC}]|\\d*\\.?\\d+)`;
 
 export function parseQty(tok) {
   if (tok == null) return null;
@@ -178,13 +178,16 @@ function fmtCan({ oz, vol }, system) {
   return `${String(oz)} ${vol ? 'fl oz' : 'oz'}`;
 }
 
-// Typical weight of one medium item, in grams (USDA reference sizes, rounded;
-// poblano from what a Walmart 16 oz bag holds). Keyed by plants.js names.
+// Typical weight of one medium item, in grams: the "each" weights in Plates'
+// measures.js REFERENCE, so both apps weigh an onion the same; serrano, banana
+// pepper, tomatillo, peach and pear, which it doesn't list, from USDA reference
+// sizes. Keyed by plants.js names. (Copied rather than loaded from Plates
+// because the unit switch must work offline.)
 const PRODUCE_GRAMS = {
-  onion: 110, 'bell pepper': 120, poblano: 113, jalapeño: 14, serrano: 6, 'banana pepper': 30,
-  carrot: 61, celery: 40, zucchini: 196, squash: 196, potato: 213, 'sweet potato': 130, tomato: 123,
-  tomatillo: 34, cucumber: 300, eggplant: 450, 'green onion': 15, avocado: 200, lemon: 100, lime: 67,
-  apple: 182, banana: 118, orange: 131, peach: 150, pear: 178, mango: 335,
+  onion: 150, 'bell pepper': 160, poblano: 120, jalapeño: 14, serrano: 6, 'banana pepper': 30,
+  carrot: 61, celery: 40, zucchini: 200, squash: 200, potato: 210, 'sweet potato': 130, tomato: 125,
+  tomatillo: 34, cucumber: 300, eggplant: 450, 'green onion': 15, avocado: 170, lemon: 84, lime: 67,
+  apple: 182, banana: 118, orange: 140, peach: 150, pear: 178, mango: 200,
 };
 const SIZE = { small: 0.7, medium: 1, large: 1.3 };
 // Counts of these are not single produce items ("2 cans", "4 cloves", "1 bunch").

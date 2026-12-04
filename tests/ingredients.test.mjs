@@ -22,6 +22,29 @@ test('parseIngredient: ranges take the larger number; fractions and unicode', ()
   assert.deepEqual(parseIngredient('½ cup frozen corn'), e(0.5, 'cup', null, 'frozen corn'));
 });
 
+test('parseIngredient: a whole number then a unicode fraction, with or without a space', () => {
+  assert.deepEqual(parseIngredient('1 ½ cups milk'), e(1.5, 'cup', null, 'milk'));
+  assert.deepEqual(parseIngredient('1½ cups milk'), e(1.5, 'cup', null, 'milk'));
+  assert.equal(parseIngredient('2 ¼ tsp yeast').qty, 2.25);
+});
+
+test('parseIngredient: a dozen is twelve', () => {
+  assert.deepEqual(parseIngredient('1 dozen eggs'), e(12, null, null, 'egg'));
+  assert.deepEqual(parseIngredient('a dozen large eggs'), e(12, null, null, 'egg'));
+  assert.equal(parseIngredient('2 dozen tortillas').qty, 24);
+});
+
+test('parseIngredient: "cooked" stays in the name, as it weighs a third of dry', () => {
+  assert.deepEqual(parseIngredient('2 cups cooked rice'), e(2, 'cup', null, 'cooked rice'));
+  assert.deepEqual(parseIngredient('1 cup diced cooked chicken'), e(1, 'cup', null, 'cooked chicken'));
+});
+
+test('parseIngredient: juice of a fruit is the fruit; zest of one is its zest', () => {
+  assert.deepEqual(parseIngredient('juice of 2 limes'), e(2, null, null, 'lime'));
+  assert.deepEqual(parseIngredient('zest of 1 lemon'), e(1, null, null, 'lemon zest'));
+  assert.deepEqual(parseIngredient('Zest from one orange'), e(1, null, null, 'orange zest'));
+});
+
 test('parseIngredient: unit spellings all become the standard ones', () => {
   assert.equal(parseIngredient('2 Tbsp olive oil').unit, 'tbsp');
   assert.equal(parseIngredient('2 tablespoons honey').unit, 'tbsp');
@@ -50,7 +73,7 @@ test('parseIngredient: names lose prep words, sizes, alternatives and plurals', 
   assert.equal(parseIngredient('2 cups baby spinach leaves').name, 'baby spinach leaf');
   assert.equal(parseIngredient('3 cups chicken broth').name, 'chicken broth');
   assert.equal(parseIngredient('1 cup hummus').name, 'hummus');
-  assert.equal(parseIngredient('Cooked rice').name, 'rice');
+  assert.equal(parseIngredient('Cooked rice').name, 'cooked rice');
   assert.equal(parseIngredient('2 cans diced green chiles').name, 'diced green chile');
 });
 

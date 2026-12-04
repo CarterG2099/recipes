@@ -33,10 +33,10 @@ test('servingsCountFrom is null when there is no leading number', () => {
 
 // ---- per serving --------------------------------------------------------------
 
-test('perServing divides every macro and rounds to a tenth', () => {
+test('perServing divides every macro: calories and sodium to whole numbers, the rest to a tenth, as Plates does', () => {
   const totals = { calories: 1000, protein_g: 61, carbs_g: 100, fat_g: 33, fiber_g: 10, sodium_mg: 1234 };
   assert.deepEqual(perServing(totals, 3), {
-    calories: 333.3, protein_g: 20.3, carbs_g: 33.3, fat_g: 11, fiber_g: 3.3, sodium_mg: 411.3,
+    calories: 333, protein_g: 20.3, carbs_g: 33.3, fat_g: 11, fiber_g: 3.3, sodium_mg: 411,
   });
 });
 
