@@ -142,6 +142,9 @@
                 <span class="plates-tag" x-show="platesTag(i)" x-text="platesTag(i)"></span>
                 <button type="button" class="unit-swap" x-show="platesTrackable(i)" @click.stop="editPlatesLine(i)"
                         :aria-label="`Change what you used of ${ing}`" title="Used a different amount, or skipped it">✎</button>
+                <button type="button" class="ing-cost" x-show="showCosts && lineCost(i).kind !== 'skip'" :class="lineCost(i).kind"
+                        @click.stop="openCostPicker(i)" :aria-label="`Price for ${ing}: ${lineCost(i).text === '—' ? 'none' : lineCost(i).text}`"
+                        :title="lineCost(i).estimate ? 'Estimated from the package size' : 'Tap to choose the price'" x-text="lineCost(i).text"></button>
                 <template x-if="platesEdit?.i === i">
                   <div class="plates-edit" @click.stop>
                     <div class="plates-edit-amount">
@@ -161,6 +164,14 @@
               </li>
             </template>
           </ul>
+          <div class="cost-total" x-show="showCosts" x-cloak>
+            <template x-if="costSummary">
+              <p><strong x-text="`Total ${costSummary.total}`"></strong><span x-text="costSummary.perServing ? ` · ${costSummary.perServing} a serving` : ''"></span><span class="cost-muted" x-text="costSummary.unpriced ? ` · ${costSummary.unpriced} not priced` : ''"></span></p>
+            </template>
+            <template x-if="!costSummary">
+              <p class="cost-muted">No prices for these yet. <a href="/prices.html">Add them on the Prices page</a> to see what this costs.</p>
+            </template>
+          </div>
           <div class="plates-extras" x-cloak x-show="platesRun">
             <ul class="ingredient-list">
               <template x-for="x in (platesRun?.extras || [])" :key="x.id">
@@ -214,6 +225,31 @@
         <button class="btn btn-danger btn-sm" @click="del()">🗑 Delete recipe</button>
       </div>
     </article>
+
+    <!-- cost-picker: choose which price-list item an ingredient is priced from -->
+    <template x-if="costPick">
+      <div @keydown.escape.window="costPick = null">
+        <div class="tag-picker-catch" @click="costPick = null"></div>
+        <div class="tag-picker cost-picker" role="dialog" aria-modal="true" aria-label="Choose a price">
+          <div class="tag-picker-head">
+            <span class="tag-picker-title">Price for <span class="tag-picker-to" x-text="costPick.name"></span></span>
+            <button type="button" class="tag-picker-close" @click="costPick = null" aria-label="Close">✕</button>
+          </div>
+          <input class="input" type="search" placeholder="Search your prices…" aria-label="Search prices" x-model="costPick.query" autocomplete="off">
+          <ul class="tag-picker-list" role="listbox" aria-label="Prices">
+            <li role="option" class="cost-picker-auto" @click="pickPrice('auto')">Match it automatically</li>
+            <li role="option" class="cost-picker-auto" @click="pickPrice(null)">No price for this</li>
+            <template x-for="p in costChoices()" :key="p.id">
+              <li role="option" :class="{ active: recipe?.ingredient_costs?.[costPick.i]?.price_id === p.id }" @click="pickPrice(p.id)">
+                <span x-text="p.name"></span> <span class="cost-muted" x-text="p.size || ''"></span>
+                <span class="cost-picker-price" x-text="fmtMoney(p.price)"></span>
+              </li>
+            </template>
+          </ul>
+          <p class="tag-picker-empty" x-show="!costPick.loading && !costPick.options.length">Your price list is empty. Add prices on the Prices page.</p>
+        </div>
+      </div>
+    </template>
 
     <!-- tag-picker: the "+" tag panel (tag-sheet.js) -->
     <!-- One element shows and hides both, so a tap outside can never land before the catcher is there. -->
