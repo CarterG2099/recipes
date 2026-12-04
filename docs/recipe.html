@@ -35,7 +35,10 @@
   </header>
 
   <main class="page-content" x-data="recipePage()">
-    <a class="btn btn-ghost btn-sm" href="/" style="margin-bottom:var(--space-6);">← All recipes</a>
+    <div class="recipe-topbar">
+      <a class="btn btn-ghost btn-sm" href="/">← All recipes</a>
+      <span class="added-by" x-show="addedBy" x-cloak x-text="`Added by ${addedBy}`"></span>
+    </div>
 
     <div x-show="loading" style="display:flex; justify-content:center; padding:4rem;"><div class="spinner"></div></div>
     <div x-show="!loading && error" class="empty-state" x-text="error"></div>
@@ -48,9 +51,6 @@
           <a class="btn-soft btn-soft--sm" :href="`/edit.html?id=${recipe?.id}`">Edit</a>
           <button class="btn-soft btn-soft--sm" @click="markReviewed()">✓ Looks good</button>
         </div>
-      </div>
-      <div class="added-by-row" x-show="addedBy" x-cloak>
-        <span class="badge added-by" x-text="`Added by ${addedBy}`"></span>
       </div>
       <div style="display:flex; justify-content:space-between; gap:var(--space-4); align-items:flex-start; flex-wrap:wrap;">
         <h1 x-text="recipe?.title"></h1>
@@ -67,7 +67,6 @@
         <span x-show="recipe?.prep_time_minutes" x-text="`Hands-on ${recipe?.prep_time_minutes} min`"></span>
         <span x-show="recipe?.cook_time_minutes" x-text="`Cook ${recipe?.cook_time_minutes} min`"></span>
         <span x-show="totalTime" x-text="`Total ${totalTime} min`"></span>
-        <span x-show="recipe?.servings" x-text="`Serves ${scaledServings}`"></span>
       </div>
 
       <p class="text-muted" x-show="recipe?.description" x-text="recipe?.description" style="line-height:1.55; margin-top:0;"></p>
@@ -117,6 +116,7 @@
               <button class="btn btn-ghost btn-icon" @click="decScale()" :disabled="scale <= 0.5" aria-label="Less">−</button>
               <span class="scale-value" x-text="scaleLabel"></span>
               <button class="btn btn-ghost btn-icon" @click="incScale()" aria-label="More">+</button>
+              <span class="scale-serves" x-show="recipe?.servings" x-text="`Serves ${scaledServings}`"></span>
             </div>
             <div class="unit-toggle">
               <button class="btn btn-sm" :class="system === 'us' ? 'btn-primary' : 'btn-ghost'" @click="setSystem('us')">US</button>

@@ -16,12 +16,31 @@ test('recipe: a signed-in editor sees who added it, by name', async ({ page }) =
   const calls = await setUp(page, { recipes: [MOMS], editors: EDITORS });
   await page.goto(`${ORIGIN}/recipe.html?id=31`);
   await expect(page.locator('.added-by')).toHaveText('Added by Mom');
-  // Above the title, at the right.
+  // On the same row as "All recipes", at the right edge, drawn as a filled pill.
   const pill = await page.locator('.added-by').boundingBox();
+  const back = await page.getByRole('link', { name: '← All recipes' }).boundingBox();
   const title = await page.locator('.recipe-detail h1').boundingBox();
-  expect(pill.y + pill.height).toBeLessThanOrEqual(title.y);
-  expect(pill.x + pill.width).toBeGreaterThan(title.x + title.width);
+  expect(Math.abs((pill.y + pill.height / 2) - (back.y + back.height / 2))).toBeLessThan(4);
+  expect(pill.x).toBeGreaterThan(back.x + back.width);
+  expect(pill.x + pill.width).toBeGreaterThan(title.x + title.width - 2);
+  const look = await page.locator('.added-by').evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { radius: parseFloat(s.borderTopLeftRadius), bg: s.backgroundColor };
+  });
+  expect(look.radius).toBeGreaterThanOrEqual(pill.height / 2);
+  expect(look.bg).not.toBe('rgba(0, 0, 0, 0)');
   expect(calls.nameLookups).toEqual([MOM]);
+});
+
+test('recipe: the serving count sits beside Batch and follows it', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...MOMS, servings: '6' }] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  const scale = page.locator('.scale-control');
+  await expect(scale).toContainText('Serves 6');
+  await expect(page.locator('.recipe-meta')).not.toContainText('Serves');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expect(scale).toContainText('Serves 12');
 });
 
 test('each page sets itself up once, not twice', async ({ page }) => {
