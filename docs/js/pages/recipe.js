@@ -12,7 +12,7 @@ import { tagSheet } from '../tag-sheet.js';
 import * as plates from '../plates-cook.js';
 import { savedRecipe, saveRecipe, forgetRecipe, isOffline, calculating } from '../offline.js';
 import { invokeFunction } from '../reading.js';
-import { lineCost, costSummary, hasCostLines, withPick } from '../costs.js';
+import { MEASURES_URL, costLines, lineText, costSummary } from '../costs.js';
 import { fmtMoney, filterPrices } from '../prices.js';
 
 /** What calculateNutrition needs to reach the server and wait for it. */
@@ -27,6 +27,9 @@ const calcDeps = {
   sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
   now: () => Date.now(),
 };
+
+// Plates' measures.js once loaded, kept out of Alpine's reactive data.
+let measures = null;
 
 function beep() {
   try {
@@ -68,8 +71,10 @@ window.recipePage = function recipePage() {
     platesExtra: null,    // { name, qty, unit } while adding an ingredient
     _platesSaving: Promise.resolve(),
 
-    addedBy: '',
-    costPick: null,       // { i, name, query, options } while choosing a price for line i          // who added it, for signed-in editors only (see editor_name())
+    addedBy: '',          // who added it, for signed-in editors only (see editor_name())
+    costs: null,          // { own, prices, learned }: recipe_prices() and Plates' learned weights, for whoever may edit the recipe
+    costRows: [],         // costLines() for each ingredient line, at a batch of one
+    costPick: null,       // { key, query, current } while choosing the price for a food
 
     get id() { return new URLSearchParams(window.location.search).get('id'); },
     get totalTime() { return this.recipe ? (this.recipe.prep_time_minutes || 0) + (this.recipe.cook_time_minutes || 0) : 0; },
@@ -166,34 +171,66 @@ window.recipePage = function recipePage() {
       return line != null && nextUnitSystem(line, this.scale, 'us') !== 'us';
     },
     // ── cost ──
-    // Costs come from the owner's price list, which only their household can
-    // read, so only those who can edit the recipe see them.
-    get showCosts() { return this.canEdit && hasCostLines(this.recipe); },
-    lineCost(i) { return lineCost(this.recipe?.ingredient_costs?.[i], this.scale); },
-    get costSummary() { return costSummary(this.recipe, this.scale); },
+    // Costs come from the owner's price list, which only those who may edit
+    // the recipe are given (recipe_prices()), and are worked out here.
+    get showCosts() { return this.costRows.some((l) => l.kind !== 'skip'); },
+    lineCost(i) {
+      const l = this.costRows[i];
+      return { kind: l?.kind ?? 'skip', text: lineText(l, this.scale), estimate: !!l?.estimate };
+    },
+    get costSummary() { return costSummary(this.costRows, this.recipe?.servings_count, this.scale); },
     fmtMoney,
 
-    async openCostPicker(i) {
-      const name = this.recipe?.ingredient_items?.[i]?.name;
-      if (!name || !this.canEdit) return;
-      this.costPick = { i, name, query: '', options: [], loading: true };
-      const { data } = await supabase.from('prices').select('id, name, size, price').order('name');
-      if (this.costPick?.i === i) this.costPick = { ...this.costPick, options: data || [], loading: false };
+    // Signed out there are no prices to ask for. If Plates' measures don't
+    // load, the page goes without costs; without the weights Plates has
+    // learned (lookup-usda's reference), it costs with the typical ones.
+    async _loadCosts() {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session || !this.recipe?.id) return;
+      const [m, res, reference] = await Promise.all([
+        import(MEASURES_URL).catch(() => null),
+        supabase.rpc('recipe_prices', { rid: this.recipe.id }),
+        invokeFunction('lookup-usda', { mode: 'reference' }).catch(() => null),
+      ]);
+      if (!m || !res.data) return;
+      measures = m;
+      this.costs = { ...res.data, learned: reference?.measures || [] };
+      this._costUp();
+    },
+    _costUp() {
+      this.costRows = costLines(this.recipe, this.costs.prices, measures, this.costs.learned);
+    },
+
+    /** Only for a recipe costed from your own price list: you can't change someone else's. */
+    openCostPicker(i) {
+      const line = this.costRows[i];
+      if (!this.costs?.own || !line?.key) return;
+      this.costPick = { key: line.key, query: '', current: line.price?.id ?? null };
     },
     costChoices() {
-      return this.costPick ? filterPrices(this.costPick.options, this.costPick.query) : [];
+      return this.costPick ? filterPrices(this.costs.prices, this.costPick.query) : [];
     },
-    /** choice: a price id, null for "no price", or 'auto' to match by name again. */
+    /**
+     * choice: a price, which becomes the price of this food (and no other price
+     * stays linked to it), or 'auto' to go back to matching by name.
+     */
     async pickPrice(choice) {
       const pick = this.costPick;
       if (!pick) return;
       this.costPick = null;
-      const picks = withPick(this.recipe.price_picks, pick.name, choice);
-      const { data, error } = await supabase.from('recipes').update({ price_picks: picks })
-        .eq('id', this.recipe.id).select('price_picks, ingredient_costs, cost_total').single();
+      const { key } = pick;
+      let unlink = supabase.from('prices').update({ ingredient_key: null }).eq('ingredient_key', key);
+      if (choice !== 'auto') unlink = unlink.neq('id', choice.id);
+      let { error } = await unlink;
+      if (!error && choice !== 'auto') {
+        ({ error } = await supabase.from('prices').update({ ingredient_key: key }).eq('id', choice.id));
+      }
       if (error) { Alpine.store('ui').showToast("Couldn't save that: " + error.message); return; }
-      Object.assign(this.recipe, data);
-      saveRecipe(this.recipe);
+      this.costs.prices = this.costs.prices.map((p) => {
+        if (choice !== 'auto' && p.id === choice.id) return { ...p, ingredient_key: key };
+        return p.ingredient_key === key ? { ...p, ingredient_key: null } : p;
+      });
+      this._costUp();
     },
 
     /**
@@ -421,6 +458,7 @@ window.recipePage = function recipePage() {
       }
       this.loading = false;
       this._loadAddedBy();
+      this._loadCosts();
       // Calculate was pressed before the page last closed: wait for its numbers.
       if (this.recipe && !hasNutrition(this.recipe) && calculating.since(this.recipe.id) != null) {
         this.calculatingNutrition = true;

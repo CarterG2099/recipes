@@ -1,45 +1,129 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { lineCost, costSummary, hasCostLines, withPick } from '../docs/js/costs.js';
+import * as m from './helpers/measures.js';
+import { foodKey, matchPrice, packageOf, itemCost, costLines, lineText, costSummary } from '../docs/js/costs.js';
 
-test('lineCost: a price, an estimate, the batch size, and lines with none', () => {
-  assert.deepEqual(lineCost({ price_id: 1, cost: 1.2, estimate: false }), { kind: 'priced', text: '$1.20', estimate: false });
-  assert.deepEqual(lineCost({ price_id: 1, cost: 0.24, estimate: true }), { kind: 'priced', text: '~$0.24', estimate: true });
-  assert.equal(lineCost({ price_id: 1, cost: 1.2 }, 2).text, '$2.40');
-  assert.equal(lineCost({ price_id: 1, cost: 1.2 }, 0.5).text, '$0.60');
-  assert.deepEqual(lineCost({ price_id: null, cost: null }), { kind: 'unknown', text: '—' });
-  assert.deepEqual(lineCost({ price_id: 3, cost: null }), { kind: 'unknown', text: '—' });
-  assert.deepEqual(lineCost({ none: true }), { kind: 'none', text: '—' });
-  assert.deepEqual(lineCost({ staple: true }), { kind: 'skip', text: '' });
-  assert.deepEqual(lineCost(null), { kind: 'skip', text: '' });
+const item = (qty, unit, name, extra = {}) => ({ qty, unit, size: null, name, staple: false, ...extra });
+const near = (a, b) => assert.ok(Math.abs(a - b) < 0.005, `${a} is not ${b}`);
+
+test('foodKey: Plates\' key, lower case with spaces collapsed', () => {
+  assert.equal(foodKey('  Chicken   Breast '), 'chicken breast');
+  assert.equal(foodKey(null), '');
 });
 
-const RECIPE = {
-  servings_count: 6, cost_total: 12.3,
-  ingredient_costs: [{ price_id: 1, cost: 12, estimate: false }, { price_id: 2, cost: 0.3, estimate: true }, { staple: true }, { price_id: null, cost: null }, null],
+const PRICES = [
+  { id: 1, name: 'Chicken Breast', size: 'per lb', price: 3, seen_on: '2026-11-01', ingredient_key: null },
+  { id: 2, name: 'Cottage Cheese 1%', size: '24 oz', price: 3.48, seen_on: '2026-11-01', ingredient_key: null },
+  { id: 3, name: 'Frozen Sweet Corn', size: '12 oz', price: 1.24, seen_on: '2026-11-01', ingredient_key: null },
+  { id: 4, name: 'Frozen Sweet Corn Steamers', size: '10 oz', price: 1.5, seen_on: '2026-11-20', ingredient_key: null },
+  { id: 5, name: 'Peaches & Cream Corn', size: '15 oz can', price: 0.98, seen_on: '2026-11-01', ingredient_key: 'creamed corn' },
+];
+
+test('matchPrice: by every word starting a word in the name, shortest name first', () => {
+  assert.equal(matchPrice('frozen corn', PRICES).id, 3);
+  assert.equal(matchPrice('chicken breast', PRICES).id, 1);
+  assert.equal(matchPrice('cottage cheese', PRICES).id, 2);
+  // "orn" is inside "Corn" but doesn't start a word.
+  assert.equal(matchPrice('orn', PRICES), null);
+  assert.equal(matchPrice('beef', PRICES), null);
+  // Too short to match on.
+  assert.equal(matchPrice('ox', PRICES), null);
+});
+
+test('matchPrice: a price linked to the food wins, and isn\'t matched to other foods', () => {
+  assert.equal(matchPrice('creamed corn', PRICES).id, 5);
+  assert.equal(matchPrice('corn', PRICES).id, 3);
+  // Peaches & Cream Corn fits "cream corn" by name, but it is creamed corn's.
+  assert.equal(matchPrice('cream corn', PRICES), null);
+  const linked = PRICES.map((p) => (p.id === 4 ? { ...p, ingredient_key: 'frozen corn' } : p));
+  assert.equal(matchPrice('frozen corn', linked).id, 4);
+  // Two linked: the latest seen.
+  const two = linked.map((p) => (p.id === 3 ? { ...p, ingredient_key: 'frozen corn', seen_on: '2026-12-01' } : p));
+  assert.equal(matchPrice('frozen corn', two).id, 3);
+});
+
+test('packageOf: the size, "per" as one of it, a size in the name, else one each', () => {
+  assert.deepEqual(packageOf({ size: 'per lb' }, m), { kind: 'g', value: 453.592 });
+  assert.deepEqual(packageOf({ size: '12 oz' }, m), { kind: 'g', value: 12 * 28.3495 });
+  assert.deepEqual(packageOf({ size: 'each' }, m), { kind: 'count', value: 1, unit: 'each' });
+  assert.deepEqual(packageOf({ size: null, name: 'Whole Milk, 1 gal' }, m), { kind: 'ml', value: 3785.41 });
+  assert.deepEqual(packageOf({ size: null, name: 'Limes' }, m), { kind: 'count', value: 1, unit: 'each' });
+});
+
+test('itemCost: the same kind of measure is exact', () => {
+  const chicken = itemCost(item(2, 'lb', 'chicken breast'), PRICES[0], m);
+  near(chicken.cost, 6);
+  assert.equal(chicken.estimate, false);
+  // "2 cans (15 oz)" of a 15 oz can at $0.98: two cans.
+  const beans = item(2, 'can', 'great northern bean', { size: { qty: 15, unit: 'oz' } });
+  const c = itemCost(beans, { price: 0.98, size: '15 oz can' }, m);
+  near(c.cost, 1.96);
+  assert.equal(c.estimate, false);
+  // Three limes at a quarter each.
+  assert.deepEqual(itemCost(item(3, null, 'lime'), { price: 0.25, size: 'each' }, m), { cost: 0.75, estimate: false });
+  // A jar in the recipe is one of the product, whatever it holds.
+  assert.deepEqual(itemCost(item(1, 'jar', 'salsa'), { price: 2.5, size: '16 oz' }, m), { cost: 2.5, estimate: false });
+});
+
+test('itemCost: across kinds, by the food\'s weight, as an estimate', () => {
+  // A cup of cottage cheese is 226 g; the tub is 24 oz (680 g).
+  const c = itemCost(item(1, 'cup', 'cottage cheese'), PRICES[1], m);
+  near(c.cost, 3.48 * 226 / (24 * 28.3495));
+  assert.equal(c.estimate, true);
+  // One onion (150 g) from a 3 lb bag.
+  const o = itemCost(item(1, null, 'onion'), { price: 2.97, size: '3 lb bag' }, m);
+  near(o.cost, 2.97 * 150 / (3 * 453.592));
+  // What was learned for the food is used.
+  const learned = [{ ingredient_key: 'cottage cheese', unit: 'cup', grams: 340 }];
+  near(itemCost(item(1, 'cup', 'cottage cheese'), PRICES[1], m, learned).cost, 3.48 * 340 / (24 * 28.3495));
+});
+
+test('itemCost: nothing when the amounts can\'t be compared', () => {
+  assert.equal(itemCost(item(1, 'cup', 'zzz mystery'), { price: 2, size: '12 oz' }, m), null);
+  assert.equal(itemCost(item(null, null, 'chicken breast'), PRICES[0], m), null);
+});
+
+const CHILI = {
+  servings_count: 6,
+  ingredient_items: [
+    item(2, 'lb', 'chicken breast'),
+    item(1, 'cup', 'cottage cheese'),
+    item(1, 'tsp', 'salt', { staple: true }),
+    item(1, 'cup', 'beef broth'),
+    null,
+  ],
 };
 
+test('costLines: one per line, staples and headings skipped', () => {
+  const lines = costLines(CHILI, PRICES, m);
+  assert.equal(lines.length, 5);
+  assert.deepEqual(lines.map((l) => l.kind), ['priced', 'priced', 'skip', 'unknown', 'skip']);
+  assert.equal(lines[0].price.id, 1);
+  assert.equal(lines[1].key, 'cottage cheese');
+  assert.equal(lines[3].price, null);
+  assert.deepEqual(costLines({}, PRICES, m), []);
+});
+
+test('lineText: a cost, an estimate, the batch size, and lines without one', () => {
+  assert.equal(lineText({ kind: 'priced', cost: 1.2, estimate: false }), '$1.20');
+  assert.equal(lineText({ kind: 'priced', cost: 0.24, estimate: true }), '~$0.24');
+  assert.equal(lineText({ kind: 'priced', cost: 1.2, estimate: false }, 2), '$2.40');
+  assert.equal(lineText({ kind: 'unknown' }), '—');
+  assert.equal(lineText({ kind: 'skip' }), '');
+});
+
 test('costSummary: total, per serving, and how many lines are not priced, at the batch size', () => {
-  assert.deepEqual(costSummary(RECIPE), { total: '~$12.30', perServing: '~$2.05', unpriced: 1 });
-  assert.deepEqual(costSummary(RECIPE, 2), { total: '~$24.60', perServing: '~$2.05', unpriced: 1 });
-  const exact = { ...RECIPE, ingredient_costs: [{ price_id: 1, cost: 12.3, estimate: false }] };
-  assert.deepEqual(costSummary(exact), { total: '$12.30', perServing: '$2.05', unpriced: 0 });
-  assert.equal(costSummary({ ...exact, servings_count: null }).perServing, '');
-});
-
-test('costSummary: nothing when nothing is priced', () => {
-  assert.equal(costSummary({ cost_total: null, ingredient_costs: [{ price_id: null, cost: null }] }), null);
-  assert.equal(costSummary({}), null);
-});
-
-test('hasCostLines: only when some line is not a staple', () => {
-  assert.equal(hasCostLines(RECIPE), true);
-  assert.equal(hasCostLines({ ingredient_costs: [{ staple: true }, null] }), false);
-  assert.equal(hasCostLines({}), false);
-});
-
-test('withPick: a price, no price, or back to automatic, keyed by the lowercased name', () => {
-  assert.deepEqual(withPick({}, 'Chicken Breast ', 7), { 'chicken breast': 7 });
-  assert.deepEqual(withPick({ lime: 3 }, 'lime', null), { lime: null });
-  assert.deepEqual(withPick({ lime: 3, onion: 2 }, 'Lime', 'auto'), { onion: 2 });
+  const lines = [
+    { kind: 'priced', cost: 12, estimate: false },
+    { kind: 'priced', cost: 0.3, estimate: true },
+    { kind: 'skip' },
+    { kind: 'skip' },
+    { kind: 'unknown' },
+  ];
+  assert.deepEqual(costSummary(lines, 6), { total: '~$12.30', perServing: '~$2.05', unpriced: 1 });
+  assert.deepEqual(costSummary(lines, 6, 2), { total: '~$24.60', perServing: '~$2.05', unpriced: 1 });
+  assert.deepEqual(costSummary([lines[0]], 6), { total: '$12.00', perServing: '$2.00', unpriced: 0 });
+  assert.equal(costSummary([lines[0]], null).perServing, '');
+  assert.equal(costSummary([{ kind: 'unknown' }], 6), null);
+  assert.equal(costSummary([], 6), null);
 });

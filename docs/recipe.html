@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://plates.cartergividen.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Recipe — Mom's Kitchen</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥗</text></svg>">
@@ -144,7 +144,7 @@
                         :aria-label="`Change what you used of ${ing}`" title="Used a different amount, or skipped it">✎</button>
                 <button type="button" class="ing-cost" x-show="showCosts && lineCost(i).kind !== 'skip'" :class="lineCost(i).kind"
                         @click.stop="openCostPicker(i)" :aria-label="`Price for ${ing}: ${lineCost(i).text === '—' ? 'none' : lineCost(i).text}`"
-                        :title="lineCost(i).estimate ? 'Estimated from the package size' : 'Tap to choose the price'" x-text="lineCost(i).text"></button>
+                        :title="lineCost(i).estimate ? 'Estimated from the package size and the food\'s weight' : (costs?.own ? 'Tap to choose the price' : '')" x-text="lineCost(i).text"></button>
                 <template x-if="platesEdit?.i === i">
                   <div class="plates-edit" @click.stop>
                     <div class="plates-edit-amount">
@@ -226,27 +226,26 @@
       </div>
     </article>
 
-    <!-- cost-picker: choose which price-list item an ingredient is priced from -->
+    <!-- cost-picker: link the food on a line to an item on the price list (costs.js) -->
     <template x-if="costPick">
       <div @keydown.escape.window="costPick = null">
         <div class="tag-picker-catch" @click="costPick = null"></div>
         <div class="tag-picker cost-picker" role="dialog" aria-modal="true" aria-label="Choose a price">
           <div class="tag-picker-head">
-            <span class="tag-picker-title">Price for <span class="tag-picker-to" x-text="costPick.name"></span></span>
+            <span class="tag-picker-title">Price for <span class="tag-picker-to" x-text="costPick.key"></span></span>
             <button type="button" class="tag-picker-close" @click="costPick = null" aria-label="Close">✕</button>
           </div>
           <input class="input" type="search" placeholder="Search your prices…" aria-label="Search prices" x-model="costPick.query" autocomplete="off">
           <ul class="tag-picker-list" role="listbox" aria-label="Prices">
             <li role="option" class="cost-picker-auto" @click="pickPrice('auto')">Match it automatically</li>
-            <li role="option" class="cost-picker-auto" @click="pickPrice(null)">No price for this</li>
             <template x-for="p in costChoices()" :key="p.id">
-              <li role="option" :class="{ active: recipe?.ingredient_costs?.[costPick.i]?.price_id === p.id }" @click="pickPrice(p.id)">
+              <li role="option" :class="{ active: costPick.current === p.id }" @click="pickPrice(p)">
                 <span x-text="p.name"></span> <span class="cost-muted" x-text="p.size || ''"></span>
                 <span class="cost-picker-price" x-text="fmtMoney(p.price)"></span>
               </li>
             </template>
           </ul>
-          <p class="tag-picker-empty" x-show="!costPick.loading && !costPick.options.length">Your price list is empty. Add prices on the Prices page.</p>
+          <p class="tag-picker-empty" x-show="!costs.prices.length">Your price list is empty. Add prices on the Prices page.</p>
         </div>
       </div>
     </template>
