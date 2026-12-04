@@ -4,7 +4,7 @@
  * it is never out of date and nothing about it is stored on the recipe.
  *
  * A price is for a food: prices.ingredient_key names the food it is linked to,
- * keyed as Plates keys foods (foodKey). A price linked to nothing is matched to
+ * keyed as Plates keys foods (ingredientKey). A price linked to nothing is matched to
  * an ingredient by name. The cost of a line is the share of the package it
  * uses: half a 24 oz tub is half its price.
  *
@@ -16,11 +16,6 @@
 import { fmtMoney } from './prices.js';
 
 export const MEASURES_URL = 'https://plates.cartergividen.com/js/measures.js';
-
-/** Plates' key for a food: lower case, trimmed, spaces collapsed. */
-export function foodKey(name) {
-  return String(name ?? '').toLowerCase().trim().replace(/\s+/g, ' ');
-}
 
 const newest = (a, b) => String(b.seen_on ?? '').localeCompare(String(a.seen_on ?? '')) || (b.id ?? 0) - (a.id ?? 0);
 const escape = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -44,38 +39,33 @@ export function matchPrice(key, prices) {
 }
 
 /**
- * What one price buys, as an amount: its size ("15 oz can", "per lb" as 1 lb),
- * else a size in its name, else one of it.
+ * What one price buys, as Plates' sizeOf reads it: its size ("15 oz can",
+ * "per lb" as "1 lb"), else its name when that gives a size, else one of it.
  */
-export function packageOf(price, m) {
+export function packageLabel(price, m) {
   const size = String(price?.size ?? '').replace(/^\s*per\s+/i, '1 ');
-  return m.sizeOf(size) || m.sizeOf(price?.name) || { kind: 'count', value: 1, unit: 'each' };
+  if (m.sizeOf(size)) return size;
+  if (m.sizeOf(price?.name)) return price.name;
+  return '1 each';
 }
 
-/** Containers a recipe counts in that are one of the product, as Plates' packagesFor has them. */
-const PACKAGES = new Set(['package', 'jar', 'bottle', 'box', 'bag']);
-
 /**
- * What a line (an ingredient_items entry) costs from `price`: {cost, estimate},
- * or null when the two amounts can't be compared. Same kind of measure is
- * exact; otherwise both are weighed with the food's weights, an estimate.
+ * What a line (an ingredient_items entry) costs from `price`: the price times
+ * how many packages it uses before rounding up (Plates' packagesFor), as
+ * {cost, estimate}, or null when the two amounts can't be compared. In the
+ * same kind of measure it is exact; otherwise both were weighed with the
+ * food's weights, an estimate.
  */
 export function itemCost(item, price, m, learned = []) {
-  const sized = item.qty != null && item.size?.qty > 0 && item.size?.unit;
-  const amount = m.amountOf(sized ? item.qty * item.size.qty : item.qty, sized ? item.size.unit : item.unit);
-  if (!amount) return null;
-  const each = Number(price.price);
-  if (amount.kind === 'count' && PACKAGES.has(amount.unit)) return { cost: each * amount.value, estimate: false };
-  const pack = packageOf(price, m);
-  if (amount.kind === pack.kind && (amount.kind !== 'count' || amount.unit === pack.unit)) {
-    return { cost: (each * amount.value) / pack.value, estimate: false };
-  }
-  const key = foodKey(item.name);
-  const grams = (a) => (a.kind === 'g' ? a.value : m.gramsOf(a.value, a.kind === 'ml' ? 'ml' : a.unit, key, learned).grams);
-  const used = grams(amount);
-  const held = grams(pack);
-  if (!used || !held) return null;
-  return { cost: (each * used) / held, estimate: true };
+  const { qty, unit } = m.lineAmount(item);
+  const label = packageLabel(price, m);
+  const { ratio } = m.packagesFor({ key: m.ingredientKey(item.name), qty, unit }, label, learned);
+  if (ratio == null) return null;
+  const amount = m.amountOf(qty, unit);
+  const size = m.sizeOf(label);
+  const exact = (amount.kind === 'count' && m.PACKAGES.has(amount.unit))
+    || (amount.kind === size.kind && (amount.kind !== 'count' || amount.unit === size.unit));
+  return { cost: Number(price.price) * ratio, estimate: !exact };
 }
 
 /**
@@ -88,7 +78,7 @@ export function costLines(recipe, prices, m, learned = []) {
   return (recipe?.ingredient_items || []).map((item) => {
     const name = String(item?.name ?? '').trim();
     if (!name || item.staple) return { kind: 'skip' };
-    const key = foodKey(name);
+    const key = m.ingredientKey(name);
     const price = matchPrice(key, prices);
     const c = price && itemCost(item, price, m, learned);
     if (!c) return { kind: 'unknown', key, price: price ?? null };

@@ -64,7 +64,7 @@ test('the totals are Plates\' add-up of the lines it worked out plus the AI\'s l
   const r1 = (n) => Math.round(n * 10) / 10;
   assert.equal(out.perServing.calories, Math.round((Math.round(turkey * 150 + beans * 91) + 30) / 7));
   assert.equal(out.perServing.protein_g, r1((r1(turkey * 19.7 + beans * 6) + 0) / 7));
-  assert.equal(out.perServing.fiber_g, r1(r1(beans * 7) / 7), 'a figure USDA leaves out adds nothing');
+  assert.equal(out.perServing.fiber_g, null, 'a figure a match leaves out makes it unknown, as in Plates');
   assert.equal(out.perServing.sodium_mg, Math.round((Math.round(turkey * 58 + beans * 384) + 1000) / 7));
   assert.deepEqual(Object.keys(out.perServing), m.FIGURES);
 });
@@ -77,6 +77,13 @@ test('a weight Plates has learned lets a line be weighed instead of guessed', as
   assert.deepEqual(d.log.asked, []);
   assert.deepEqual(out.lines[2], { i: 2, text: '1 package taco seasoning', how: 'usda', grams: 28, match: 'Taco seasoning' });
   assert.equal(out.source, 'ingredients');
+});
+
+test('a figure the AI leaves out is unknown, not zero', async () => {
+  const d = deps({ 'canned black beans': BEANS }, { ai: (texts) => texts.map(() => ({ ...AI_LINE(), protein_g: null })) });
+  const out = await workOut(RECIPE, 6, d);
+  assert.equal(out.perServing.protein_g, null);
+  assert.equal(typeof out.perServing.calories, 'number');
 });
 
 test('a line with no amount counts as nothing, and isn\'t sent to the AI', async () => {
