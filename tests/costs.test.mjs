@@ -1,15 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as m from './helpers/measures.js';
-import { foodKey, matchPrice, packageOf, itemCost, costLines, lineText, costSummary } from '../docs/js/costs.js';
+import { matchPrice, packageLabel, itemCost, costLines, lineText, costSummary } from '../docs/js/costs.js';
 
 const item = (qty, unit, name, extra = {}) => ({ qty, unit, size: null, name, staple: false, ...extra });
 const near = (a, b) => assert.ok(Math.abs(a - b) < 0.005, `${a} is not ${b}`);
-
-test('foodKey: Plates\' key, lower case with spaces collapsed', () => {
-  assert.equal(foodKey('  Chicken   Breast '), 'chicken breast');
-  assert.equal(foodKey(null), '');
-});
 
 const PRICES = [
   { id: 1, name: 'Chicken Breast', size: 'per lb', price: 3, seen_on: '2026-11-01', ingredient_key: null },
@@ -42,12 +37,13 @@ test('matchPrice: a price linked to the food wins, and isn\'t matched to other f
   assert.equal(matchPrice('frozen corn', two).id, 3);
 });
 
-test('packageOf: the size, "per" as one of it, a size in the name, else one each', () => {
-  assert.deepEqual(packageOf({ size: 'per lb' }, m), { kind: 'g', value: 453.592 });
-  assert.deepEqual(packageOf({ size: '12 oz' }, m), { kind: 'g', value: 12 * 28.3495 });
-  assert.deepEqual(packageOf({ size: 'each' }, m), { kind: 'count', value: 1, unit: 'each' });
-  assert.deepEqual(packageOf({ size: null, name: 'Whole Milk, 1 gal' }, m), { kind: 'ml', value: 3785.41 });
-  assert.deepEqual(packageOf({ size: null, name: 'Limes' }, m), { kind: 'count', value: 1, unit: 'each' });
+test('packageLabel: the size, "per" as one of it, a size in the name, else one each', () => {
+  assert.equal(packageLabel({ size: 'per lb' }, m), '1 lb');
+  assert.equal(packageLabel({ size: '12 oz' }, m), '12 oz');
+  assert.equal(packageLabel({ size: 'each' }, m), 'each');
+  assert.equal(packageLabel({ size: null, name: 'Whole Milk, 1 gal' }, m), 'Whole Milk, 1 gal');
+  assert.equal(packageLabel({ size: 'bag', name: 'Limes' }, m), '1 each');
+  assert.deepEqual(m.sizeOf(packageLabel({ size: 'per lb' }, m)), { kind: 'g', value: 453.592 });
 });
 
 test('itemCost: the same kind of measure is exact', () => {
@@ -73,6 +69,9 @@ test('itemCost: across kinds, by the food\'s weight, as an estimate', () => {
   // One onion (150 g) from a 3 lb bag.
   const o = itemCost(item(1, null, 'onion'), { price: 2.97, size: '3 lb bag' }, m);
   near(o.cost, 2.97 * 150 / (3 * 453.592));
+  // A plural name is weighed as its singular (Plates' weights).
+  const two = itemCost(item(2, null, 'yellow onions'), { price: 2.97, size: '3 lb bag' }, m);
+  near(two.cost, 2.97 * 300 / (3 * 453.592));
   // What was learned for the food is used.
   const learned = [{ ingredient_key: 'cottage cheese', unit: 'cup', grams: 340 }];
   near(itemCost(item(1, 'cup', 'cottage cheese'), PRICES[1], m, learned).cost, 3.48 * 340 / (24 * 28.3495));
@@ -100,6 +99,7 @@ test('costLines: one per line, staples and headings skipped', () => {
   assert.deepEqual(lines.map((l) => l.kind), ['priced', 'priced', 'skip', 'unknown', 'skip']);
   assert.equal(lines[0].price.id, 1);
   assert.equal(lines[1].key, 'cottage cheese');
+  assert.equal(costLines({ ingredient_items: [item(1, 'lb', '  Chicken   Breast ')] }, PRICES, m)[0].key, 'chicken breast');
   assert.equal(lines[3].price, null);
   assert.deepEqual(costLines({}, PRICES, m), []);
 });

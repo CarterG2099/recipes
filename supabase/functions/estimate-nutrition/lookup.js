@@ -89,14 +89,18 @@ export async function workOut(recipe, servings, deps) {
   const left = new Set(rest.map((l) => l.i));
   const counted = w.lines.filter((l) => l.counted);
   const items = (recipe.ingredient_items ?? []).map((it, i) => (left.has(i) ? null : it));
-  const part = rest.length < w.lines.length
+  const part = counted.some((l) => !left.has(l.i))
     ? m.workOut({ ...recipe, ingredient_items: items, servings_count: 1 }, nutrition, learned).perServing
     : null;
+  // A figure is known only when every part of it is: one the add-up left
+  // unknown (a match without it) or the AI didn't give stays unknown, rather
+  // than quietly smaller.
   const perServing = {};
   for (const f of m.FIGURES) {
-    const parts = [part?.[f], ...estimates.map((e) => e?.[f])].filter((v) => v != null && Number.isFinite(Number(v)));
+    const parts = [...(part ? [part[f]] : []), ...estimates.map((e) => e?.[f])];
+    const known = parts.length && parts.every((v) => v != null && Number.isFinite(Number(v)));
     const dp = 10 ** m.PLACES[f];
-    perServing[f] = parts.length ? Math.round((parts.reduce((a, v) => a + Number(v), 0) / servings) * dp) / dp : null;
+    perServing[f] = known ? Math.round((parts.reduce((a, v) => a + Number(v), 0) / servings) * dp) / dp : null;
   }
 
   const lines = w.lines.map((l) => {
