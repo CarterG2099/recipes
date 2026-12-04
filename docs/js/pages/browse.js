@@ -9,7 +9,7 @@ import { supabase } from '../supabase.js';
 import { savedRecipes, saveRecipes, isOffline, calculating } from '../offline.js';
 import {
   filterRecipes, filterByOwner, collectTags, TOTAL_TIME_CHOICES, PREP_TIME_CHOICES, PROTEIN_CHOICES,
-  CALORIE_CHOICES, PLANT_CHOICES,
+  CALORIE_CHOICES, PLANT_CHOICES, isPotential,
 } from '../cooking.js';
 import { macroSplit, hasNutrition, calculateNutrition, waitForSaved, CALC_COLUMNS } from '../nutrition.js';
 import { plantCount, PLANT_KINDS } from '../plants.js';
@@ -119,9 +119,20 @@ window.browsePage = function browsePage() {
         search: this.search, activeTags: this.activeTags,
         favoritesOnly: this.favoritesOnly, reviewOnly: this.reviewOnly && this.showReview, sort: this.sort,
         totalTime: this.totalFilter, prepTime: this.prepFilter, minProtein: this.minProtein,
-        calories: this.calorieFilter, minPlants: this.minPlants,
+        calories: this.calorieFilter, minPlants: this.minPlants, hidePotential: true,
         ...this.ownerFilter,
       });
+    },
+
+    /** How many "potential" recipes the list is hiding right now (0 once that tag is picked). */
+    get potentialHidden() {
+      if (this.activeTags.some((t) => t.toLowerCase() === 'potential')) return 0;
+      const { owner, mine } = this.ownerFilter;
+      return filterByOwner(this.all, owner, mine).filter(isPotential).length;
+    },
+    showPotential() {
+      const tag = this.tags.find((t) => t.toLowerCase() === 'potential');
+      if (tag && !this.isTagActive(tag)) this.toggleTag(tag);
     },
 
     // "Needs review" is for editors, and only once there's something to review

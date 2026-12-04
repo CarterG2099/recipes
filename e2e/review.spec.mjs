@@ -70,8 +70,8 @@ test('recipe page: Ounces shows liquids in fl oz and weights in oz, and follows 
   await setUp(page, { recipes: [{ ...recipe(31, 'White Chicken Chili', false),
     ingredients: ['3 cups chicken broth', '3 lb chicken breast', '2 tbsp lime juice', '4 poblano peppers, diced'] }] });
   await page.goto(`${ORIGIN}/recipe.html?id=31`);
-  const items = page.locator('.ingredient-list li > span');
-  const rows = page.locator('.ingredient-list li');
+  const items = page.locator('.ingredient-list.checkable li > span:first-child');
+  const rows = page.locator('.ingredient-list.checkable li');
   await expect(items).toHaveText(['3 cups chicken broth', '3 lb chicken breast', '2 tbsp lime juice', '4 poblano peppers, diced']);
 
   await page.getByRole('button', { name: 'Ounces', exact: true }).click();
@@ -90,8 +90,8 @@ test('recipe page: ⇄ switches one ingredient\'s units without ticking it off, 
   await setUp(page, { recipes: [{ ...recipe(31, 'White Chicken Chili', false),
     ingredients: ['3 cups chicken broth', '3 lb chicken breast', '3 eggs'] }] });
   await page.goto(`${ORIGIN}/recipe.html?id=31`);
-  const items = page.locator('.ingredient-list li > span');
-  const rows = page.locator('.ingredient-list li');
+  const items = page.locator('.ingredient-list.checkable li > span:first-child');
+  const rows = page.locator('.ingredient-list.checkable li');
   const swap = (i) => rows.nth(i).getByRole('button', { name: /Switch units/ });
   await expect(items.first()).toHaveText(/3 cups chicken broth/);
   await expect(swap(2)).toBeHidden();   // "3 eggs" has nothing to switch
@@ -116,5 +116,5 @@ test('recipe page: Ounces adds the standard size to a can that has none', async 
   await setUp(page, { recipes: [{ ...recipe(31, 'Chili', false), ingredients: ['2 cans diced tomatoes', '2 cans (15 oz) black beans'] }] });
   await page.goto(`${ORIGIN}/recipe.html?id=31`);
   await page.getByRole('button', { name: 'Ounces', exact: true }).click();
-  await expect(page.locator('.ingredient-list li > span')).toHaveText(['2 cans diced tomatoes (14.5 oz each)', '2 cans (15 oz) black beans']);
+  await expect(page.locator('.ingredient-list.checkable li > span:first-child')).toHaveText(['2 cans diced tomatoes (14.5 oz each)', '2 cans (15 oz) black beans']);
 });

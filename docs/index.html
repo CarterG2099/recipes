@@ -166,6 +166,11 @@
       </template>
     </div>
 
+    <p class="potential-note" x-show="!loading && !error && potentialHidden" x-cloak>
+      <span x-text="`${potentialHidden} potential ${potentialHidden === 1 ? 'recipe is' : 'recipes are'} hidden.`"></span>
+      <button type="button" class="link-btn" @click="showPotential()">Show them</button>
+    </p>
+
     <!-- tag-picker: the "+" tag dropdown (tag-sheet.js) -->
     <!-- One element shows and hides both, so a tap outside can never land before the catcher is there. -->
     <div x-show="tagging" x-cloak @keydown.escape.window="closeTagPicker()">

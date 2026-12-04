@@ -598,3 +598,5 @@ body { background: var(--color-bg); }
   .toast { left: var(--space-3); right: var(--space-3); transform: none; min-width: 0; bottom: var(--space-4); }
   .recipe-photo { max-height: 320px; }
 }
+.potential-note { margin: var(--space-6) 0 0; text-align: center; font-size: var(--text-sm); color: var(--color-text-muted); }
+.potential-note .link-btn { margin-left: var(--space-1); color: var(--color-primary-hover); }

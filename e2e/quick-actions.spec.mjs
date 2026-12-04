@@ -12,7 +12,7 @@ const NO_MACROS = mine(50, 'Turkey Chili', {
   servings: '6', servings_count: null, tags: ['chili'],
   ingredients: ['2 lb ground turkey', '1 can black beans', '1 onion'],
 });
-const HAS_MACROS = mine(51, 'Lemon Chicken', { calories: 400, protein_g: 50, carbs_g: 10, fat_g: 10, tags: ['potential'], ingredients: ['1 lb chicken'] });
+const HAS_MACROS = mine(51, 'Lemon Chicken', { calories: 400, protein_g: 50, carbs_g: 10, fat_g: 10, tags: ['mediterranean'], ingredients: ['1 lb chicken'] });
 const NO_INGREDIENTS = mine(52, 'Mystery Dish', { ingredients: [] });
 const THEIRS = { ...SAVED, id: 53, title: 'Someone Else Soup', created_by: 'other@example.com', ingredients: ['1 onion'], tags: [] };
 const ESTIMATE = {
@@ -220,14 +220,14 @@ test('browse: tags show on each row; "+" opens a searchable dropdown that adds a
   const search = picker(page).getByLabel('Search tags');
   await expect(search).toBeFocused();
   // Offers tags in use that this recipe doesn't have yet.
-  await expect(picker(page).getByRole('option')).toHaveText(['potential']);
+  await expect(picker(page).getByRole('option')).toHaveText(['mediterranean']);
 
-  await search.fill('pot');
+  await search.fill('med');
   await search.press('Enter');
   await expect(picker(page)).toBeHidden();
-  await expect(tagsOf(r)).toHaveText(['chili×', 'potential×']);
+  await expect(tagsOf(r)).toHaveText(['chili×', 'mediterranean×']);
   await expect.poll(() => calls.updates.length).toBe(1);
-  expect(calls.updates[0]).toEqual({ id: 'eq.50', body: { tags: ['chili', 'potential'] } });
+  expect(calls.updates[0]).toEqual({ id: 'eq.50', body: { tags: ['chili', 'mediterranean'] } });
 });
 
 test('browse: typing a new name offers to create it; an existing tag in another case is reused', async ({ page }) => {
@@ -242,11 +242,11 @@ test('browse: typing a new name offers to create it; an existing tag in another 
   expect(calls.updates[0].body).toEqual({ tags: ['chili', 'weeknight meals'] });
 
   await r.getByRole('button', { name: 'Add a tag to Turkey Chili' }).click();
-  await picker(page).getByLabel('Search tags').fill('POTENTIAL');
-  await expect(picker(page).getByRole('option')).toHaveText(['potential']);
+  await picker(page).getByLabel('Search tags').fill('MEDITERRANEAN');
+  await expect(picker(page).getByRole('option')).toHaveText(['mediterranean']);
   await picker(page).getByLabel('Search tags').press('Enter');
   await expect.poll(() => calls.updates.length).toBe(2);
-  expect(calls.updates[1].body).toEqual({ tags: ['chili', 'weeknight meals', 'potential'] });
+  expect(calls.updates[1].body).toEqual({ tags: ['chili', 'weeknight meals', 'mediterranean'] });
 });
 
 test('browse: × removes a tag; Escape or a tap outside closes the dropdown without changes', async ({ page }) => {
@@ -285,9 +285,9 @@ test('recipe page: the same + dropdown and ×, and Delete is at the bottom', asy
   await page.goto(`${ORIGIN}/recipe.html?id=51`);
   await expect(page.locator('.recipe-detail h1')).toHaveText('Lemon Chicken');
   const tags = tagsOf(page.locator('.cardtags'), '.badge');
-  await expect(tags).toHaveText(['potential×']);
+  await expect(tags).toHaveText(['mediterranean×']);
 
-  await page.getByRole('button', { name: 'Remove tag potential' }).click();
+  await page.getByRole('button', { name: 'Remove tag mediterranean' }).click();
   await page.getByRole('button', { name: 'Add a tag', exact: true }).click();
   await picker(page).getByRole('option', { name: 'chili' }).click();
   await expect(tags).toHaveText(['chili×']);
@@ -308,7 +308,7 @@ test('browse: on a wide screen the + stays on the tags\' line, and time/servings
   test.skip(info.project.name !== 'desktop', 'narrow phones wrap tags legitimately');
   const LONG = mine(60, 'Red Chicken & Lentil Chili', {
     prep_time_minutes: 20, cook_time_minutes: 450, servings: '6 (about 2 cups)',
-    tags: ['potential', 'high protein', 'crockpot', 'meal prep', 'freezer', 'chili'], ingredients: ['1 onion'],
+    tags: ['mediterranean', 'high protein', 'crockpot', 'meal prep', 'freezer', 'chili'], ingredients: ['1 onion'],
   });
   await setUp(page, { recipes: [LONG] });
   await page.goto(`${ORIGIN}/`);

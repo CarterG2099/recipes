@@ -388,6 +388,18 @@ test('filterRecipes: "-word" leaves out recipes whose ingredients have it, not o
   assert.deepEqual(titlesOf(filterRecipes(list, { search: 'chili -"cottage cheese"' })), []);
 });
 
+test('filterRecipes: potential recipes are hidden until the potential tag is picked', () => {
+  const list = [
+    { title: 'Keeper', tags: ['dinner'] },
+    { title: 'Trying', tags: ['potential', 'chili'] },
+    { title: 'Also trying', tags: ['Potential'] },
+  ];
+  assert.deepEqual(titlesOf(filterRecipes(list, { hidePotential: true })), ['Keeper']);
+  assert.deepEqual(titlesOf(filterRecipes(list, { hidePotential: true, activeTags: ['potential'] })), ['Trying']);
+  assert.deepEqual(titlesOf(filterRecipes(list, { hidePotential: true, activeTags: ['Potential'] })), ['Also trying']);
+  assert.equal(filterRecipes(list, {}).length, 3);   // off unless asked for
+});
+
 test('filterRecipes: multi-tag is AND (must match all)', () => {
   assert.deepEqual(filterRecipes(SAMPLE, { activeTags: ['dessert'] }).map((x) => x.title), ['Apple Pie', 'Carrot Cake']);
   assert.deepEqual(filterRecipes(SAMPLE, { activeTags: ['dessert', 'baking'] }).map((x) => x.title), ['Apple Pie']);
