@@ -66,6 +66,8 @@ window.recipePage = function recipePage() {
     platesExtra: null,    // { name, qty, unit } while adding an ingredient
     _platesSaving: Promise.resolve(),
 
+    addedBy: '',          // who added it, for signed-in editors only (see editor_name())
+
     get id() { return new URLSearchParams(window.location.search).get('id'); },
     get totalTime() { return this.recipe ? (this.recipe.prep_time_minutes || 0) + (this.recipe.cook_time_minutes || 0) : 0; },
     get scaleLabel() { return fmtFrac(this.scale) + '×'; },
@@ -372,12 +374,24 @@ window.recipePage = function recipePage() {
         this.recipe = data;
       }
       this.loading = false;
+      this._loadAddedBy();
       // Calculate was pressed before the page last closed: wait for its numbers.
       if (this.recipe && !hasNutrition(this.recipe) && calculating.since(this.recipe.id) != null) {
         this.calculatingNutrition = true;
         waitForSaved(this.recipe.id, calcDeps).then((out) => this._calcDone(out));
       }
       if (this.recipe) await this._platesInit();
+    },
+
+    // Signed out, the call is refused; for anyone else not on the list it
+    // returns null. Either way nothing shows.
+    async _loadAddedBy() {
+      const who = this.recipe?.created_by;
+      if (!who) return;
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+      const { data } = await supabase.rpc('editor_name', { who });
+      this.addedBy = data || '';
     },
 
     async share() {

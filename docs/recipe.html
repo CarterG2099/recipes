@@ -65,6 +65,7 @@
         <span x-show="recipe?.cook_time_minutes" x-text="`Cook ${recipe?.cook_time_minutes} min`"></span>
         <span x-show="totalTime" x-text="`Total ${totalTime} min`"></span>
         <span x-show="recipe?.servings" x-text="`Serves ${scaledServings}`"></span>
+        <span class="added-by" x-show="addedBy" x-cloak x-text="`Added by ${addedBy}`"></span>
       </div>
 
       <p class="text-muted" x-show="recipe?.description" x-text="recipe?.description" style="line-height:1.55; margin-top:0;"></p>

@@ -28,7 +28,7 @@ window.adminPage = function adminPage() {
     async load() {
       this.loading = true;
       const { data, error } = await supabase
-        .from('allowed_emails').select('email, is_admin').order('email');
+        .from('allowed_emails').select('email, is_admin, display_name').order('email');
       if (error) this.error = "Couldn't load the list: " + error.message;
       else this.people = data || [];
       this.loading = false;
@@ -56,6 +56,16 @@ window.adminPage = function adminPage() {
       if (error) this.error = 'Could not update: ' + error.message;
       else await this.load();
       this.busy = false;
+    },
+
+    // Shown to signed-in editors as "Added by …" on the recipes this person adds.
+    async setName(row) {
+      this.error = null;
+      const display_name = (row.display_name || '').trim() || null;
+      const { error } = await supabase
+        .from('allowed_emails').update({ display_name }).eq('email', row.email);
+      if (error) this.error = 'Could not save the name: ' + error.message;
+      else Alpine.store('ui').showToast('Name saved.');
     },
 
     async removeEmail(row) {
