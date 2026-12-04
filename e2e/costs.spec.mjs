@@ -124,12 +124,16 @@ test('recipe: signed out, no costs and no prices asked for', async ({ page }) =>
 });
 
 test('recipe: if Plates\' measures don\'t load, the page goes on without costs', async ({ page }) => {
+  const warned = [];
+  page.on('console', (msg) => { if (msg.type() === 'warning') warned.push(msg.text()); });
   await setUp(page, { recipes: [CHILI], prices: PRICES, measures: false });
   await page.goto(`${ORIGIN}/recipe.html?id=31`);
   await expect(page.locator('.recipe-detail h1')).toHaveText('White Chicken Chili');
   await expect(rows(page)).toHaveCount(4);
   await expect(page.locator('.ing-cost:visible')).toHaveCount(0);
   await expect(page.locator('.cost-total')).toBeHidden();
+  // It says why, for whoever looks.
+  await expect.poll(() => warned.some((t) => t.includes("Couldn't load Plates' measures.js"))).toBe(true);
 });
 
 test('recipe: with nothing priced yet, it says where to add prices', async ({ page }) => {

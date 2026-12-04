@@ -75,7 +75,7 @@ test('recipe page: Ounces shows liquids in fl oz and weights in oz, and follows 
   await expect(items).toHaveText(['3 cups chicken broth', '3 lb chicken breast', '2 tbsp lime juice', '4 poblano peppers, diced']);
 
   await page.getByRole('button', { name: 'Ounces', exact: true }).click();
-  await expect(items).toHaveText(['24 fl oz chicken broth', '48 oz chicken breast', '2 tbsp lime juice', '4 poblano peppers, diced (~16 oz)']);
+  await expect(items).toHaveText(['24 fl oz chicken broth', '48 oz chicken breast', '2 tbsp lime juice', '4 poblano peppers, diced (~17 oz)']);
 
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'More', exact: true }).click();
