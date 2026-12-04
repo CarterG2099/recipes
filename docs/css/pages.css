@@ -133,6 +133,7 @@ body { background: var(--color-bg); }
 .calc-btn:hover:not(:disabled) { background: var(--color-surface); }
 .calc-btn:disabled { opacity: .7; cursor: wait; }
 .calc-error { font-size: var(--text-xs); color: #8a2f1d; }
+.calc-note { font-size: var(--text-xs); color: var(--color-text-muted); }
 .filter-hint { margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
 
 .recipe-danger { margin-top: var(--space-10); padding-top: var(--space-6); border-top: 1px solid var(--color-border); }

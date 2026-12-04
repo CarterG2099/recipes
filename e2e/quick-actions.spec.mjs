@@ -1,6 +1,7 @@
 /**
  * Things done without opening the edit form: Calculate macros and tags on the
- * browse list, tags on the recipe page, and Delete at the bottom of a recipe.
+ * browse list, Calculate nutrition and tags on the recipe page, and Delete at
+ * the bottom of a recipe.
  * Supabase is faked (see fakes.mjs).
  */
 import { test, expect } from '@playwright/test';
@@ -22,8 +23,25 @@ const ESTIMATE = {
 
 const row = (page, title) => page.locator('.recipe-row', { hasText: title });
 
-test('browse: Calculate macros estimates, saves, and shows the macros in the row without leaving the page', async ({ page }) => {
-  const calls = await setUp(page, { recipes: [NO_MACROS, HAS_MACROS], estimate: ESTIMATE });
+// estimate-nutrition saves onto the recipe itself; the reply says what it saved.
+// Changing `r` here stands for the server's write, which later reads see.
+const SAVED_REPLY = (r) => () => {
+  const update = {
+    servings_count: 6, calories: 452.3, protein_g: 48.2, carbs_g: 22.1, fat_g: 17.6, fiber_g: 6.1, sodium_mg: 540,
+    nutrition_source: 'gemini', nutrition_updated_at: '2026-12-04T12:00:00.000Z',
+  };
+  Object.assign(r, update);
+  return { ...ESTIMATE, saved: true, update };
+};
+const fresh = (r) => structuredClone(r);
+const CALC_KEY = 'recipes:calculating';
+const markCalculating = (page, id, ago = 0) =>
+  page.addInitScript(([k, i, a]) => localStorage.setItem(k, JSON.stringify({ [i]: Date.now() - a })), [CALC_KEY, id, ago]);
+const marks = (page) => page.evaluate((k) => JSON.parse(localStorage.getItem(k) || '{}'), CALC_KEY);
+
+test('browse: Calculate macros has the server save the numbers, and shows them in the row without leaving the page', async ({ page }) => {
+  const chili = fresh(NO_MACROS);
+  const calls = await setUp(page, { recipes: [chili, HAS_MACROS], estimate: SAVED_REPLY(chili) });
   await page.goto(`${ORIGIN}/`);
   const r = row(page, 'Turkey Chili');
   const btn = r.getByRole('button', { name: /Calculate macros/ });
@@ -34,12 +52,48 @@ test('browse: Calculate macros estimates, saves, and shows the macros in the row
   await expect(r.locator('.macro-line')).toHaveText(/452 cal\s+48g P 43%\s+22g C 20%\s+18g F 35%/);
   await expect(btn).toBeHidden();
   await expect(page).toHaveURL(`${ORIGIN}/`);
-  expect(calls.estimates).toEqual([{ title: 'Turkey Chili', ingredients: NO_MACROS.ingredients, servings_count: 6 }]);
-  expect(calls.updates).toHaveLength(1);
-  expect(calls.updates[0]).toMatchObject({
-    id: 'eq.50',
-    body: { servings_count: 6, calories: 452.3, protein_g: 48.2, carbs_g: 22.1, fat_g: 17.6, fiber_g: 6.1, sodium_mg: 540, nutrition_source: 'gemini' },
-  });
+  expect(calls.estimates).toEqual([{ recipe_id: 50, save: true, title: 'Turkey Chili', ingredients: NO_MACROS.ingredients, servings_count: 6 }]);
+  // The server saved it; the page writes nothing itself.
+  expect(calls.updates).toEqual([]);
+  expect(await marks(page)).toEqual({});
+});
+
+test('browse: while it calculates, the row says you can leave', async ({ page }) => {
+  const chili = fresh(NO_MACROS);
+  let release;
+  const held = new Promise((res) => { release = res; });
+  await setUp(page, { recipes: [chili], estimate: (body) => held.then(() => SAVED_REPLY(chili)(body)) });
+  await page.goto(`${ORIGIN}/`);
+  const r = row(page, 'Turkey Chili');
+  await r.getByRole('button', { name: /Calculate macros/ }).click();
+  await expect(r.getByText('Calculating…')).toBeVisible();
+  await expect(r.locator('.calc-note')).toHaveText("You can leave — it saves when it's done.");
+  expect(Object.keys(await marks(page))).toEqual(['50']);
+  release();
+  await expect(r.locator('.macro-line')).toContainText('452 cal');
+  await expect(r.locator('.calc-note')).toBeHidden();
+});
+
+test('browse: the connection drops mid-calculation — the numbers the server saved still show up', async ({ page }) => {
+  const chili = fresh(NO_MACROS);
+  await setUp(page, { recipes: [chili], estimate: (body) => { SAVED_REPLY(chili)(body); return 'drop'; } });
+  await page.goto(`${ORIGIN}/`);
+  const r = row(page, 'Turkey Chili');
+  await r.getByRole('button', { name: /Calculate macros/ }).click();
+  await expect(r.locator('.macro-line')).toContainText('452 cal');
+  await expect(r.locator('.calc-error')).toBeHidden();
+});
+
+test('browse: reopened while a calculation is still running, the row waits for it', async ({ page }) => {
+  const chili = fresh(NO_MACROS);
+  await markCalculating(page, 50, 10_000);
+  await setUp(page, { recipes: [chili], estimate: ESTIMATE });
+  await page.goto(`${ORIGIN}/`);
+  const r = row(page, 'Turkey Chili');
+  await expect(r.getByText('Calculating…')).toBeVisible();
+  await expect(r.locator('.calc-note')).toBeVisible();
+  SAVED_REPLY(chili)();      // the server finishes
+  await expect(r.locator('.macro-line')).toContainText('452 cal', { timeout: 10_000 });
 });
 
 test('browse: no Calculate button without ingredients, or on someone else\'s recipe', async ({ page }) => {
@@ -54,24 +108,101 @@ test('browse: no Calculate button without ingredients, or on someone else\'s rec
   await expect(row(page, 'Turkey Chili').getByRole('button', { name: /Calculate macros/ })).toBeVisible();
 });
 
-test('browse: when the estimate has no per-serving numbers, say so and save nothing', async ({ page }) => {
+test('browse: when the servings are unknown nothing is saved, and it says so', async ({ page }) => {
   const calls = await setUp(page, {
-    recipes: [NO_MACROS],
-    estimate: { servings_count: null, per_serving: null, warning: 'Enter how many servings this makes to get per-serving numbers.' },
+    recipes: [fresh(NO_MACROS)],
+    estimate: { servings_count: null, per_serving: null, saved: false, reason: 'servings' },
   });
   await page.goto(`${ORIGIN}/`);
   await row(page, 'Turkey Chili').getByRole('button', { name: /Calculate macros/ }).click();
   await expect(row(page, 'Turkey Chili').locator('.calc-error')).toContainText("Couldn't tell how many servings");
   expect(calls.updates).toEqual([]);
   await expect(row(page, 'Turkey Chili').locator('.row-macros')).toBeHidden();
+  expect(await marks(page)).toEqual({});
 });
 
 test('browse: a failed estimate shows a message on the row', async ({ page }) => {
-  const calls = await setUp(page, { recipes: [NO_MACROS], estimate: { error: 'The estimator is busy right now — please try again in a moment.' } });
+  const calls = await setUp(page, { recipes: [fresh(NO_MACROS)], estimate: { error: 'The estimator is busy right now — please try again in a moment.' } });
   await page.goto(`${ORIGIN}/`);
   await row(page, 'Turkey Chili').getByRole('button', { name: /Calculate macros/ }).click();
   await expect(row(page, 'Turkey Chili').locator('.calc-error')).toContainText('busy');
   expect(calls.updates).toEqual([]);
+});
+
+// ---- Calculate nutrition on the recipe page ----
+
+const nutritionBox = (page) => page.locator('.recipe-notes', { hasText: 'Nutrition' });
+
+test('recipe page: Calculate nutrition has the server save it, and shows it without going to Edit', async ({ page }) => {
+  const chili = fresh(NO_MACROS);
+  const calls = await setUp(page, { recipes: [chili], estimate: SAVED_REPLY(chili) });
+  await page.goto(`${ORIGIN}/recipe.html?id=50`);
+  const btn = page.getByRole('button', { name: /Calculate nutrition/ });
+  await btn.click();
+  await expect(nutritionBox(page)).toContainText('452 kcal · 48 g protein · 22 g carbs · 18 g fat');
+  await expect(nutritionBox(page)).toContainText('per serving, 6 servings · estimated by AI');
+  await expect(btn).toBeHidden();
+  await expect(page).toHaveURL(`${ORIGIN}/recipe.html?id=50`);
+  expect(calls.estimates).toEqual([{ recipe_id: 50, save: true, title: 'Turkey Chili', ingredients: NO_MACROS.ingredients, servings_count: 6 }]);
+  expect(calls.updates).toEqual([]);
+  // The phone's copy has the numbers too, for opening it offline.
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('recipes:all')).find((r) => r.id === 50));
+  expect(kept.calories).toBe(452.3);
+});
+
+test('recipe page: while it calculates it says you can leave; reopened later it is still calculating, then shows the numbers', async ({ page }) => {
+  const chili = fresh(NO_MACROS);
+  await setUp(page, { recipes: [chili], estimate: 'drop' });
+  await page.goto(`${ORIGIN}/recipe.html?id=50`);
+  await page.getByRole('button', { name: /Calculate nutrition/ }).click();
+  await expect(page.getByText("You can leave — it saves when it's done.")).toBeVisible();
+
+  // Leave and come back while the server is still working.
+  await page.goto(`${ORIGIN}/`);
+  await page.goto(`${ORIGIN}/recipe.html?id=50`);
+  await expect(nutritionBox(page).getByText('Calculating…')).toBeVisible();
+  await expect(page.getByText("You can leave — it saves when it's done.")).toBeVisible();
+
+  SAVED_REPLY(chili)();      // the server finishes
+  await expect(nutritionBox(page)).toContainText('452 kcal', { timeout: 10_000 });
+  await expect(page.getByRole('button', { name: /Calculate nutrition/ })).toBeHidden();
+  expect(await marks(page)).toEqual({});
+});
+
+test('recipe page: a mark from long ago is ignored, and the button is offered again', async ({ page }) => {
+  await markCalculating(page, 50, 4 * 60 * 1000);
+  await setUp(page, { recipes: [fresh(NO_MACROS)], estimate: ESTIMATE });
+  await page.goto(`${ORIGIN}/recipe.html?id=50`);
+  await expect(page.getByRole('button', { name: /Calculate nutrition/ })).toBeEnabled();
+  await expect(nutritionBox(page).getByText('Calculating…')).toBeHidden();
+});
+
+test('recipe page: unknown servings or a failure say so', async ({ page }) => {
+  let reply = { saved: false, reason: 'servings', per_serving: null };
+  await setUp(page, { recipes: [fresh(NO_MACROS)], estimate: () => reply });
+  await page.goto(`${ORIGIN}/recipe.html?id=50`);
+  const btn = page.getByRole('button', { name: /Calculate nutrition/ });
+  await btn.click();
+  await expect(nutritionBox(page).locator('.calc-error')).toContainText("Couldn't tell how many servings");
+  reply = { error: 'The estimator is busy right now — please try again in a moment.' };
+  await btn.click();
+  await expect(nutritionBox(page).locator('.calc-error')).toContainText('busy');
+});
+
+test('recipe page: no Calculate when it has nutrition, has no ingredients, or is someone else\'s', async ({ page }) => {
+  await setUp(page, { recipes: [HAS_MACROS, NO_INGREDIENTS, THEIRS], admin: false });
+  // Each waits for something drawn only once the recipe and sign-in are in,
+  // so the button's absence is checked on the finished page.
+  const cases = [
+    [51, page.getByText('400 kcal')],
+    [52, page.getByRole('link', { name: 'Edit', exact: true })],
+    [53, page.getByRole('button', { name: /Copy to mine/ })],
+  ];
+  for (const [id, ready] of cases) {
+    await page.goto(`${ORIGIN}/recipe.html?id=${id}`);
+    await expect(ready).toBeVisible();
+    await expect(page.getByRole('button', { name: /Calculate nutrition/ })).toBeHidden();
+  }
 });
 
 const tagsOf = (scope, cls = '.ct') => scope.locator(`${cls}:not(.ct-add)`);

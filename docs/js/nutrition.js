@@ -4,6 +4,7 @@
  */
 
 import { parseQty } from './cooking.js';
+import { isOffline } from './offline.js';
 
 export const MACROS = ['calories', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g', 'sodium_mg'];
 
@@ -69,19 +70,88 @@ export function nutritionLine(row) {
   return parts.join(' · ');
 }
 
-/**
- * The recipes columns to save from an estimate-nutrition reply, or null when it
- * has no per-serving numbers (it couldn't tell how many servings). Saved as
- * the estimator's (nutrition_source 'gemini') so the edit form labels it.
- */
-export function estimateUpdate(estimate, now = new Date()) {
-  const per = estimate?.per_serving;
-  if (!per) return null;
-  const out = { servings_count: estimate.servings_count ?? null };
-  for (const m of MACROS) out[m] = per[m] == null ? null : Math.round(Number(per[m]) * 10) / 10;
-  out.nutrition_source = 'gemini';
-  out.nutrition_updated_at = now.toISOString();
+// ---- Calculate (browse list and recipe page) ----------------------------------
+// The estimate-nutrition function saves the numbers itself and keeps going if
+// the page closes, so here is only asking for it and waiting for the result.
+// The network, storage and timer come in as `deps` to keep this testable:
+//   invoke(name, body), fetchRow(id), marks (offline.js `calculating`),
+//   sleep(ms), now(), every (ms between looks), waitMs (how long to look).
+
+/** The columns Calculate fills, as read back from a recipe row. */
+export const CALC_COLUMNS = ['servings_count', ...MACROS, 'nutrition_source', 'nutrition_updated_at'];
+
+const SERVINGS_MESSAGE = "Couldn't tell how many servings it makes — add that in Edit, then try again.";
+const FAILED_MESSAGE = "Couldn't calculate it just now. Try again in a moment.";
+
+/** What estimate-nutrition is sent to estimate a recipe and save it. */
+export function calcRequest(r) {
+  return {
+    recipe_id: r.id,
+    save: true,
+    title: r.title,
+    ingredients: (r.ingredients || []).map((s) => String(s).trim()).filter(Boolean),
+    servings_count: r.servings_count ?? servingsCountFrom(r.servings),
+  };
+}
+
+/** The network dropped (or the app was put away) before the reply came. */
+function lostTouch(e) {
+  return isOffline(e) || /Failed to send a request/i.test(String(e?.message ?? ''));
+}
+
+function columnsOf(row) {
+  const out = {};
+  for (const k of CALC_COLUMNS) out[k] = row[k] ?? null;
   return out;
+}
+
+/**
+ * Press Calculate: resolves { update } with the columns now saved on the
+ * recipe, or { message } saying why not.
+ */
+export async function calculateNutrition(recipe, deps) {
+  deps.marks.mark(recipe.id, deps.now());
+  let reply;
+  try {
+    reply = await deps.invoke('estimate-nutrition', calcRequest(recipe));
+  } catch (e) {
+    // The server carries on without us; look for what it saves.
+    if (lostTouch(e)) return waitForSaved(recipe.id, deps);
+    deps.marks.forget(recipe.id);
+    return { message: /busy/i.test(e?.message || '') ? 'The estimator is busy — try again in a moment.' : FAILED_MESSAGE };
+  }
+  if (reply?.saved) {
+    deps.marks.forget(recipe.id);
+    return { update: reply.update };
+  }
+  // Someone typed numbers in meanwhile: show theirs.
+  if (reply?.reason === 'has_nutrition') return waitForSaved(recipe.id, deps);
+  deps.marks.forget(recipe.id);
+  if (reply?.reason === 'servings') return { message: SERVINGS_MESSAGE };
+  if (reply?.reason === 'not_allowed') return { message: "Couldn't save it — only the recipe's owner can change its nutrition." };
+  return { message: FAILED_MESSAGE };
+}
+
+/**
+ * Look at the recipe until the server's numbers are on it, or until it has been
+ * too long since Calculate was pressed. Same results as calculateNutrition.
+ */
+export async function waitForSaved(id, deps) {
+  const every = deps.every ?? 5000;
+  const until = (deps.marks.since(id, deps.now()) ?? deps.now()) + (deps.waitMs ?? 3 * 60 * 1000);
+  for (;;) {
+    let row = null;
+    try { row = await deps.fetchRow(id); } catch (_) { /* no signal yet; look again */ }
+    if (hasNutrition(row)) {
+      deps.marks.forget(id);
+      return { update: columnsOf(row) };
+    }
+    if (deps.now() >= until) {
+      deps.marks.forget(id);
+      return { message: FAILED_MESSAGE };
+    }
+    await deps.sleep(every);
+  }
 }
 
 /**

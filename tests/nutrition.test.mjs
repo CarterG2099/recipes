@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  servingsCountFrom, perServing, hasNutrition, nutritionChanged, nutritionLine, MACROS, macroSplit, estimateUpdate,
+  servingsCountFrom, perServing, hasNutrition, nutritionChanged, nutritionLine, MACROS, macroSplit,
 } from '../docs/js/nutrition.js';
 
 // ---- servings ---------------------------------------------------------------
@@ -122,23 +122,6 @@ test('macroSplit: null unless protein, carbs and fat are all known', () => {
   assert.equal(macroSplit({}), null);
   assert.equal(macroSplit(null), null);
   assert.equal(macroSplit({ calories: 0, protein_g: 0, carbs_g: 0, fat_g: 0 }), null);
-});
-
-test('estimateUpdate: per-serving numbers saved as the estimator\'s, rounded to one decimal', () => {
-  const now = new Date('2026-12-02T12:00:00Z');
-  const est = {
-    servings_count: 6,
-    per_serving: { calories: 452.345, protein_g: 41.06, carbs_g: 30, fat_g: 12.94, fiber_g: null, sodium_mg: 610.5 },
-  };
-  assert.deepEqual(estimateUpdate(est, now), {
-    servings_count: 6, calories: 452.3, protein_g: 41.1, carbs_g: 30, fat_g: 12.9, fiber_g: null, sodium_mg: 610.5,
-    nutrition_source: 'gemini', nutrition_updated_at: '2026-12-02T12:00:00.000Z',
-  });
-});
-
-test('estimateUpdate: nothing to save without per-serving numbers', () => {
-  assert.equal(estimateUpdate({ servings_count: null, per_serving: null, warning: 'Enter how many servings' }), null);
-  assert.equal(estimateUpdate(null), null);
 });
 
 test('MACROS is the six columns the schema has, in the order the form shows them', () => {
