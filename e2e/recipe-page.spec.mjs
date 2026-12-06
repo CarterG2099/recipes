@@ -75,6 +75,19 @@ test('recipe page: tapping the amount switches its units; tapping the rest ticks
   await expect(rows.nth(0)).toHaveClass(/checked/);
 });
 
+test('recipe page: tapping a chopped onion\'s amount shows about how many onions it is', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...CHILI, ingredients: ['½ cup yellow onion, finely chopped', '3 eggs'] }] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  const onion = page.locator('.ingredient-list.checkable li').nth(0);
+  await expect(onion).toHaveText(/^\s*½ cup yellow onion, finely chopped/);   // as written until tapped
+  await expect(onion).not.toContainText('medium');
+
+  await onion.locator('.ing-amount').click();
+  await expect(onion).toHaveText(/^\s*4 fl oz yellow onion, finely chopped \(~½ medium onion\)/);
+  await onion.locator('.ing-amount').click();
+  await expect(onion).toHaveText(/^\s*120 ml yellow onion, finely chopped \(~½ medium onion\)/);
+});
+
 test('recipe page: no Keep screen on button; Cook mode keeps the screen on until Done', async ({ page }) => {
   await page.addInitScript(() => {
     window.__wake = [];

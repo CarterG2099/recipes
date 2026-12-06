@@ -118,6 +118,33 @@ test('transform: no produce weight for amounts given, containers, cloves, or non
   assert.equal(transform('1 onion and 1 carrot', 1, 'oz'), '1 onion and 1 carrot');
 });
 
+test('transform: measured produce gets about how many whole ones in Ounces and Metric, not in US', () => {
+  const onion = '½ cup yellow onion, finely chopped';
+  assert.equal(transform(onion, 1, 'us'), onion);
+  assert.equal(transform(onion, 1, 'oz'), '4 fl oz yellow onion, finely chopped (~½ medium onion)');
+  assert.equal(transform(onion, 1, 'metric'), '120 ml yellow onion, finely chopped (~½ medium onion)');
+  assert.equal(transform(onion, 3, 'metric'), '355 ml yellow onion, finely chopped (~1 ½ medium onions)', 'scaled with the recipe');
+  assert.equal(transform('1 cup diced green bell pepper', 1, 'oz'), '8 fl oz diced green bell pepper (~1 medium bell pepper)');
+  assert.equal(transform('2 cups shredded carrots', 1, 'oz'), '16 fl oz shredded carrots (~4 ¼ medium carrots)');
+  assert.equal(transform('2 cups diced tomato', 1, 'oz'), '16 fl oz diced tomato (~3 medium tomatoes)');
+  assert.equal(transform('1 lb yellow onions', 1, 'oz'), '16 oz yellow onions (~3 medium onions)', 'a weight too');
+  assert.equal(transform('1 lb yellow onions', 3, 'metric'), '1.36 kg yellow onions (~9 medium or 7 large onions)', 'large too when it comes out about whole');
+  assert.equal(transform('3 cups chopped onion', 1, 'oz'), '24 fl oz chopped onion (~3 ¼ medium or 2 ½ large onions)');
+  assert.equal(transform('1 cup chopped celery', 1, 'oz'), '8 fl oz chopped celery (~2 ½ celery ribs)', 'celery in ribs');
+  assert.equal(transform('½ cup sliced green onions', 1, 'oz'), '4 fl oz sliced green onions (~3 ¼ green onions)');
+});
+
+test('transform: no whole count for juice, zest, powders, cans, a spoonful, or produce it can\'t count', () => {
+  assert.equal(transform('2 tbsp fresh lemon juice, divided', 1, 'metric'), '30 ml fresh lemon juice, divided');
+  assert.equal(transform('1 tsp lemon zest', 1, 'metric'), '5 ml lemon zest');
+  assert.equal(transform('1 tsp onion powder', 1, 'metric'), '5 ml onion powder');
+  assert.equal(transform('1 cup frozen diced onion', 1, 'oz'), '8 fl oz frozen diced onion');
+  assert.equal(transform('2 cups canned diced tomatoes', 1, 'oz'), '16 fl oz canned diced tomatoes');
+  assert.equal(transform('1 tbsp minced onion', 1, 'metric'), '15 ml minced onion', 'under a quarter of one');
+  assert.equal(transform('1 cup diced onion and celery', 1, 'oz'), '8 fl oz diced onion and celery', 'two kinds');
+  assert.equal(transform('8 oz mushrooms', 1, 'metric'), '225 g mushrooms');
+});
+
 test('transform: a can with no size gets the standard size in Ounces and Metric', () => {
   assert.equal(transform('1 can black beans', 1, 'us'), '1 can black beans');
   assert.equal(transform('1 can black beans', 1, 'oz'), '1 can black beans (15 oz can)');
@@ -188,7 +215,7 @@ test('transform: scales EVERY quantity incl. parentheticals (the 450g bug)', () 
 
 test('transform: metric weights scale and convert', () => {
   assert.equal(transform('450 g flour', 2, 'metric'), '900 g flour');
-  assert.equal(transform('1 kg potatoes', 0.5, 'metric'), '0.5 kg potatoes');
+  assert.equal(transform('1 kg potatoes', 0.5, 'metric'), '0.5 kg potatoes (~2 ½ medium potatoes)');
   assert.match(transform('450 g flour', 1, 'us'), /oz|lb/);
 });
 
