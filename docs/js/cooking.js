@@ -146,6 +146,11 @@ export function transform(line, f, system) {
     const can = canSize(line);
     if (can) return `${out} (${fmtCan(can, system)} ${canCount(line) * f === 1 ? 'can' : 'each'})`;
   }
+  // Measured produce ("½ cup chopped onion") the other way: about how many to buy.
+  if (system === 'oz' || system === 'metric') {
+    const whole = produceWhole(line, f);
+    if (whole) return `${out} (~${whole})`;
+  }
   return out;
 }
 
@@ -206,6 +211,57 @@ function produceGrams(line, f) {
   if (a1 == null) return null;
   const count = (a2 != null ? (a1 + a2) / 2 : a1) * f;
   return count * PRODUCE_GRAMS[plants[0].plant] * SIZE[(m[3] || 'medium').toLowerCase()];
+}
+
+// A cup of each, chopped, in grams: the "cup" weights in Plates' measures.js
+// REFERENCE; serrano, banana pepper, tomatillo, peach and pear from USDA. Lemon
+// and lime are left out, as a cup of them is juice.
+const CUP_GRAMS = {
+  onion: 160, 'bell pepper': 150, poblano: 150, jalapeño: 90, serrano: 105, 'banana pepper': 124,
+  carrot: 128, celery: 100, zucchini: 124, squash: 124, potato: 150, 'sweet potato': 133, tomato: 180,
+  tomatillo: 132, cucumber: 120, eggplant: 82, 'green onion': 100, avocado: 150,
+  apple: 125, banana: 150, orange: 180, peach: 154, pear: 140, mango: 165,
+};
+// How one of each is counted, where "medium <name>" doesn't read right.
+const WHOLE_NAMES = { celery: ['celery rib', 'celery ribs'], 'green onion': ['green onion', 'green onions'] };
+// Lines that name the produce but aren't it.
+const NOT_WHOLE = /\b(?:juice|zest|powder|flakes?|dried|paste|sauce|salsa|soup|broth|stock|chips?|canned|cans?|jarred|frozen)\b/i;
+
+const plural = (w) => (/(?:sh|ch|tomato|potato|mango)$/.test(w) ? `${w}es` : `${w}s`);
+
+/**
+ * About how many whole ones a measured amount of produce is, at scale `f`:
+ * "½ cup chopped onion" is "½ medium onion", "1 lb onions" "3 medium onions",
+ * with "or N large" when that comes out about whole. null for anything else,
+ * or under a quarter of one.
+ */
+export function produceWhole(line, f = 1) {
+  const m = String(line).match(new RegExp(`^\\s*(${QTY})(?:\\s*[-–]\\s*(${QTY}))?\\s*([A-Za-z]+\\.?)`, 'i'));
+  const info = m && unitInfo(m[3]);
+  if (!info || NOT_WHOLE.test(line)) return null;
+  const plants = plantsInLine(line);
+  if (plants.length !== 1) return null;
+  const plant = plants[0].plant;
+  const each = PRODUCE_GRAMS[plant];
+  const cup = CUP_GRAMS[plant];
+  if (!each || !cup) return null;
+  const a1 = parseQty(m[1]);
+  const a2 = m[2] != null ? parseQty(m[2]) : null;
+  if (a1 == null) return null;
+  const amount = (a2 != null ? (a1 + a2) / 2 : a1) * f;
+  const grams = info.cat === 'vol' ? (amount * info.base / UNITS.cup.base) * cup : amount * info.base;
+  const medium = Math.round((grams / each) * 4) / 4;
+  if (medium <= 0) return null;
+  const large = grams / (each * SIZE.large);
+  const nearLarge = Math.round(large * 2) / 2;
+  const orLarge = medium >= 1 && nearLarge >= 1 && nearLarge !== medium && Math.abs(large - nearLarge) <= 0.1;
+  const most = Math.max(medium, orLarge ? nearLarge : 0);
+  if (WHOLE_NAMES[plant]) {
+    const [one, many] = WHOLE_NAMES[plant];
+    return `${fmtFrac(medium)} ${medium > 1 ? many : one}`;
+  }
+  const noun = most > 1 ? plural(plant) : plant;
+  return orLarge ? `${fmtFrac(medium)} medium or ${fmtFrac(nearLarge)} large ${noun}` : `${fmtFrac(medium)} medium ${noun}`;
 }
 
 function fmtProduceWeight(g, system) {
