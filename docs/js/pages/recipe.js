@@ -14,6 +14,7 @@ import { savedRecipe, saveRecipe, forgetRecipe, isOffline, calculating } from '.
 import { invokeFunction } from '../reading.js';
 import { MEASURES_URL, costLines, lineText, costSummary } from '../costs.js';
 import { fmtMoney, filterPrices } from '../prices.js';
+import { headingOf } from '../ingredients.js';
 
 /** What calculateNutrition needs to reach the server and wait for it. */
 const calcDeps = {
@@ -274,7 +275,10 @@ window.recipePage = function recipePage() {
     },
 
     // ── check off ──
+    /** Line i's section heading ("Creamy Pesto Sauce"), or null for an ingredient. */
+    heading(i) { return headingOf(this.recipe?.ingredients?.[i]); },
     toggleIng(i) {
+      if (this.heading(i) != null) return;
       this.checkedIng[i] = !this.checkedIng[i];
       if (this.platesRun && plates.trackable(this.recipe?.ingredient_items, i)) {
         this._platesSave(plates.withLine(this.platesRun, i, { done: !!this.checkedIng[i] }));

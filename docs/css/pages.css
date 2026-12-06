@@ -235,6 +235,12 @@ body { background: var(--color-bg); }
 /* Tap-to-check */
 .ingredient-list.checkable li, .instruction-list.checkable li span { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ingredient-list.checkable li.checked, .instruction-list.checkable li.checked { color: var(--color-text-muted); text-decoration: line-through; }
+/* A section heading among the ingredients ("Creamy Pesto Sauce"): not ticked off. */
+.checkable li.ing-heading {
+  cursor: default; padding-top: var(--space-4); border-bottom: 0;
+  font-family: var(--font-display); font-weight: 700; color: var(--color-primary-hover);
+}
+.checkable li.ing-heading:first-child { padding-top: var(--space-1); }
 
 /* The amount at the start of an ingredient: tap it to switch its units. */
 .ing-amount {

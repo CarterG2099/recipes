@@ -136,9 +136,10 @@
           <p class="plates-hint" x-cloak x-show="platesRun">Tick each line as it goes in. Used a different amount or skipped one? Tap ✎.</p>
           <ul class="ingredient-list checkable">
             <template x-for="(ing, i) in converted" :key="i">
-              <li :class="{ checked: checkedIng[i] }" @click="toggleIng(i)">
+              <li :class="{ checked: checkedIng[i], 'ing-heading': heading(i) != null }" @click="toggleIng(i)"
+                  :role="heading(i) != null ? 'heading' : null" :aria-level="heading(i) != null ? 4 : null">
                 <span><button type="button" class="ing-amount" x-show="lineParts(i).amount" @click.stop="cycleLine(i)"
-                        :aria-label="`Switch units for ${ing}`" title="Tap to switch units" x-text="lineParts(i).amount"></button><span x-text="lineParts(i).rest"></span></span>
+                        :aria-label="`Switch units for ${ing}`" title="Tap to switch units" x-text="lineParts(i).amount"></button><span x-text="heading(i) ?? lineParts(i).rest"></span></span>
                 <span class="plates-tag" x-show="platesTag(i)" x-text="platesTag(i)"></span>
                 <button type="button" class="unit-swap" x-show="platesTrackable(i)" @click.stop="editPlatesLine(i)"
                         :aria-label="`Change what you used of ${ing}`" title="Used a different amount, or skipped it">✎</button>
@@ -297,7 +298,7 @@
         </div>
         <ul class="checkable">
           <template x-for="(ing, i) in converted" :key="i">
-            <li :class="{ checked: checkedIng[i] }" @click="toggleIng(i)" x-text="ing"></li>
+            <li :class="{ checked: checkedIng[i], 'ing-heading': heading(i) != null }" @click="toggleIng(i)" x-text="heading(i) ?? ing"></li>
           </template>
         </ul>
       </div>

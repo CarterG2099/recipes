@@ -96,3 +96,46 @@ test('recipe page: no Keep screen on button; Cook mode keeps the screen on until
   await page.getByRole('button', { name: /Done/ }).click();
   await expect.poll(() => page.evaluate(() => window.__wake)).toEqual(['on', 'off']);
 });
+
+const PESTO = {
+  ...SAVED, id: 32, title: 'Creamy Pesto Pasta', created_by: EMAIL, servings_count: 4,
+  ingredients: ['Lighter Homemade Pesto:', '2 cups basil leaves', '2 garlic cloves', 'Creamy Pesto Sauce:', '1 cup cottage cheese'],
+  ingredient_items: [
+    null,
+    { qty: 2, unit: 'cup', size: null, name: 'basil leaf', staple: false },
+    { qty: 2, unit: 'clove', size: null, name: 'garlic', staple: false },
+    null,
+    { qty: 1, unit: 'cup', size: null, name: 'cottage cheese', staple: false },
+  ],
+  instructions: ['Make the pesto.', 'Make the sauce.'],
+};
+
+test('recipe page: ingredient sections show as headings, not lines to tick off, scaled or priced', async ({ page }) => {
+  await setUp(page, { recipes: [PESTO], prices: [{ id: 1, name: 'Cottage Cheese', size: '24 oz', price: 3.48, ingredient_key: null }] });
+  await page.goto(`${ORIGIN}/recipe.html?id=32`);
+  const rows = page.locator('.ingredient-list.checkable li');
+  await expect(page.getByRole('heading', { level: 4 })).toHaveCount(2);
+  await expect(page.getByRole('heading', { level: 4 }).locator('> span:first-child')).toHaveText(['Lighter Homemade Pesto', 'Creamy Pesto Sauce']);
+  await expect(rows.nth(0)).toHaveClass(/ing-heading/);
+  await expect(rows.nth(1)).not.toHaveClass(/ing-heading/);
+  await expect(rows.nth(4).locator('.ing-cost')).toHaveText('~$1.16');
+  await expect(rows.nth(0).locator('.ing-cost')).toBeHidden();
+  await rows.nth(0).click();
+  await expect(rows.nth(0)).not.toHaveClass(/checked/);
+  await rows.nth(1).click();
+  await expect(rows.nth(1)).toHaveClass(/checked/);
+  // Twice the batch: the amounts double, the headings stay as they are.
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expect(rows.nth(1)).toContainText('4 cups basil leaves');
+  await expect(rows.nth(3).locator('> span:first-child')).toHaveText('Creamy Pesto Sauce');
+
+  // The same in Cook mode's ingredient list.
+  await page.getByRole('button', { name: /Cook mode/ }).click();
+  await page.getByRole('button', { name: /Ingredients/ }).click();
+  const sheet = page.locator('.cook-sheet li');
+  await expect(sheet.nth(3)).toHaveText('Creamy Pesto Sauce');
+  await expect(sheet.nth(3)).toHaveClass(/ing-heading/);
+  await sheet.nth(3).click();
+  await expect(sheet.nth(3)).not.toHaveClass(/checked/);
+});
