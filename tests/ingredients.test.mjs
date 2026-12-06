@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseIngredient, storedItem, describeItem, fixesFromStored, itemsForSave } from '../docs/js/ingredients.js';
+import { parseIngredient, storedItem, describeItem, fixesFromStored, itemsForSave, headingOf } from '../docs/js/ingredients.js';
 
 const e = (qty, unit, size, name, staple = false) => ({ qty, unit, size, name, staple });
 
@@ -179,4 +179,16 @@ test('describeItem: the grey line under each ingredient box', () => {
   assert.equal(describeItem(parseIngredient('Salt to taste')), 'salt · staple');
   assert.equal(describeItem(parseIngredient('1 1/2 cups rolled oats')), '1.5 cup · rolled oats');
   assert.equal(describeItem(null), '');
+});
+
+test('headingOf: a line ending in a colon with no amount is a section heading, shown without the colon', () => {
+  assert.equal(headingOf('Creamy Pesto Sauce:'), 'Creamy Pesto Sauce');
+  assert.equal(headingOf('  For the sauce :  '), 'For the sauce');
+  assert.equal(headingOf('- To Finish:'), 'To Finish');
+  assert.equal(headingOf('1/2 cup pesto'), null);
+  assert.equal(headingOf('Sauce: 1 cup yogurt'), null, 'a label before an ingredient is not a heading');
+  assert.equal(headingOf('Makes 2 cups:'), null, 'an amount means it is an ingredient line');
+  assert.equal(headingOf(':'), null);
+  assert.equal(headingOf(null), null);
+  assert.equal(parseIngredient('Creamy Pesto Sauce:'), null, 'and the reader skips it');
 });

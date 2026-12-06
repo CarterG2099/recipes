@@ -142,11 +142,21 @@ function isStaple(name) {
   return Boolean(m && SPICES.has(m[1]));
 }
 
+/**
+ * A section heading among the ingredients ("Creamy Pesto Sauce:", "For the
+ * sauce:"): a line ending in a colon with no amount in it. Its text without the
+ * colon, or null for an ordinary line.
+ */
+export function headingOf(line) {
+  const s = String(line ?? '').trim().replace(/^[-*•]\s*/, '');
+  return /:\s*$/.test(s) && !/\d/.test(s) ? s.replace(/\s*:\s*$/, '') || null : null;
+}
+
 /** One ingredient line → { qty, unit, size, name, staple }, or null for a header/blank line. */
 export function parseIngredient(line) {
   let s = String(line ?? '').trim().replace(/^[-*•]\s*/, '');
   if (!s) return null;
-  if (/:\s*$/.test(s) && !/\d/.test(s)) return null;
+  if (headingOf(s) != null) return null;
   // A label before the ingredient: "Sauce: 1 cup yogurt", "Optional: feta".
   s = s.replace(/^[A-Za-z][A-Za-z ]{0,24}:\s*/, '');
   // "1/ 2 tsp" → "1/2 tsp".

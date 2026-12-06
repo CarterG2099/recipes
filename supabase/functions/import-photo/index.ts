@@ -34,7 +34,11 @@ const PROMPT =
   "decoration (but keep an emoji's meaning if it stands for a word, e.g. 🥚 " +
   "-> egg). Captions often run ingredients and steps together in one " +
   "paragraph or use emoji as bullets; split them into separate ingredient " +
-  "lines and separate steps. If there is no recipe title, use the dish's " +
+  "lines and separate steps. When the ingredients are grouped under " +
+  "sub-headings (\"For the sauce\", \"Creamy Pesto Sauce\", \"To finish\"), keep " +
+  "each sub-heading as its own entry in `ingredients`, in place, ending with a " +
+  "colon and without any decoration emoji (\"Creamy Pesto Sauce:\"); don't add " +
+  "sub-headings the recipe doesn't have. If there is no recipe title, use the dish's " +
   "name as the caption states it, not the account name. Transcribe it faithfully. Expand only " +
   "obvious abbreviations (PB -> peanut butter, tsp, tbsp). Do not invent steps, " +
   "times, or servings. You may be given several photos of the SAME recipe (the " +
