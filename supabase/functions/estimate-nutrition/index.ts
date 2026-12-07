@@ -32,7 +32,7 @@ import { ingredientLookup, referenceLoader, workOut } from "./lookup.js";
 // from Plates' repo through jsDelivr, pinned to the commit plates.cartergividen.com
 // serves (they were byte-for-byte the same on 2026-12-04). Move the pin, and
 // redeploy, when Plates changes it.
-import * as measures from "https://cdn.jsdelivr.net/gh/CarterG2099/plates@4fb6402d22e2db6522a5dc8cff40ddc9565f03c9/docs/js/measures.js";
+import * as measures from "https://cdn.jsdelivr.net/gh/CarterG2099/plates@e162c01b07341050c67d534398cd7161f4665e89/docs/js/measures.js";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 

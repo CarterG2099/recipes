@@ -50,6 +50,9 @@ test('itemCost: the same kind of measure is exact', () => {
   const chicken = itemCost(item(2, 'lb', 'chicken breast'), PRICES[0], m);
   near(chicken.cost, 6);
   assert.equal(chicken.estimate, false);
+  // "2 lb (907g)": the grams restate the two pounds, not one of two lots.
+  const restated = itemCost(item(2, 'lb', 'chicken breast', { size: { qty: 907, unit: 'g' } }), PRICES[0], m);
+  near(restated.cost, 3 * 907 / 453.592);
   // "2 cans (15 oz)" of a 15 oz can at $0.98: two cans.
   const beans = item(2, 'can', 'great northern bean', { size: { qty: 15, unit: 'oz' } });
   const c = itemCost(beans, { price: 0.98, size: '15 oz can' }, m);
