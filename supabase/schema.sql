@@ -379,7 +379,9 @@ as $$
        from public.allowed_emails where lower(email) = lower(owner)),
     lower(owner));
 $$;
-revoke all on function public.price_book_of(text) from public, anon;
+-- Only recipe_prices() calls it; called directly it would tell anyone signed in
+-- whether an email is on the list, and its household.
+revoke all on function public.price_book_of(text) from public, anon, authenticated;
 
 -- The prices a recipe is costed from: its owner's price book, for whoever may
 -- edit the recipe (so an admin sees another family's costs too). `own` says
