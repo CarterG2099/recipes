@@ -199,3 +199,16 @@ test('headingOf: a line ending in a colon with no amount is a section heading, s
   assert.equal(headingOf(null), null);
   assert.equal(parseIngredient('Creamy Pesto Sauce:'), null, 'and the reader skips it');
 });
+
+test('parseIngredient: a second amount of the same kind is added on, in the first one\'s unit', () => {
+  assert.deepEqual(parseIngredient('1 lb 4 oz ground beef'), { qty: 1.25, unit: 'lb', size: null, name: 'ground beef', staple: false });
+  assert.equal(parseIngredient('1 lb plus 4 oz ground beef').qty, 1.25);
+  assert.deepEqual([parseIngredient('200 g + 50 g sugar').qty, parseIngredient('200 g + 50 g sugar').name], [250, 'sugar']);
+  const flour = parseIngredient('1 cup plus 2 tablespoons flour');
+  assert.deepEqual([flour.qty, flour.unit, flour.name], [1.125, 'cup', 'flour']);
+  assert.equal(parseIngredient('2 tbsp 1% milk').qty, 2, 'a number that isn\'t an amount is left alone');
+});
+
+test('parseIngredient: "dozen eggs" with no number is twelve', () => {
+  assert.deepEqual([parseIngredient('dozen eggs').qty, parseIngredient('dozen eggs').name], [12, 'egg']);
+});

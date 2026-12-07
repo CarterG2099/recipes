@@ -57,8 +57,9 @@ export function referenceLoader({ fetchFn = fetch, url, authorization, apikey })
  * estimateLines(texts) resolving the AI's whole-line figures in the same order
  * (it throws when the AI fails).
  *
- * Resolves null when the recipe has no ingredient lines read, for the caller
- * to estimate it all as before. Otherwise { perServing, source, lines }: source
+ * Resolves null when no line has an amount to count, for the caller to
+ * estimate it all as before. Throws when the AI's answer doesn't have one row
+ * per line it was sent. Otherwise { perServing, source, lines }: source
  * 'ingredients' when no line needed the AI, 'gemini' when every counted line
  * did, 'lookup' in between; lines say how each was counted.
  */
@@ -70,24 +71,38 @@ export async function workOut(recipe, servings, deps) {
   const whole = { ...recipe, servings_count: servings };
 
   let w = m.workOut(whole, nutrition, learned);
-  if (!w.lines.length) return null;
+  if (!w.lines.some((l) => l.counted)) return null;
 
-  // Foods with no nutrition kept yet, each looked up once.
+  // Foods with no nutrition kept yet, each looked up once. A lookup that fails
+  // or has no figures leaves the food to the AI.
   const now = new Date().toISOString();
-  const found = await Promise.all(w.needNutrition.map(async (k) => [k, await deps.lookUp(k)]));
+  const found = await Promise.all(w.needNutrition.map(async (k) => {
+    const hit = await Promise.resolve(deps.lookUp(k)).catch(() => null);
+    return [k, hit?.per100 ? hit : null];
+  }));
   for (const [k, hit] of found) {
     if (hit) nutrition.push({ ingredient_key: k, per100: hit.per100, usda_name: hit.name ?? null, source: hit.source ?? "usda", updated_at: now });
   }
   if (found.some(([, hit]) => hit)) w = m.workOut(whole, nutrition, learned);
 
   const text = (l) => String(recipe.ingredients?.[l.i] ?? "").trim() || l.name;
-  const rest = w.lines.filter((l) => l.waiting);
+  // Lines the parser couldn't name ("1,5 kg potatoes") have no reading for the
+  // add-up to see; the AI reads them whole. Headings and blank lines aside.
+  const seen = new Set(w.lines.map((l) => l.i));
+  const unread = (recipe.ingredients ?? []).flatMap((line, i) => {
+    const t = String(line ?? "").trim();
+    return seen.has(i) || !t || /:\s*$/.test(t) || recipe.ingredient_items?.[i] ? [] : [{ i, name: t, waiting: true, counted: true }];
+  });
+  const rest = [...w.lines.filter((l) => l.waiting), ...unread];
   const estimates = rest.length ? await deps.estimateLines(rest.map(text)) : [];
+  if (estimates.length !== rest.length) {
+    throw new Error(`The estimator answered for ${estimates.length} of ${rest.length} lines. Try again.`);
+  }
 
   // What Plates' add-up makes of the lines it could work out, as a total (one
   // serving), plus the AI's figures for the rest.
   const left = new Set(rest.map((l) => l.i));
-  const counted = w.lines.filter((l) => l.counted);
+  const counted = [...w.lines.filter((l) => l.counted), ...unread];
   const items = (recipe.ingredient_items ?? []).map((it, i) => (left.has(i) ? null : it));
   const part = counted.some((l) => !left.has(l.i))
     ? m.workOut({ ...recipe, ingredient_items: items, servings_count: 1 }, nutrition, learned).perServing
@@ -95,15 +110,18 @@ export async function workOut(recipe, servings, deps) {
   // A figure is known only when every part of it is: one the add-up left
   // unknown (a match without it) or the AI didn't give stays unknown, rather
   // than quietly smaller.
+  // Nothing below zero is a real figure, and a serving count that isn't a
+  // positive number gives none.
   const perServing = {};
   for (const f of m.FIGURES) {
     const parts = [...(part ? [part[f]] : []), ...estimates.map((e) => e?.[f])];
-    const known = parts.length && parts.every((v) => v != null && Number.isFinite(Number(v)));
+    const known = parts.length && parts.every((v) => v != null && Number.isFinite(Number(v)) && Number(v) >= 0);
     const dp = 10 ** m.PLACES[f];
-    perServing[f] = known ? Math.round((parts.reduce((a, v) => a + Number(v), 0) / servings) * dp) / dp : null;
+    const value = known ? Math.round((parts.reduce((a, v) => a + Number(v), 0) / servings) * dp) / dp : null;
+    perServing[f] = Number.isFinite(value) && Number(servings) > 0 ? value : null;
   }
 
-  const lines = w.lines.map((l) => {
+  const lines = [...w.lines, ...unread].sort((a, b) => a.i - b.i).map((l) => {
     if (left.has(l.i)) return { i: l.i, text: text(l), how: "ai", grams: l.grams, match: null };
     if (!l.counted) return { i: l.i, text: text(l), how: "none", grams: null, match: null };
     return { i: l.i, text: text(l), how: l.source, grams: l.grams, match: l.match ?? null };
