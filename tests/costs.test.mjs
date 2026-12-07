@@ -169,3 +169,12 @@ test('costSummary: the total is the lines as shown, added up', () => {
   const lines = [1, 2, 3].map(() => ({ kind: 'priced', cost: 0.334, estimate: false }));
   assert.equal(costSummary(lines, 1).total, '$0.99');
 });
+
+test('itemCost: fractions, multipacks, pounds and ounces, hyphens and doz in a size (Plates fc902f3)', () => {
+  near(itemCost(item(2, 'cup', 'milk'), { name: 'Milk', size: '1/2 gal', price: 2 }, m).cost, 0.5);
+  near(itemCost(item(1, 'lb', 'ground beef'), { name: 'Ground Beef', size: '1/2 lb', price: 3 }, m).cost, 6);
+  near(itemCost(item(12, 'oz', 'tomato sauce'), { name: 'Tomato Sauce', size: '2 x 12 oz', price: 2 }, m).cost, 1);
+  near(itemCost(item(1.5, 'lb', 'ground turkey'), { name: 'Ground Turkey', size: '1 lb 8 oz', price: 9 }, m).cost, 9);
+  near(itemCost(item(3, 'lb', 'potato'), { name: 'Potatoes', size: '3-lb bag', price: 2.5 }, m).cost, 2.5);
+  near(itemCost(item(3, null, 'egg'), { name: 'Eggs', size: '1 doz', price: 2.4 }, m).cost, 0.6);
+});

@@ -87,13 +87,55 @@ test('a figure the AI leaves out is unknown, not zero', async () => {
 });
 
 test('a line with no amount counts as nothing, and isn\'t sent to the AI', async () => {
-  const recipe = { ingredients: ['salt to taste', 'olive oil'], ingredient_items: [{ qty: null, unit: null, name: 'salt' }, { qty: null, unit: null, name: 'olive oil' }] };
+  const recipe = { ingredients: ['salt to taste', '1 cup rice'], ingredient_items: [{ qty: null, unit: null, name: 'salt' }, { qty: 1, unit: 'package', name: 'rice' }] };
   const d = deps({});
   const out = await workOut(recipe, 4, d);
-  assert.deepEqual(d.log.asked, []);
+  assert.deepEqual(d.log.asked, [['1 cup rice']]);
   assert.deepEqual(d.log.looked, []);
-  assert.deepEqual(out.lines.map((l) => l.how), ['none', 'none']);
-  assert.equal(out.perServing.calories, null);
+  assert.deepEqual(out.lines.map((l) => l.how), ['none', 'ai']);
+});
+
+test('a recipe with no amounts at all is left for the caller to estimate whole, not saved blank', async () => {
+  const recipe = { ingredients: ['salt to taste', 'olive oil'], ingredient_items: [{ qty: null, unit: null, name: 'salt' }, { qty: null, unit: null, name: 'olive oil' }] };
+  const d = deps({});
+  assert.equal(await workOut(recipe, 4, d), null);
+  assert.deepEqual(d.log.asked, []);
+});
+
+test('a line the parser couldn\'t name goes to the AI whole; headings and blanks don\'t', async () => {
+  const recipe = { ...RECIPE, ingredients: [...RECIPE.ingredients, '1,5 kg potatoes', 'For the topping:', ' '], ingredient_items: [...RECIPE.ingredient_items, null, null, null] };
+  const d = deps({ 'canned black beans': BEANS });
+  const out = await workOut(recipe, 6, d);
+  assert.deepEqual(d.log.asked, [['1 package taco seasoning', '1,5 kg potatoes']]);
+  assert.deepEqual(out.lines.map((l) => [l.i, l.how]).slice(-1), [[5, 'ai']]);
+  assert.equal(out.source, 'lookup');
+});
+
+test('an AI answer with too few or too many rows fails rather than counting lines as nothing', async () => {
+  await assert.rejects(workOut(RECIPE, 6, deps({ 'canned black beans': BEANS }, { ai: () => [] })), /answered for 0 of 1 lines/);
+  await assert.rejects(workOut(RECIPE, 6, deps({ 'canned black beans': BEANS }, { ai: () => [AI_LINE(), AI_LINE()] })), /2 of 1/);
+});
+
+test('a figure below zero, or servings that aren\'t a positive number, give no figure', async () => {
+  const neg = await workOut(RECIPE, 6, deps({ 'canned black beans': BEANS }, { ai: () => [{ ...AI_LINE(), calories: -500 }] }));
+  assert.equal(neg.perServing.calories, null);
+  assert.notEqual(neg.perServing.protein_g, null);
+  for (const servings of [-2, 1e-320]) {
+    const out = await workOut(RECIPE, servings, deps({ 'canned black beans': BEANS }));
+    assert.equal(out.perServing.calories, null, String(servings));
+  }
+});
+
+test('a lookup that fails, or finds a food without figures, leaves that food to the AI', async () => {
+  const d = deps({});
+  d.lookUp = async () => { throw new Error('down'); };
+  const out = await workOut(RECIPE, 6, d);
+  assert.deepEqual(d.log.asked, [['1 can black beans, drained', '1 package taco seasoning']]);
+  assert.notEqual(out.perServing.calories, null);
+  const d2 = deps({ 'canned black beans': { name: 'Beans', source: 'usda', per100: null } });
+  const out2 = await workOut(RECIPE, 6, d2);
+  assert.deepEqual(d2.log.asked, [['1 can black beans, drained', '1 package taco seasoning']]);
+  assert.notEqual(out2.perServing.calories, null);
 });
 
 test('nothing found: every counted line is the AI\'s, and labelled so', async () => {

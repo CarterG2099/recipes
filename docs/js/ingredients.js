@@ -40,6 +40,11 @@ const UNIT_WORDS = {
   pkg: 'package', pkgs: 'package', packet: 'package', packets: 'package', container: 'package',
   containers: 'package', tub: 'package', tubs: 'package',
 };
+// One of each unit in grams or ml, to add "1 lb 4 oz" or "1 cup plus 2 tbsp" up.
+const IN_BASE = {
+  g: ['g', 1], kg: ['g', 1000], oz: ['g', 28.3495], lb: ['g', 453.592],
+  ml: ['ml', 1], l: ['ml', 1000], 'fl oz': ['ml', 29.5735], tsp: ['ml', 4.92892], tbsp: ['ml', 14.7868], cup: ['ml', 236.588],
+};
 // Bigger US volumes, kept as cups (not in the shared unit list).
 const CUPS_IN = { gallon: 16, gallons: 16, quart: 4, quarts: 4, qt: 4, pint: 2, pints: 2, pt: 2 };
 // Measures that aren't a unit to shop by: dropped, leaving a plain count.
@@ -179,6 +184,7 @@ export function parseIngredient(line) {
     const word = s.match(/^(a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half)\s+/i);
     if (word) { qty = NUMBER_WORDS[word[1].toLowerCase()]; s = s.slice(word[0].length); }
     else if (/^(?:pinch|dash)\s+of\b/i.test(s)) qty = 1;    // "Pinch of salt"
+    else if (/^dozens?\s/i.test(s)) qty = 1;                 // "dozen eggs", made 12 below
   }
 
   const readSize = () => {
@@ -210,6 +216,14 @@ export function parseIngredient(line) {
     } else if (word && unitOf(word[1])) {
       unit = unitOf(word[1]);
       s = s.slice(word[0].length);
+      // A second amount of the same kind: "1 lb 4 oz", "1 cup plus 2 tbsp",
+      // "200 g + 50 g". Added up, in the first one's unit.
+      const more = IN_BASE[unit] && s.match(new RegExp(`^(?:plus\\s+|\\+\\s*|and\\s+)?(${QTY})\\s*(fl\\.?\\s*oz|[A-Za-z]+)\\.?(?=\\s|$|,)\\s*`, 'i'));
+      const unit2 = more && unitOf(/^fl/i.test(more[2]) ? 'fl oz' : more[2]);
+      if (unit2 && IN_BASE[unit2]?.[0] === IN_BASE[unit][0]) {
+        qty += (parseQty(more[1]) * IN_BASE[unit2][1]) / IN_BASE[unit][1];
+        s = s.slice(more[0].length);
+      }
       // "1 oz packet ranch mix": the weight is the packet's size.
       const box = SIZE_UNITS.has(unit) && !size ? s.match(new RegExp(`^${CONTAINER_WORD}\\b\\s*`, 'i')) : null;
       if (box) {
