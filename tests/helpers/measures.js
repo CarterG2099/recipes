@@ -1,7 +1,6 @@
-// A copy of Plates' docs/js/measures.js at Plates commit 4fb6402 (as served at
-// https://plates.cartergividen.com/js/measures.js on 2026-12-04), so the cost
+// A copy of Plates' docs/js/measures.js at Plates commit e162c01, so the cost
 // and Calculate tests run offline and the browser tests serve it in place of
-// the real one.
+// the real one (https://plates.cartergividen.com/js/measures.js).
 
 /**
  * measures.js — how many of a Walmart product a shopping-list line needs.
@@ -314,13 +313,14 @@ export function ingredientKey(name) {
 /**
  * A recipe line's amount in its own unit, a sized container in its size's:
  * "2 can (15 oz)" is 30 oz, which is what a product's size is compared with.
+ * After a weight or a volume the brackets are the same amount said another
+ * way, not one of several: "2 lb (907g)" is 907 g, not two of them.
  */
 export function lineAmount(item) {
   const sized = item?.qty != null && item.size?.qty > 0 && item.size?.unit;
-  return {
-    qty: sized ? item.qty * item.size.qty : (item?.qty ?? null),
-    unit: sized ? item.size.unit : (item?.unit ?? null),
-  };
+  if (!sized) return { qty: item?.qty ?? null, unit: item?.unit ?? null };
+  const restated = item.unit in MASS || item.unit in VOLUME;
+  return { qty: restated ? item.size.qty : item.qty * item.size.qty, unit: item.size.unit };
 }
 
 /**
