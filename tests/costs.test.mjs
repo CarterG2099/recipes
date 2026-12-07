@@ -130,3 +130,42 @@ test('costSummary: total, per serving, and how many lines are not priced, at the
   assert.equal(costSummary([{ kind: 'unknown' }], 6), null);
   assert.equal(costSummary([], 6), null);
 });
+
+test('matchPrice: whole words only, plurals too, and names ending in the food first', () => {
+  const book = [
+    { id: 1, name: 'Eggplant', size: 'each', price: 1.48 },
+    { id: 2, name: 'Great Value Large White Eggs', size: '18 ct', price: 4.5 },
+    { id: 3, name: 'Cornstarch', size: '16 oz', price: 1.2 },
+    { id: 4, name: 'Cream Cheese', size: '8 oz', price: 1.9 },
+    { id: 5, name: 'Heavy Whipping Cream', size: '16 fl oz', price: 3.2 },
+    { id: 6, name: 'Buttermilk', size: '32 fl oz', price: 2.1 },
+    { id: 7, name: 'Fresh Strawberries', size: '16 oz', price: 2.5 },
+  ];
+  assert.equal(matchPrice('egg', book).id, 2);
+  assert.equal(matchPrice('corn', book), null);
+  assert.equal(matchPrice('cream', book).id, 5);
+  assert.equal(matchPrice('butter', book), null);
+  assert.equal(matchPrice('strawberry', book).id, 7);
+});
+
+test('packageLabel: "/lb", "$/lb", "price per lb" and a bare "lb" are one pound', () => {
+  for (const size of ['/lb', '$/lb', 'price per lb', 'lb']) {
+    assert.equal(m.sizeOf(packageLabel({ name: 'Chicken Breast', size }, m))?.kind, 'g', size);
+    near(itemCost(item(2, 'lb', 'chicken breast'), { name: 'Chicken Breast', size, price: 3 }, m).cost, 6);
+  }
+});
+
+test('itemCost: a can priced with no size is one can', () => {
+  const c = itemCost(item(2, 'can', 'diced tomatoes'), { name: 'Diced Tomatoes', size: null, price: 0.98 }, m);
+  near(c.cost, 1.96);
+  assert.equal(c.estimate, false);
+});
+
+test('itemCost: a size of nothing gives no cost, not Infinity', () => {
+  assert.equal(itemCost(item(4, 'oz', 'cheddar'), { name: 'Cheddar', size: '0 oz', price: 2 }, m), null);
+});
+
+test('costSummary: the total is the lines as shown, added up', () => {
+  const lines = [1, 2, 3].map(() => ({ kind: 'priced', cost: 0.334, estimate: false }));
+  assert.equal(costSummary(lines, 1).total, '$0.99');
+});
