@@ -13,6 +13,9 @@
  */
 
 import { QTY, parseQty } from './cooking.js';
+import { headingOf } from './heading.js';
+
+export { headingOf };
 
 export const UNITS = ['g', 'kg', 'oz', 'lb', 'ml', 'l', 'tsp', 'tbsp', 'cup', 'fl oz', 'pinch', 'clove', 'slice',
   'bunch', 'each', 'can', 'jar', 'bottle', 'box', 'bag', 'package'];
@@ -140,16 +143,6 @@ function isStaple(name) {
   if (STAPLES.has(name)) return true;
   const m = name.match(/^(?:ground|dried)\s+(.+)$/);
   return Boolean(m && SPICES.has(m[1]));
-}
-
-/**
- * A section heading among the ingredients ("Creamy Pesto Sauce:", "For the
- * sauce:"): a line ending in a colon with no amount in it. Its text without the
- * colon, or null for an ordinary line.
- */
-export function headingOf(line) {
-  const s = String(line ?? '').trim().replace(/^[-*•]\s*/, '');
-  return /:\s*$/.test(s) && !/\d/.test(s) ? s.replace(/\s*:\s*$/, '') || null : null;
 }
 
 /** One ingredient line → { qty, unit, size, name, staple }, or null for a header/blank line. */

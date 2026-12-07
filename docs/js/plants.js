@@ -10,6 +10,8 @@
  * cans of tomatoes and some tomato paste are one plant.
  */
 
+import { headingOf } from './heading.js';
+
 export const PLANT_KINDS = [
   { key: 'veg', emoji: '🥬', one: 'veg', many: 'veg' },
   { key: 'fruit', emoji: '🍎', one: 'fruit', many: 'fruit' },
@@ -220,6 +222,7 @@ function match(text) {
  * first part names no plant, as in "red or russet potatoes".
  */
 export function plantsInLine(line) {
+  if (headingOf(line) != null) return [];
   const text = clean(line);
   const [first] = text.split(/\bor\b/);
   const inFirst = match(first);
