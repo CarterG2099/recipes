@@ -67,6 +67,19 @@ exception when insufficient_privilege then
 end $$;
 reset role;
 
+-- Signed in: price_book_of() can't be called directly, so it can't tell
+-- whether an email is on the list.
+select set_config('request.jwt.claims', '{"email":"t-dan@test.invalid","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+begin
+    perform public.price_book_of('t-dan@test.invalid');
+    insert into results values ('signed in cannot call price_book_of', false);
+exception when insufficient_privilege then
+    insert into results values ('signed in cannot call price_book_of', true);
+end $$;
+reset role;
+
 -- The stored costs are gone.
 insert into results select 'no cost columns on recipes', not exists (
     select 1 from information_schema.columns where table_schema = 'public' and table_name = 'recipes'
