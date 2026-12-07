@@ -160,6 +160,27 @@
                       <button type="button" class="btn btn-ghost btn-sm" @click="savePlatesLine('as written')">As written</button>
                       <button type="button" class="btn btn-ghost btn-sm" @click="platesEdit = null">Cancel</button>
                     </div>
+                    <div class="plates-product" x-show="platesEdit.key">
+                      <p>Which one did you use? <strong x-text="platesEdit.product?.name ?? 'Generic'"></strong></p>
+                      <input class="input" type="search" x-model="platesEdit.query" @input.debounce.250ms="searchPlatesFoods()"
+                             placeholder="Search your foods" aria-label="Search your foods">
+                      <ul class="plates-foods" x-show="platesEdit.foods.length">
+                        <template x-for="f in platesEdit.foods" :key="f.id">
+                          <li><button type="button" class="btn btn-ghost btn-sm" @click="pickPlatesFood(f)" x-text="foodLabel(f)"></button></li>
+                        </template>
+                      </ul>
+                      <template x-if="platesEdit.weightFor">
+                        <div class="plates-edit-amount">
+                          <span x-text="`How much is one serving of ${foodLabel(platesEdit.weightFor.food)}?`"></span>
+                          <input class="input" type="text" inputmode="decimal" x-model="platesEdit.weightFor.size" aria-label="One serving">
+                          <select class="input" x-model="platesEdit.weightFor.unit" aria-label="Serving unit">
+                            <template x-for="u in ['g', 'oz', 'ml', 'fl oz']" :key="u"><option :value="u" :selected="u === platesEdit.weightFor.unit" x-text="u"></option></template>
+                          </select>
+                          <button type="button" class="btn btn-primary btn-sm" @click="savePlatesServing()">Use it</button>
+                        </div>
+                      </template>
+                      <button type="button" class="btn btn-ghost btn-sm" x-show="platesEdit.product" @click="usePlatesGeneric()">Use the generic match</button>
+                    </div>
                   </div>
                 </template>
               </li>

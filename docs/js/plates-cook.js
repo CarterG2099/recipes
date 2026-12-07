@@ -16,6 +16,13 @@
  *   extras [{ id, name, qty, unit }]
  *   food_id — set by Plates when the batch is weighed, which finishes the cook.
  *
+ * A line can also say which product went in (`product`: { food_id, name,
+ * basis: 'g' | 'ml', per100 }), one of the household's foods in place of the
+ * generic match; `product: null` is the generic match chosen for this cook,
+ * and no `product` at all means the household's last pick for that
+ * ingredient (plates.ingredient_products, one live row per ingredient_key).
+ * Plates counts it when the batch is weighed; this page only records it.
+ *
  * Only Plates members can read or write the table (RLS on plates.can_read), so
  * the page asks plates.is_member() before showing any of this.
  */
@@ -84,11 +91,78 @@ export function lineChange(status, qty, unit) {
   return { status, qty: n, unit, done: true };
 }
 
-/** "skipped", "used 7 oz", or '' for a line cooked as written. */
-export function lineTag(line) {
+/** "skipped", "used 7 oz · Great Value Greek Yogurt", or '' for a line cooked as written with no product. */
+export function lineTag(line, product = null) {
   if (line?.status === 'skipped') return 'skipped';
-  if (line?.status === 'changed') return `used ${[line.qty, line.unit].filter((x) => x != null && x !== '').join(' ')}`;
-  return '';
+  const used = line?.status === 'changed' ? `used ${[line.qty, line.unit].filter((x) => x != null && x !== '').join(' ')}` : '';
+  return [used, product?.name].filter(Boolean).join(' · ');
+}
+
+// ---- the product you used ----------------------------------------------------------
+// As Plates' cook.js does it, so a pick made in either app reads the same in both.
+
+/** A food's figures, as Plates keeps them (food.js MACROS). */
+export const FOOD_FIGURES = [
+  'calories', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g', 'sodium_mg',
+  'saturated_fat_g', 'trans_fat_g', 'cholesterol_mg',
+  'sugars_g', 'added_sugars_g',
+  'vitamin_d_mcg', 'calcium_mg', 'iron_mg', 'potassium_mg',
+  'vitamin_a_mcg', 'vitamin_c_mg', 'vitamin_b12_mcg', 'magnesium_mg', 'zinc_mg',
+];
+
+/** Each unit a food's serving can be measured in, as grams or millilitres. */
+const MEASURED = {
+  g: ['g', 1], kg: ['g', 1000], oz: ['g', 28.349523125], lb: ['g', 453.59237],
+  ml: ['ml', 1], l: ['ml', 1000], 'fl oz': ['ml', 29.5735295625],
+};
+const round2 = (n) => Math.round(n * 100) / 100;
+
+/**
+ * One of the household's foods per 100 g, or per 100 ml for one measured by
+ * volume: its figures are for serving_qty of its serving_unit, which is a
+ * weight or volume itself or a serving that records its own. {basis, per100},
+ * or null when nothing says how much a serving is.
+ */
+export function per100OfFood(food) {
+  const unit = (food?.serving_unit ?? '').trim().toLowerCase();
+  const sizeUnit = (food?.serving_size_unit ?? '').trim().toLowerCase();
+  const qty = Number(food?.serving_qty) || 1;
+  let amount = null;
+  if (MEASURED[unit]) amount = [MEASURED[unit][0], qty * MEASURED[unit][1]];
+  else if (Number(food?.serving_size) > 0 && MEASURED[sizeUnit]) {
+    amount = [MEASURED[sizeUnit][0], qty * Number(food.serving_size) * MEASURED[sizeUnit][1]];
+  }
+  if (!amount || food?.calories == null) return null;
+  const [basis, total] = amount;
+  return {
+    basis,
+    per100: Object.fromEntries(FOOD_FIGURES.map((f) => [f, food[f] == null ? null : round2((Number(food[f]) * 100) / total)])),
+  };
+}
+
+/** "Great Value Greek Plain Nonfat Yogurt": the brand once, then the name. */
+export function productName(food) {
+  const brand = (food?.brand ?? '').trim();
+  const name = (food?.name ?? '').trim();
+  return brand && !name.toLowerCase().startsWith(brand.toLowerCase()) ? `${brand} ${name}` : name;
+}
+
+/** What a line keeps of the household's pick, so changing the food later doesn't change the batch. */
+export function productSnapshot(row) {
+  return row ? { food_id: row.food_id ?? null, name: row.name, basis: row.basis ?? 'g', per100: row.per100 } : null;
+}
+
+/** The household's live pick for ingredient `key`, the latest if two people kept one, or null. */
+export function productFor(key, rows) {
+  return (rows ?? []).filter((r) => !r.deleted_at && r.ingredient_key === key)
+    .sort((a, b) => String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? '')))[0] ?? null;
+}
+
+/** The product line i is made with: this cook's own (even none), else the household's pick for `key`. */
+export function productOf(run, i, key, rows) {
+  const line = (run?.lines ?? []).find((l) => l.i === i);
+  if (line && 'product' in line) return line.product;
+  return key ? productSnapshot(productFor(key, rows)) : null;
 }
 
 /** The cook with an added ingredient, or null when the name or amount is missing. */
@@ -195,4 +269,74 @@ export async function saveRun(supabase, run, now = new Date()) {
   const { error } = await supabase.schema('plates').from('cook_runs').upsert(row, { onConflict: 'id' });
   if (error) throw error;
   return row;
+}
+
+const FOOD_COLUMNS = ['id', 'name', 'brand', 'serving_qty', 'serving_unit', 'serving_size', 'serving_size_unit', 'owner_email', ...FOOD_FIGURES].join(', ');
+
+/** The household's remembered products (plates.ingredient_products), live ones only. */
+export async function loadProducts(supabase) {
+  const { data, error } = await supabase.schema('plates').from('ingredient_products')
+    .select('id, owner_email, ingredient_key, food_id, name, basis, per100, updated_at')
+    .is('deleted_at', null);
+  if (error) throw error;
+  return data ?? [];
+}
+
+/** The household's foods whose name or brand has `query` in it, up to 20, by name. */
+export async function searchFoods(supabase, query) {
+  const term = String(query ?? '').replace(/[%_,()"\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!term) return [];
+  const { data, error } = await supabase.schema('plates').from('foods')
+    .select(FOOD_COLUMNS)
+    .is('deleted_at', null)
+    .or(`name.ilike."%${term}%",brand.ilike."%${term}%"`)
+    .order('name')
+    .limit(20);
+  if (error) throw error;
+  return data ?? [];
+}
+
+/**
+ * Keep `food` as the household's product for ingredient `key`: the live row for
+ * it is updated (its id and owner kept), else a new one is made with `id`.
+ * updated_at moves on every write because Plates syncs by it. Returns the row.
+ */
+export async function rememberProduct(supabase, key, food, rows, id, now = new Date()) {
+  const per = per100OfFood(food);
+  if (!per) throw new Error("That food doesn't say how much a serving is.");
+  const fields = {
+    ingredient_key: key, food_id: food.id, name: productName(food),
+    basis: per.basis, per100: per.per100, updated_at: now.toISOString(),
+  };
+  const existing = productFor(key, rows);
+  const table = supabase.schema('plates').from('ingredient_products');
+  const { error } = existing
+    ? await table.update(fields).eq('id', existing.id)
+    : await table.insert({ id, ...fields });
+  if (error) throw error;
+  return existing ? { ...existing, ...fields } : { id, ...fields };
+}
+
+/** Back to the generic match: the household's pick for `key` is soft-deleted. Returns its id, or null. */
+export async function forgetProduct(supabase, key, rows, now = new Date()) {
+  const existing = productFor(key, rows);
+  if (!existing) return null;
+  const at = now.toISOString();
+  const { error } = await supabase.schema('plates').from('ingredient_products')
+    .update({ deleted_at: at, updated_at: at }).eq('id', existing.id);
+  if (error) throw error;
+  return existing.id;
+}
+
+/**
+ * A food that never said how much a serving is, told once: kept on the food
+ * where the household may change it. Returns the food with it either way.
+ */
+export async function saveServing(supabase, food, size, unit, now = new Date()) {
+  const fields = { serving_size: Number(size), serving_size_unit: unit };
+  // Someone else's food isn't ours to change (RLS leaves it as it is); this cook uses the weight anyway.
+  const { error } = await supabase.schema('plates').from('foods')
+    .update({ ...fields, updated_at: now.toISOString() }).eq('id', food.id);
+  if (error) throw error;
+  return { ...food, ...fields };
 }

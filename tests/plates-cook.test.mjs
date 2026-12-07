@@ -432,3 +432,96 @@ test('the page markup: shown only to members, an editor per line, and added ingr
   const sw = await readFile(new URL('../docs/sw.js', import.meta.url), 'utf8');
   assert.match(sw, /'\/js\/plates-cook\.js'/);
 });
+
+// ---- the product you used (as Plates' tests/cook.test.mjs has it) ----
+
+// The Great Value tub's label: 100 kcal and 17 g protein in a 170 g serving.
+const TUB = { id: 'f-tub', name: 'Greek Plain Nonfat Yogurt', brand: 'Great Value', serving_qty: 1, serving_unit: 'serving',
+  serving_size: 170, serving_size_unit: 'g', calories: 100, protein_g: 17, carbs_g: 7, fat_g: 0, fiber_g: 0 };
+const TUB_PRODUCT = { food_id: 'f-tub', name: 'Great Value Greek Plain Nonfat Yogurt', basis: 'g', per100: plates.per100OfFood(TUB).per100 };
+
+test('one of your foods is its figures per 100 g, or per 100 ml, from whatever says how much a serving is', () => {
+  const tub = plates.per100OfFood(TUB);
+  assert.equal(tub.basis, 'g');
+  assert.deepEqual([tub.per100.calories, tub.per100.protein_g, tub.per100.fat_g, tub.per100.sugars_g], [58.82, 10, 0, null]);
+  assert.equal(Object.keys(tub.per100).length, 20, 'every figure Plates keeps');
+  assert.equal(plates.per100OfFood({ serving_qty: 30, serving_unit: 'g', calories: 120 }).per100.calories, 400);
+  assert.equal(plates.per100OfFood({ serving_qty: 2, serving_unit: 'serving', serving_size: 1, serving_size_unit: 'oz', calories: 56.7 }).per100.calories, 100);
+  const milk = plates.per100OfFood({ serving_qty: 1, serving_unit: 'serving', serving_size: 240, serving_size_unit: 'ml', calories: 120 });
+  assert.deepEqual([milk.basis, milk.per100.calories], ['ml', 50]);
+  assert.equal(plates.per100OfFood({ serving_qty: 250, serving_unit: 'ml', calories: 100 }).basis, 'ml');
+  assert.equal(plates.per100OfFood({ serving_qty: 1, serving_unit: 'slice', serving_size: 28, serving_size_unit: 'g', calories: 70 }).per100.calories, 250);
+  assert.equal(plates.per100OfFood({ serving_qty: 1, serving_unit: 'serving', calories: 90 }), null, 'nothing says how much it is');
+  assert.equal(plates.per100OfFood({ ...TUB, calories: null }), null);
+  assert.equal(plates.productName(TUB), 'Great Value Greek Plain Nonfat Yogurt');
+  assert.equal(plates.productName({ name: 'Great Value Butter', brand: 'Great Value' }), 'Great Value Butter', 'the brand once');
+});
+
+test('the household\'s last pick is taken for a line, unless this cook set its own', () => {
+  const remembered = [
+    { id: 'p1', ingredient_key: 'greek yogurt', food_id: 'f-old', name: 'Old tub', per100: { calories: 70 }, updated_at: '2026-12-01' },
+    { id: 'p2', ingredient_key: 'greek yogurt', ...TUB_PRODUCT, updated_at: '2026-12-07' },
+    { id: 'p3', ingredient_key: 'greek yogurt', food_id: 'f-gone', name: 'Gone', per100: {}, updated_at: '2026-12-09', deleted_at: '2026-12-09' },
+  ];
+  assert.deepEqual(plates.productOf({ lines: [] }, 0, 'greek yogurt', remembered), TUB_PRODUCT, 'the latest live one');
+  assert.equal(plates.productOf({ lines: [] }, 0, 'greek yogurt', remembered.slice(0, 1)).basis, 'g', 'an older pick is by weight');
+  assert.equal(plates.productOf({ lines: [{ i: 0, product: null }] }, 0, 'greek yogurt', remembered), null, 'generic this time');
+  assert.deepEqual(plates.productOf({ lines: [{ i: 0, done: true }] }, 0, 'greek yogurt', remembered), TUB_PRODUCT, 'a tick isn\'t a choice');
+  assert.equal(plates.productOf({ lines: [] }, 0, 'sour cream', remembered), null, 'none picked');
+  assert.equal(plates.productOf({ lines: [] }, 0, null, remembered), null);
+
+  assert.equal(plates.lineTag({ status: 'as written' }, TUB_PRODUCT), 'Great Value Greek Plain Nonfat Yogurt');
+  assert.equal(plates.lineTag({ status: 'changed', qty: 7, unit: 'oz' }, TUB_PRODUCT), 'used 7 oz · Great Value Greek Plain Nonfat Yogurt');
+  assert.equal(plates.lineTag({ status: 'skipped' }, TUB_PRODUCT), 'skipped');
+  assert.equal(plates.lineTag({ status: 'as written' }), '');
+});
+
+test('the database: the household\'s products, and its foods by name or brand', async () => {
+  const sb = fakeSupabase({ 'plates.ingredient_products': { data: [{ id: 'p2' }], error: null } });
+  assert.deepEqual(await plates.loadProducts(sb), [{ id: 'p2' }]);
+  assert.deepEqual(sb.calls[0].steps.map((s) => s[0]), ['select', 'is']);
+  assert.deepEqual(sb.calls[0].steps[1], ['is', 'deleted_at', null]);
+
+  const foods = fakeSupabase({ 'plates.foods': { data: [TUB], error: null } });
+  assert.deepEqual(await plates.searchFoods(foods, ' greek, (plain) '), [TUB]);
+  const steps = Object.fromEntries(foods.calls[0].steps.map(([name, ...args]) => [name, args]));
+  assert.deepEqual(steps.or, ['name.ilike."%greek plain%",brand.ilike."%greek plain%"']);
+  assert.deepEqual(steps.is, ['deleted_at', null]);
+  assert.match(steps.select[0], /serving_size_unit/);
+  assert.deepEqual(await plates.searchFoods(foods, '  '), [], 'nothing asked for, nothing searched');
+  assert.equal(foods.calls.length, 1);
+  await assert.rejects(plates.searchFoods(fakeSupabase({ 'plates.foods': { data: null, error: new Error('down') } }), 'x'), /down/);
+});
+
+test('the database: a pick updates the household\'s row for that ingredient, or makes one; generic soft-deletes it', async () => {
+  const now = new Date('2026-12-07T12:00:00Z');
+  const fresh = fakeSupabase();
+  const made = await plates.rememberProduct(fresh, 'greek yogurt', TUB, [], 'new-id', now);
+  const [insert] = fresh.calls[0].steps;
+  assert.equal(insert[0], 'insert');
+  assert.deepEqual({ ...insert[1], per100: undefined }, {
+    id: 'new-id', ingredient_key: 'greek yogurt', food_id: 'f-tub', name: 'Great Value Greek Plain Nonfat Yogurt',
+    basis: 'g', per100: undefined, updated_at: '2026-12-07T12:00:00.000Z',
+  });
+  assert.equal(insert[1].per100.calories, 58.82);
+  assert.equal(made.id, 'new-id');
+  assert.ok(!('owner_email' in insert[1]), 'a new row takes the signed-in email from the column default');
+
+  const theirs = [{ id: 'p1', owner_email: 'aana@example.com', ingredient_key: 'greek yogurt', name: 'Old tub', updated_at: '2026-12-01' }];
+  const again = fakeSupabase();
+  const kept = await plates.rememberProduct(again, 'greek yogurt', TUB, theirs, 'unused', now);
+  assert.deepEqual(again.calls[0].steps.map((s) => s[0]), ['update', 'eq']);
+  assert.deepEqual(again.calls[0].steps[1], ['eq', 'id', 'p1'], 'the existing row, its id and owner kept');
+  assert.deepEqual([kept.id, kept.owner_email, kept.name], ['p1', 'aana@example.com', 'Great Value Greek Plain Nonfat Yogurt']);
+  await assert.rejects(plates.rememberProduct(fakeSupabase(), 'x', { name: 'No size', calories: 9 }, [], 'id'), /serving/);
+
+  const forget = fakeSupabase();
+  assert.equal(await plates.forgetProduct(forget, 'greek yogurt', theirs, now), 'p1');
+  assert.deepEqual(forget.calls[0].steps, [['update', { deleted_at: '2026-12-07T12:00:00.000Z', updated_at: '2026-12-07T12:00:00.000Z' }], ['eq', 'id', 'p1']]);
+  assert.equal(await plates.forgetProduct(fakeSupabase(), 'sour cream', theirs, now), null, 'nothing to forget');
+
+  const serving = fakeSupabase();
+  const food = await plates.saveServing(serving, { id: 'f-1', name: 'Kefir', calories: 110 }, '240', 'ml', now);
+  assert.deepEqual(serving.calls[0].steps, [['update', { serving_size: 240, serving_size_unit: 'ml', updated_at: '2026-12-07T12:00:00.000Z' }], ['eq', 'id', 'f-1']]);
+  assert.equal(plates.per100OfFood({ ...food, serving_qty: 1, serving_unit: 'serving' }).per100.calories, 45.83);
+});
