@@ -68,9 +68,8 @@ window.recipePage = function recipePage() {
     // Cooking for Plates: only for Plates members (see plates-cook.js).
     platesMember: false,
     platesRun: null,      // the cook being filled in, or null when not cooking for Plates
-    platesEdit: null,     // { i, qty, unit, units, key, product, query, foods, weightFor } while a line is being changed
+    platesEdit: null,     // { i, qty, unit, units } while a line's amount is being changed
     platesExtra: null,    // { name, qty, unit } while adding an ingredient
-    platesProducts: [],   // the household's remembered products (plates.ingredient_products)
     _platesSaving: Promise.resolve(),
 
     addedBy: '',          // who added it, for signed-in editors only (see editor_name())
@@ -306,89 +305,17 @@ window.recipePage = function recipePage() {
     },
     stopPlates() { this.platesRun = null; this.platesEdit = null; this.platesExtra = null; },
     platesTrackable(i) { return !!this.platesRun && plates.trackable(this.recipe?.ingredient_items, i); },
-    platesTag(i) {
-      if (!this.platesRun) return '';
-      return plates.lineTag(plates.lineOf(this.platesRun, i), plates.productOf(this.platesRun, i, this._platesKey(i), this.platesProducts));
-    },
-    /** The ingredient a line's product is kept under, as Plates keys it; null without Plates' measures. */
-    _platesKey(i) {
-      const item = this.recipe?.ingredient_items?.[i];
-      if (!measures || !item?.name) return null;
-      return measures.ingredientKey(measures.nutritionKey(String(item.name).trim(), item.unit));
-    },
+    platesTag(i) { return this.platesRun ? plates.lineTag(plates.lineOf(this.platesRun, i)) : ''; },
     editPlatesLine(i) {
       const line = plates.lineOf(this.platesRun, i);
       const planned = plates.plannedOf(this.recipe.ingredient_items, i, this.scale);
-      const key = this._platesKey(i);
       this.platesExtra = null;
       this.platesEdit = {
         i,
         qty: line.status === 'changed' ? line.qty : (planned?.qty ?? ''),
         unit: line.status === 'changed' ? line.unit : (planned?.unit ?? 'g'),
         units: plates.unitsFor(planned?.unit),
-        key,
-        product: plates.productOf(this.platesRun, i, key, this.platesProducts),
-        query: '',
-        foods: [],
-        weightFor: null,
       };
-    },
-
-    // Which product went in: one of the household's foods in place of the
-    // generic match, for this cook and remembered for the next (as in Plates).
-    async searchPlatesFoods() {
-      const e = this.platesEdit;
-      if (!e) return;
-      const query = e.query;
-      try {
-        const foods = await plates.searchFoods(supabase, query);
-        if (this.platesEdit === e && e.query === query) e.foods = foods;
-      } catch (err) {
-        Alpine.store('ui').showToast("Couldn't search your foods: " + (err?.message || err));
-      }
-    },
-    foodLabel(food) { return plates.productName(food); },
-    async pickPlatesFood(food) {
-      const e = this.platesEdit;
-      if (!plates.per100OfFood(food)) { e.weightFor = { food, size: '', unit: 'g' }; return; }
-      await this._usePlatesFood(e.i, e.key, food);
-    },
-    /** A food that never said how much a serving is: asked once, and kept on the food. */
-    async savePlatesServing() {
-      const e = this.platesEdit;
-      const wf = e?.weightFor;
-      if (!wf || !(Number(wf.size) > 0)) return;
-      try {
-        const food = await plates.saveServing(supabase, wf.food, wf.size, wf.unit);
-        await this._usePlatesFood(e.i, e.key, food);
-      } catch (err) {
-        Alpine.store('ui').showToast("Couldn't save that: " + (err?.message || err));
-      }
-    },
-    async _usePlatesFood(i, key, food) {
-      let row;
-      try {
-        row = await plates.rememberProduct(supabase, key, food, this.platesProducts, crypto.randomUUID());
-      } catch (err) {
-        Alpine.store('ui').showToast("Couldn't save that: " + (err?.message || err));
-        return;
-      }
-      this.platesProducts = [...this.platesProducts.filter((r) => r.id !== row.id), row];
-      this.platesEdit = null;
-      this.checkedIng[i] = true;
-      await this._platesSave(plates.withLine(this.platesRun, i, { product: plates.productSnapshot(row), done: true }));
-    },
-    async usePlatesGeneric() {
-      const e = this.platesEdit;
-      try {
-        const gone = await plates.forgetProduct(supabase, e.key, this.platesProducts);
-        if (gone) this.platesProducts = this.platesProducts.filter((r) => r.id !== gone);
-      } catch (err) {
-        Alpine.store('ui').showToast("Couldn't save that: " + (err?.message || err));
-        return;
-      }
-      this.platesEdit = null;
-      await this._platesSave(plates.withLine(this.platesRun, e.i, { product: null }));
     },
     async savePlatesLine(status) {
       const e = this.platesEdit;
@@ -442,13 +369,6 @@ window.recipePage = function recipePage() {
     async _platesInit() {
       if (!(await plates.isMember(supabase))) return;
       this.platesMember = true;
-      // For "Which one did you use?": without them, lines just keep the generic match.
-      const [m, products] = await Promise.all([
-        import(MEASURES_URL).catch(() => null),
-        plates.loadProducts(supabase).catch(() => []),
-      ]);
-      measures ??= m;
-      this.platesProducts = products;
       window.addEventListener('online', () => this._platesFlush());
       await this._platesFlush();
       let run;
