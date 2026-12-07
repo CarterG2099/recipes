@@ -187,7 +187,14 @@ test('headingOf: a line ending in a colon with no amount is a section heading, s
   assert.equal(headingOf('- To Finish:'), 'To Finish');
   assert.equal(headingOf('1/2 cup pesto'), null);
   assert.equal(headingOf('Sauce: 1 cup yogurt'), null, 'a label before an ingredient is not a heading');
-  assert.equal(headingOf('Makes 2 cups:'), null, 'an amount means it is an ingredient line');
+  assert.equal(headingOf('Makes 2 cups:'), 'Makes 2 cups', 'a number further on is still a heading');
+  assert.equal(headingOf('For the 9x13 pan:'), 'For the 9x13 pan');
+  assert.equal(headingOf('1st layer:'), '1st layer');
+  assert.equal(headingOf('Topping (makes ½ cup):'), 'Topping (makes ½ cup)');
+  assert.equal(headingOf('¾ cup water, mixed with:'), null, 'a leading amount means it is an ingredient line');
+  assert.equal(headingOf('2 eggs, beaten:'), null);
+  assert.equal(parseIngredient('For the 9x13 pan:'), null);
+  assert.equal(parseIngredient('¾ cup water, mixed with:').name, 'water');
   assert.equal(headingOf(':'), null);
   assert.equal(headingOf(null), null);
   assert.equal(parseIngredient('Creamy Pesto Sauce:'), null, 'and the reader skips it');

@@ -152,3 +152,38 @@ test('recipe page: ingredient sections show as headings, not lines to tick off, 
   await sheet.nth(3).click();
   await expect(sheet.nth(3)).not.toHaveClass(/checked/);
 });
+
+test('recipe page: a heading with a number in it is still a heading; a line starting with an amount is not', async ({ page }) => {
+  await setUp(page, {
+    recipes: [{
+      ...PESTO,
+      ingredients: ['For the 9x13 pan:', '1 cup cottage cheese', 'Topping (makes ½ cup):', '¾ cup water, mixed with:'],
+      ingredient_items: [null, PESTO.ingredient_items[4], null, { qty: 0.75, unit: 'cup', size: null, name: 'water', staple: true }],
+    }],
+    prices: [{ id: 1, name: 'Cottage Cheese', size: '24 oz', price: 3.48, ingredient_key: null }],
+  });
+  await page.goto(`${ORIGIN}/recipe.html?id=32`);
+  const rows = page.locator('.ingredient-list.checkable li');
+  await expect(page.getByRole('heading', { level: 4 }).locator('> span:first-child')).toHaveText(['For the 9x13 pan', 'Topping (makes ½ cup)']);
+  await expect(rows.nth(1).locator('.ing-cost')).toHaveText('~$1.16');
+  await expect(rows.nth(0).locator('.ing-cost')).toBeHidden();
+  await rows.nth(0).click();
+  await expect(rows.nth(0)).not.toHaveClass(/checked/);
+  await rows.nth(3).click();
+  await expect(rows.nth(3)).toHaveClass(/checked/);
+});
+
+test('recipe page: a Plates tick that an edit has moved onto a heading is dropped', async ({ page }) => {
+  await setUp(page, { recipes: [PESTO] });
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+  const run = { id: 'run1', recipe_id: 32, times: 1, lines: [{ i: 0, done: true }, { i: 1, done: true }], extras: [], food_id: null, updated_at: new Date().toISOString() };
+  await page.route('**/rest/v1/rpc/is_member', (r) => r.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: 'true' }));
+  await page.route('**/rest/v1/cook_runs**', (r) => (r.request().method() === 'OPTIONS'
+    ? r.fulfill({ status: 200, headers: cors, body: '' })
+    : r.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(r.request().method() === 'GET' ? [run] : null) })));
+  await page.goto(`${ORIGIN}/recipe.html?id=32`);
+  const rows = page.locator('.ingredient-list.checkable li');
+  await expect(page.locator('.plates-hint')).toBeVisible();
+  await expect(rows.nth(1)).toHaveClass(/checked/);
+  await expect(rows.nth(0)).not.toHaveClass(/checked/);
+});

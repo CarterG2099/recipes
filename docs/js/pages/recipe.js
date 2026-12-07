@@ -379,7 +379,9 @@ window.recipePage = function recipePage() {
       if (!run) return;
       this.platesRun = run;
       this.scale = Number(run.times) || 1;
-      this.checkedIng = plates.checkedOf(run);
+      // Ticks are kept by line number, so an edit since can put one on a heading,
+      // where it couldn't be cleared.
+      this.checkedIng = Object.fromEntries(Object.entries(plates.checkedOf(run)).filter(([i]) => this.heading(Number(i)) == null));
     },
 
     // ── timers ──

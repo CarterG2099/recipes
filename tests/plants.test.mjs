@@ -94,3 +94,9 @@ test('plantCount: nothing, or no plants, is zero', () => {
   assert.equal(plantCount(null).total, 0);
   assert.equal(plantCount(['2 lb chicken breast', '1 cup Greek yogurt', '1 tsp salt']).total, 0);
 });
+
+test('plantCount: section headings are not plants', () => {
+  const r = plantCount(['Lemon Garlic Sauce:', '1 cup yogurt', 'Tomato Salad:', '1 cup cottage cheese']);
+  assert.equal(r.total, 0);
+  assert.deepEqual(plantsInLine('For the tomato topping:'), []);
+});
