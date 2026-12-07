@@ -69,7 +69,30 @@ test('recipe: tapping a cost links that food to the price you choose, and it is 
   ]);
   // A cup of corn (150 g) of a 12 oz bag.
   await expect(cost(page, 3)).toHaveText('~$0.55');
-  await expect(page.locator('.cost-total')).toHaveText('Total ~$7.70 · ~$1.28 a serving');
+  await expect(page.locator('.cost-total')).toHaveText('Total ~$7.71 · ~$1.28 a serving');
+});
+
+test('recipe: two quick picks save one after the other, and the last one stands', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [CHILI], prices: PRICES });
+  // Slow saves, so the second pick comes while the first is still saving.
+  await page.route('**/rest/v1/prices**', async (route) => {
+    if (route.request().method() === 'PATCH') await new Promise((r) => setTimeout(r, 300));
+    await route.fallback();
+  });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  const dialog = page.getByRole('dialog', { name: 'Choose a price' });
+  await cost(page, 3).click();
+  await dialog.getByRole('option', { name: /Sweet Kernel Corn/ }).click();
+  await cost(page, 3).click();
+  await dialog.getByRole('option', { name: /Frozen Peas/ }).click();
+  await expect.poll(() => calls.priceWrites.length).toBe(4);
+  expect(calls.priceWrites).toEqual([
+    { where: { ingredient_key: 'eq.frozen corn', id: 'neq.3' }, ingredient_key: null },
+    { update: 3, ingredient_key: 'frozen corn' },
+    { where: { ingredient_key: 'eq.frozen corn', id: 'neq.4' }, ingredient_key: null },
+    { update: 4, ingredient_key: 'frozen corn' },
+  ]);
+  await expect(cost(page, 3)).toHaveText('~$0.49');
 });
 
 test('recipe: a food linked to a price is costed from it; "Match it automatically" lets it go', async ({ page }) => {

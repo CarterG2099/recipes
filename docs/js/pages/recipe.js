@@ -215,11 +215,16 @@ window.recipePage = function recipePage() {
      * choice: a price, which becomes the price of this food (and no other price
      * stays linked to it), or 'auto' to go back to matching by name.
      */
-    async pickPrice(choice) {
+    pickPrice(choice) {
       const pick = this.costPick;
-      if (!pick) return;
+      if (!pick) return null;
       this.costPick = null;
-      const { key } = pick;
+      // One pick at a time, in the order they were made: two at once would each
+      // unlink before the other linked, and leave both linked.
+      this._picking = (this._picking ?? Promise.resolve()).then(() => this._savePick(pick.key, choice));
+      return this._picking;
+    },
+    async _savePick(key, choice) {
       let unlink = supabase.from('prices').update({ ingredient_key: null }).eq('ingredient_key', key);
       if (choice !== 'auto') unlink = unlink.neq('id', choice.id);
       let { error } = await unlink;

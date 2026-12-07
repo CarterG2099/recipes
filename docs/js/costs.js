@@ -20,11 +20,19 @@ export const MEASURES_URL = 'https://plates.cartergividen.com/js/measures.js';
 const newest = (a, b) => String(b.seen_on ?? '').localeCompare(String(a.seen_on ?? '')) || (b.id ?? 0) - (a.id ?? 0);
 const escape = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** A whole word `w` in a product name, also as a plural: egg → Eggs, berry → Berries, not Eggplant. */
+function wordRe(w) {
+  const forms = [`${escape(w)}(?:e?s)?`];
+  if (/[^aeiou]y$/.test(w)) forms.push(`${escape(w.slice(0, -1))}ies`);
+  return new RegExp(`(?:^|[^a-zà-ÿ0-9])(?:${forms.join('|')})(?![a-zà-ÿ0-9])`);
+}
+
 /**
  * The price for food `key`: the one linked to it (the latest seen, if several),
- * else one linked to nothing whose name has a word starting with each word of
- * the food's (3+ letters: "frozen corn" matches "Frozen Sweet Corn"), the
- * shortest name first. Null when nothing fits.
+ * else one linked to nothing whose name has each word of the food's (3+
+ * letters: "frozen corn" matches "Frozen Sweet Corn", not "Cornstarch"). Names
+ * that end in the food's last word come first ("cream" is "Heavy Cream" before
+ * "Cream Cheese"), then the shortest. Null when nothing fits.
  */
 export function matchPrice(key, prices) {
   const list = prices || [];
@@ -32,19 +40,23 @@ export function matchPrice(key, prices) {
   if (linked.length) return linked[0];
   const words = key.split(/[^a-zà-ÿ0-9]+/).filter((w) => w.length >= 3);
   if (!words.length) return null;
-  const res = words.map((w) => new RegExp(`(^|[^a-zà-ÿ0-9])${escape(w)}`));
+  const res = words.map(wordRe);
   const fits = list.filter((p) => !p.ingredient_key && res.every((re) => re.test(String(p.name).toLowerCase())));
-  fits.sort((a, b) => String(a.name).length - String(b.name).length || newest(a, b));
+  const head = new RegExp(`${wordRe(words.at(-1)).source}\\W*$`);
+  const endsIn = (p) => (head.test(String(p.name).toLowerCase()) ? 0 : 1);
+  fits.sort((a, b) => endsIn(a) - endsIn(b) || String(a.name).length - String(b.name).length || newest(a, b));
   return fits[0] ?? null;
 }
 
 /**
- * What one price buys, as Plates' sizeOf reads it: its size ("15 oz can",
- * "per lb" as "1 lb"), else its name when that gives a size, else one of it.
+ * What one price buys, as Plates' sizeOf reads it: its size ("15 oz can";
+ * "per lb", "/lb", "$/lb" and a bare "lb" as "1 lb"), else its name when that
+ * gives a size, else one of it.
  */
 export function packageLabel(price, m) {
-  const size = String(price?.size ?? '').replace(/^\s*per\s+/i, '1 ');
+  const size = String(price?.size ?? '').replace(/^\s*(?:\$\s*)?(?:price\s+)?(?:per\s+|\/\s*)/i, '1 ');
   if (m.sizeOf(size)) return size;
+  if (m.sizeOf(`1 ${size}`)) return `1 ${size}`;
   if (m.sizeOf(price?.name)) return price.name;
   return '1 each';
 }
@@ -59,9 +71,13 @@ export function packageLabel(price, m) {
 export function itemCost(item, price, m, learned = []) {
   const { qty, unit } = m.lineAmount(item);
   const label = packageLabel(price, m);
-  const { ratio } = m.packagesFor({ key: m.ingredientKey(item.name), qty, unit }, label, learned);
-  if (ratio == null) return null;
   const amount = m.amountOf(qty, unit);
+  // A can priced with no size is one can, not one fresh tomato.
+  if (amount?.kind === 'count' && amount.unit === 'can' && label === '1 each' && !m.sizeOf(price?.size)) {
+    return { cost: Number(price.price) * amount.value, estimate: false };
+  }
+  const { ratio } = m.packagesFor({ key: m.ingredientKey(item.name), qty, unit }, label, learned);
+  if (ratio == null || !Number.isFinite(ratio)) return null;
   const size = m.sizeOf(label);
   const exact = (amount.kind === 'count' && m.PACKAGES.has(amount.unit))
     || (amount.kind === size.kind && (amount.kind !== 'count' || amount.unit === size.unit));
@@ -101,7 +117,8 @@ export function lineText(line, scale = 1) {
 export function costSummary(lines, servings, scale = 1) {
   const priced = (lines || []).filter((l) => l.kind === 'priced');
   if (!priced.length) return null;
-  const total = priced.reduce((sum, l) => sum + l.cost, 0) * scale;
+  // Each line as shown, in whole cents, so the lines add up to the total.
+  const total = priced.reduce((sum, l) => sum + Math.round(l.cost * scale * 100), 0) / 100;
   const serves = Number(servings) * scale;
   const mark = priced.some((l) => l.estimate) ? '~' : '';
   return {
