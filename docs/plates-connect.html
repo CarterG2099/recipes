@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; base-uri 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Connecting to Plates</title>
+  <!--
+    Plates (plates.cartergividen.com) can be added to Claude as a connector.
+    Plates shares this Supabase project, and Supabase sends the sign-in step of
+    that connection to the project's Site URL, which is this site, at
+    Authentication > OAuth Server > Authorization Path. This page only passes
+    the request on to Plates' own connection page; nothing of Recipes is read
+    or changed. The destination is fixed, so it can't be pointed elsewhere.
+  -->
+  <script>
+    const id = new URLSearchParams(location.search).get('authorization_id') ?? '';
+    location.replace('https://plates.cartergividen.com/connect.html'
+      + (id ? `?authorization_id=${encodeURIComponent(id)}` : ''));
+  </script>
+</head>
+<body>
+  <p>Connecting to <a href="https://plates.cartergividen.com/connect.html">Plates</a>…</p>
+</body>
+</html>
