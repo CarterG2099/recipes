@@ -3,9 +3,15 @@
 // tier) and returns one structured draft for the edit form to pre-fill. It never
 // writes to the database; the human reviews/saves.
 //
+// It also does two jobs for the Cookbooks page: { mode: "contents", pages:
+// [{ page, imageBase64 }] } lists the recipes that start on those pages of a
+// book, and { cookbook: true, recipe } reads just that recipe from pages that
+// may hold several.
+//
 // Editor-only: we check is_editor() with the caller's JWT. The Gemini key is read
 // from the GEMINI_API_KEY function secret and never exposed to the browser.
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { cleanContents, contentsParts, cookbookNote } from "./cookbook.js";
 
 // Primary model (best quality when it has capacity); override via GEMINI_MODEL.
 // If it's overloaded (503), we fall back through the MODELS list below.
@@ -72,8 +78,18 @@ Deno.serve(async (req) => {
   // New callers send { images: [{ imageBase64, mimeType }] } (e.g. front and
   // back of a card); the old single { imageBase64, mimeType } shape still works.
   let images: { imageBase64: string; mimeType: string }[] = [];
+  let pages: { page: number; imageBase64: string }[] = [];
+  let contents = false;
+  let note = "";
   try {
     const body = await req.json();
+    contents = body.mode === "contents";
+    if (contents && Array.isArray(body.pages)) {
+      pages = body.pages
+        .filter((p: { page?: number; imageBase64?: string }) => Number.isInteger(p?.page) && p?.imageBase64)
+        .map((p: { page: number; imageBase64: string }) => ({ page: p.page, imageBase64: p.imageBase64 }));
+    }
+    if (body.cookbook) note = cookbookNote(body.recipe);
     if (Array.isArray(body.images)) {
       images = body.images
         .filter((i: { imageBase64?: string }) => i?.imageBase64)
@@ -85,12 +101,12 @@ Deno.serve(async (req) => {
       images = [{ imageBase64: body.imageBase64, mimeType: body.mimeType ?? "image/jpeg" }];
     }
   } catch (_) { /* falls through to the empty check */ }
-  if (!images.length) return json({ error: "No file provided" }, 400);
+  if (contents ? !pages.length : !images.length) return json({ error: "No file provided" }, 400);
 
   const payload = {
     contents: [{
-      parts: [
-        { text: PROMPT },
+      parts: contents ? contentsParts(pages) : [
+        { text: PROMPT + note },
         ...images.map((i) => ({ inline_data: { mime_type: i.mimeType, data: i.imageBase64 } })),
       ],
     }],
@@ -153,6 +169,7 @@ Deno.serve(async (req) => {
     console.error("Gemini parse error", String(e));
     return json({ error: "Couldn't read a recipe from that file." }, 502);
   }
+  if (contents) return json({ recipes: cleanContents(extracted, pages) });
 
   const draft: Record<string, unknown> = {
     title: String(extracted?.title ?? "").trim(),

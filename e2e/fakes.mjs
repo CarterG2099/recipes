@@ -69,17 +69,26 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *   measures   — false to fail loading Plates' measures.js (otherwise the copy in tests/helpers)
  *   learned    — the weights lookup-usda's reference mode returns (ingredient_measures rows),
  *                or 'fail' for it to fail
+ *   cookbooks  — the starting cookbooks rows; kept in memory and changed by the page's writes
+ *   bookFiles  — { file_path: bytes } already in the cookbooks bucket; uploads are added
+ *   contents   — what import-photo's contents mode finds (or (body) => reply); an `error` key fails it.
+ *                By default a recipe starts on every fifth page (1, 6, 11, …)
  */
 export async function setUp(page, {
   draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED], admin = true, estimate = null,
   prices = [], receipt = null, editors = [], signedOut = false, household = [], updated = null,
-  priceBook = 'own', measures = true, learned = [],
+  priceBook = 'own', measures = true, learned = [], cookbooks = [], bookFiles = {},
+  contents = (body) => ({ recipes: body.pages.filter((p) => p.page % 5 === 1).map((p) => ({ title: `Recipe on page ${p.page}`, page: p.page })) }),
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
     receiptReads: [], priceWrites: [], receiptWrites: [], nameLookups: [], editorWrites: [], recipeReads: [],
+    contentsReads: [], bookUploads: [], bookDownloads: [], bookRemovals: [], cookbookWrites: [],
   };
-  const db = { prices: prices.map((p) => ({ ...p })), receipts: [], nextId: 1000 };
+  const db = {
+    prices: prices.map((p) => ({ ...p })), receipts: [], nextId: 1000,
+    cookbooks: cookbooks.map((b) => ({ ...b })), bookFiles: { ...bookFiles },
+  };
   const user = { id: 'u1', email: EMAIL, aud: 'authenticated', role: 'authenticated' };
   const session = {
     access_token: fakeJwt(), refresh_token: 'r', token_type: 'bearer',
@@ -159,6 +168,59 @@ export async function setUp(page, {
       const err = pick(urlError, body);
       if (err) return json(route, { error: err }, 502);
       return json(route, pick(draft, body));
+    }
+    if (pathname === '/functions/v1/import-photo' && req.postDataJSON()?.mode === 'contents') {
+      const body = req.postDataJSON();
+      calls.contentsReads.push(body);
+      const reply = await pick(contents, body);
+      if (reply?.error) return json(route, reply, 502);
+      return json(route, reply);
+    }
+    if (pathname === '/rest/v1/cookbooks') {
+      const idIs = (searchParams.get('id') || '').replace(/^eq\./, '');
+      if (req.method() === 'GET') {
+        if (idIs) return json(route, db.cookbooks.find((b) => b.id === idIs) ?? null);
+        return json(route, [...db.cookbooks].sort((a, b) => a.title.localeCompare(b.title)));
+      }
+      if (req.method() === 'POST') {
+        const row = { read_through: 0, recipes: [], created_at: new Date().toISOString(), ...req.postDataJSON() };
+        calls.cookbookWrites.push({ insert: req.postDataJSON() });
+        db.cookbooks.push(row);
+        return json(route, null, 201);
+      }
+      if (req.method() === 'PATCH') {
+        const body = req.postDataJSON();
+        calls.cookbookWrites.push({ update: idIs, ...body });
+        Object.assign(db.cookbooks.find((b) => b.id === idIs) || {}, body);
+        return json(route, null, 204);
+      }
+      if (req.method() === 'DELETE') {
+        calls.cookbookWrites.push({ delete: idIs });
+        db.cookbooks = db.cookbooks.filter((b) => b.id !== idIs);
+        return json(route, null, 204);
+      }
+    }
+    if (pathname.startsWith('/storage/v1/object/sign/cookbooks/')) {
+      const name = pathname.replace('/storage/v1/object/sign/cookbooks/', '');
+      return json(route, { signedURL: `/object/sign/cookbooks/${name}?token=t` });
+    }
+    if (pathname === '/storage/v1/object/cookbooks' && req.method() === 'DELETE') {
+      const { prefixes } = req.postDataJSON();
+      calls.bookRemovals.push(...prefixes);
+      for (const p of prefixes) delete db.bookFiles[p];
+      return json(route, []);
+    }
+    if (pathname.startsWith('/storage/v1/object/cookbooks/')) {
+      const name = pathname.replace('/storage/v1/object/cookbooks/', '');
+      if (req.method() === 'POST') {
+        const bytes = req.postDataBuffer();
+        calls.bookUploads.push({ name, type: req.headers()['content-type'], size: bytes.length });
+        db.bookFiles[name] = bytes;
+        return json(route, { Key: `cookbooks/${name}` });
+      }
+      calls.bookDownloads.push(name);
+      if (!db.bookFiles[name]) return json(route, { error: 'not found' }, 404);
+      return route.fulfill({ headers: { ...cors, 'content-type': 'application/pdf' }, body: Buffer.from(db.bookFiles[name]) });
     }
     if (pathname === '/functions/v1/import-photo') {
       const body = req.postDataJSON();
