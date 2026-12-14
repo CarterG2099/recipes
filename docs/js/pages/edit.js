@@ -11,10 +11,11 @@ import { supabase } from '../supabase.js';
 import { MACROS, servingsCountFrom, hasNutrition, nutritionChanged } from '../nutrition.js';
 import { canEditRecipe } from '../access.js';
 import { shouldImportOnSave, findRecipeUrl, isEmptyDraft, linkErrorMessage } from '../importing.js';
-import { prepImage, uploadBlob, invokeFunction, readFiles } from '../reading.js';
+import { prepImage, uploadBlob, invokeFunction, readFiles, blobToBase64 } from '../reading.js';
 import { openCamera } from '../camera.js';
 import { UNITS, parseIngredient, describeItem, fixesFromStored, itemsForSave } from '../ingredients.js';
 import { savedDraft, saveDraft, forgetDraft, isOffline } from '../offline.js';
+import { BUCKET as COOKBOOKS, openPdf, cutPages, pagesFromLink } from '../cookbooks.js';
 
 // The "Where's this recipe from?" choices, in the order they're shown.
 const SOURCES = [
@@ -108,6 +109,8 @@ window.editPage = function editPage() {
         this._makeSortable(this.$refs.instructionList, 'instructions');
       });
 
+      const params = new URLSearchParams(window.location.search);
+      if (!this.id && params.get('cookbook')) { await this._readFromBook(params); return; }
       if (!this.id) { this._restoreDraft(); return; }
       const { data, error } = await supabase.from('recipes').select('*').eq('id', this.id).maybeSingle();
       if (error || !data) { this.error = "Couldn't load this recipe for editing."; return; }
@@ -481,6 +484,37 @@ window.editPage = function editPage() {
       } finally {
         clearInterval(this._readingTimer);
       }
+    },
+
+    /**
+     * "Make this one" on the Cookbooks page: cut the recipe's pages out of the
+     * book and read just those, noting the book and page on the recipe.
+     */
+    async _readFromBook(params) {
+      this.source = 'pdf';
+      await this._read(async () => {
+        const pages = pagesFromLink(params);
+        const { data: book } = await supabase.from('cookbooks').select('title, file_path, page_count')
+          .eq('id', params.get('cookbook')).maybeSingle();
+        if (!book || !pages || pages.at(-1) > book.page_count) {
+          throw new StepError("We couldn't find those pages. Go back to the cookbook and pick the recipe again.");
+        }
+        const { data: file, error } = await supabase.storage.from(COOKBOOKS).download(book.file_path);
+        if (error) throw error;
+        const bytes = await cutPages(await openPdf(new Uint8Array(await file.arrayBuffer())), pages);
+        const draft = await invokeFunction('import-photo', {
+          images: [{ imageBase64: await blobToBase64(new Blob([bytes], { type: 'application/pdf' })), mimeType: 'application/pdf' }],
+          cookbook: true,
+          recipe: params.get('recipe') || null,
+        });
+        if (isEmptyDraft(draft)) {
+          throw new StepError(`We couldn't make out a recipe on page ${pages[0]}. Try another page, or type it in.`);
+        }
+        this.form.notes = `From ${book.title}, page ${pages[0]}.`;
+        return draft;
+      }, (e) => (/busy/i.test(e.message)
+        ? 'The reader is busy right now. Go back to the cookbook and try again in a moment.'
+        : "We couldn't read that recipe just now. Go back to the cookbook and try again, or type it in."));
     },
 
     /** Leave the reader and type it in, keeping the link if there was one. */

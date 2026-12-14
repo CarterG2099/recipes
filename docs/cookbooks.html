@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Cookbooks — Mom's Kitchen</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥗</text></svg>">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#5E9C76">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Mom's Kitchen">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.107.0/dist/umd/supabase.js" integrity="sha384-CQbEv3UOeYwlaBLdPF5KqEagCP39Q1KpvJC6Gwa3UGjZAwMvpA+0TFxSSnrgb4MX" crossorigin="anonymous"></script>
+</head>
+<body data-page="cookbooks">
+
+  <header class="app-header" x-data>
+    <a href="/" class="app-logo"><span class="logo-mark">🥗</span> Mom's Kitchen</a>
+    <div class="header-actions">
+      <a href="/admin.html" class="btn btn-ghost btn-sm" x-cloak x-show="$store.auth.isAdmin">Admin</a>
+      <button class="btn btn-ghost btn-sm" @click="$store.auth.logout()">Sign out</button>
+    </div>
+  </header>
+
+  <main class="page-content" x-data="cookbooksPage()">
+    <div class="prices cookbooks">
+      <div class="wizard-top">
+        <a class="wizard-back" :href="bookId ? '/cookbooks.html' : '/'" :aria-label="bookId ? 'Back to cookbooks' : 'Back to recipes'">←</a>
+      </div>
+
+      <!-- All the books -->
+      <template x-if="!bookId">
+        <div>
+          <h1 class="wizard-title">📚 Cookbooks</h1>
+          <p class="wizard-sub">Your cookbook PDFs, on any device. Open one to see the recipes in it, and pick the ones you want to add to your recipes. Only editors can see these.</p>
+
+          <div class="form-card">
+            <h2 class="card-title"><span aria-hidden="true">➕</span> Add a cookbook</h2>
+            <label class="drop-zone compact" :class="{ disabled: uploading }"
+                   @dragover.prevent="$el.classList.add('over')" @dragleave="$el.classList.remove('over')"
+                   @drop.prevent="$el.classList.remove('over'); addBook($event.dataTransfer.files)">
+              <input type="file" class="sr-only" x-ref="bookPick" accept="application/pdf" :disabled="uploading"
+                     @change="addBook($event.target.files); $event.target.value = ''">
+              <span class="drop-emoji" aria-hidden="true">📂</span>
+              <span class="drop-title" x-show="!uploading">Choose a PDF</span>
+              <span class="drop-title" x-show="uploading"><span class="spinner" style="width:16px;height:16px;border-width:2px;"></span> Uploading…</span>
+            </label>
+            <p class="bulk-hint" style="margin-top:var(--space-3);">Up to 50 MB. Once it's uploaded, it takes a few minutes to find the recipes in it.</p>
+          </div>
+
+          <div class="step-error" x-show="error" role="alert"><span x-text="error"></span></div>
+
+          <section class="form-card" x-show="!loading">
+            <h2 class="card-title"><span aria-hidden="true">📖</span> Your cookbooks</h2>
+            <p class="bulk-hint" x-show="!books.length">No cookbooks yet. Add one above.</p>
+            <ul class="price-list">
+              <template x-for="b in books" :key="b.id">
+                <li>
+                  <a class="price-view book-row" :href="`/cookbooks.html?book=${b.id}`">
+                    <span class="receipt-item">
+                      <span class="receipt-name" x-text="b.title"></span>
+                      <span class="receipt-size" x-text="`${b.page_count} pages · ${progressLabel(b)}`"></span>
+                    </span>
+                    <span aria-hidden="true">›</span>
+                  </a>
+                </li>
+              </template>
+            </ul>
+          </section>
+        </div>
+      </template>
+
+      <!-- One book -->
+      <template x-if="bookId">
+        <div>
+          <h1 class="wizard-title" x-text="book ? `📖 ${book.title}` : '📖'"></h1>
+          <div class="step-error" x-show="error" role="alert"><span x-text="error"></span></div>
+
+          <template x-if="book">
+            <div>
+              <div class="form-card">
+                <div class="book-actions">
+                  <a class="btn-next" :href="fileUrl" target="_blank" rel="noopener" x-show="fileUrl">Open the PDF</a>
+                  <span class="bulk-hint" x-text="`${book.page_count} pages`"></span>
+                </div>
+                <p class="bulk-progress book-progress" x-show="!isDone(book)">
+                  <span x-show="finding"><span class="spinner" style="width:16px;height:16px;border-width:2px;"></span> Finding recipes… looked through <span x-text="book.read_through"></span> of <span x-text="book.page_count"></span> pages</span>
+                  <span x-show="!finding">Looked through <span x-text="book.read_through"></span> of <span x-text="book.page_count"></span> pages so far.</span>
+                  <button type="button" class="btn-soft btn-soft--sm" x-show="!finding" @click="findRecipes()" x-text="book.read_through ? 'Keep looking' : 'Find the recipes'"></button>
+                </p>
+              </div>
+
+              <section class="form-card">
+                <h2 class="card-title"><span aria-hidden="true">🍽️</span> Recipes in this book <span class="card-title-note" x-text="book.recipes.length ? `${book.recipes.length} found` : ''"></span></h2>
+                <input class="input" type="search" placeholder="Search this book…" x-model="search" x-show="book.recipes.length" style="margin-bottom:var(--space-3);">
+                <p class="bulk-hint" x-show="!book.recipes.length && isDone(book)">No recipes were found in this book. You can still make one from a page below.</p>
+                <ul class="price-list">
+                  <template x-for="r in shown" :key="`${r.page}:${r.title}`">
+                    <li class="price-view cookbook-recipe">
+                      <span class="receipt-item">
+                        <span class="receipt-name" x-text="r.title"></span>
+                        <a class="receipt-size" :href="pageUrl(r.page)" target="_blank" rel="noopener" x-text="`page ${r.page}`"></a>
+                      </span>
+                      <a class="btn-soft btn-soft--sm" :href="recipeLink(r)">Make this one</a>
+                    </li>
+                  </template>
+                </ul>
+                <form class="book-page" @submit.prevent="makeFromPage()">
+                  <label for="book-page">Not in the list? Make a recipe from page</label>
+                  <input id="book-page" class="input" type="number" min="1" x-model="page" aria-label="Page">
+                  <button type="submit" class="btn-soft btn-soft--sm">Go</button>
+                </form>
+                <p class="bulk-hint">Pages are counted from the start of the PDF, as your PDF viewer counts them.</p>
+              </section>
+
+              <button type="button" class="btn-soft btn-soft--sm book-delete" @click="deleteBook()">Delete this cookbook</button>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+  </main>
+
+  <div class="toast" x-data x-cloak x-show="$store.ui.toast" x-transition>
+    <span class="toast-msg" x-text="$store.ui.toast?.msg"></span>
+    <button class="toast-close" @click="$store.ui.dismissToast()">✕</button>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+</body>
+</html>

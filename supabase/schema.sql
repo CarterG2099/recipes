@@ -406,3 +406,44 @@ as $$
 $$;
 revoke all on function public.recipe_prices(bigint) from public, anon;
 grant execute on function public.recipe_prices(bigint) to authenticated;
+
+-- ── Cookbooks ──────────────────────────────────────────────────────────────
+-- Cookbook PDFs kept for every editor to open on any device, apart from the
+-- recipe list. Each book's `recipes` is the list Gemini found in it
+-- ([{ title, page }], page being the page's place in the PDF), filled a few
+-- pages at a time; read_through is the last page looked at, so a stopped read
+-- picks up where it left off. A recipe is only added to `recipes` when an
+-- editor picks it and saves the draft. Books are bought copies, so nothing here
+-- is public: the bucket is private and only editors can read either.
+create table if not exists public.cookbooks (
+    id           uuid primary key,
+    title        text not null,
+    file_path    text not null,
+    page_count   int not null check (page_count > 0),
+    read_through int not null default 0,
+    recipes      jsonb not null default '[]'::jsonb,
+    created_by   text default auth.email(),
+    created_at   timestamptz not null default now()
+);
+alter table public.cookbooks enable row level security;
+
+drop policy if exists cookbooks_editors on public.cookbooks;
+create policy cookbooks_editors on public.cookbooks for all to authenticated
+    using (public.is_editor())
+    with check (public.is_editor());
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('cookbooks', 'cookbooks', false, 52428800, array['application/pdf'])
+on conflict (id) do nothing;
+
+drop policy if exists "cookbooks editor read" on storage.objects;
+create policy "cookbooks editor read" on storage.objects
+  for select to authenticated using (bucket_id = 'cookbooks' and public.is_editor());
+
+drop policy if exists "cookbooks editor insert" on storage.objects;
+create policy "cookbooks editor insert" on storage.objects
+  for insert to authenticated with check (bucket_id = 'cookbooks' and public.is_editor());
+
+drop policy if exists "cookbooks editor delete" on storage.objects;
+create policy "cookbooks editor delete" on storage.objects
+  for delete to authenticated using (bucket_id = 'cookbooks' and public.is_editor());
