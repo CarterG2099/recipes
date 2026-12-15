@@ -1,8 +1,9 @@
 /**
- * The Cookbooks page: uploading a book, finding the recipes in it a batch of
- * pages at a time (and carrying on after a stop), opening the PDF, and making
- * one of its recipes on the edit page from just its pages. Supabase, Storage
- * and the reader are faked (see fakes.mjs); the PDFs are real ones.
+ * The Cookbooks page: uploading a book, queueing it in chunks for the server
+ * to read (and carrying on after a stop), showing what the server has found,
+ * opening the PDF, and making one of its recipes on the edit page from just
+ * its pages. Supabase, Storage and the server are faked (see fakes.mjs); the
+ * PDFs are real ones.
  */
 import { test, expect } from '@playwright/test';
 import { PDFDocument } from '../docs/js/vendor/pdf-lib.esm.min.js';
@@ -37,64 +38,94 @@ test('cookbooks: the main page links to Cookbooks for editors', async ({ page })
   await expect(page.getByText('No cookbooks yet.')).toBeVisible();
 });
 
-test('cookbooks: an uploaded book is looked through ten pages at a time, saving after each, and lists its recipes', async ({ page }) => {
+/** Which pages the page files stored for book `id` hold, in upload order. */
+const pageUploads = (calls, id) => calls.bookUploads.filter((u) => u.name.startsWith(`${id}/pages/`)).map((u) => Number(u.name.match(/(\d+)\.pdf$/)[1]));
+
+test('cookbooks: an uploaded book is stored a page at a time and queued in chunks that share a page', async ({ page }) => {
   const calls = await setUp(page);
   await page.goto(`${ORIGIN}/cookbooks.html`);
-  await page.locator('input[x-ref="bookPick"]').setInputFiles({ name: 'High_Protein-Meals.pdf', mimeType: 'application/pdf', buffer: await bookPdf(23) });
+  await page.locator('input[x-ref="bookPick"]').setInputFiles({ name: 'High_Protein-Meals.pdf', mimeType: 'application/pdf', buffer: await bookPdf(12) });
 
   await expect(page.getByRole('heading', { name: '📖 High Protein Meals' })).toBeVisible();
-  const rows = page.locator('.cookbook-recipe');
-  await expect(rows).toHaveCount(5);
-  await expect(page.locator('.card-title-note')).toHaveText('5 found');
-  await expect(rows.nth(0)).toContainText('Recipe on page 1');
-  await expect(rows.nth(4)).toContainText('Recipe on page 21');
-  await expect(page.getByRole('button', { name: /Keep looking|Find the recipes/ })).toHaveCount(0);
+  await expect(page.locator('.book-progress > span:visible')).toContainText('looked through 0 of 12 pages so far. You can close this page; it keeps going.');
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeHidden();
 
   // Stored privately under its id, then saved as a row with its page count.
-  expect(calls.bookUploads).toHaveLength(1);
   const [{ insert }] = calls.cookbookWrites;
-  expect(insert).toEqual({ id: expect.any(String), title: 'High Protein Meals', file_path: `${insert.id}.pdf`, page_count: 23 });
+  expect(insert).toEqual({ id: expect.any(String), title: 'High Protein Meals', file_path: `${insert.id}.pdf`, page_count: 12 });
   expect(calls.bookUploads[0].name).toBe(`${insert.id}.pdf`);
   await expect(page).toHaveURL(`${ORIGIN}/cookbooks.html?book=${insert.id}`);
 
-  // Ten pages, ten pages, then the last three; each page its own one-page PDF.
-  expect(calls.contentsReads.map((b) => b.pages.map((p) => p.page))).toEqual([
-    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], [11, 12, 13, 14, 15, 16, 17, 18, 19, 20], [21, 22, 23],
+  // Five pages a chunk, each starting on the last one's final page.
+  expect(calls.chunkInserts).toEqual([
+    { cookbook_id: insert.id, from_page: 1, to_page: 5 },
+    { cookbook_id: insert.id, from_page: 5, to_page: 9 },
+    { cookbook_id: insert.id, from_page: 9, to_page: 12 },
   ]);
-  expect(await pagesIn(calls.contentsReads[1].pages[3].imageBase64)).toEqual([14]);
+  expect(pageUploads(calls, insert.id)).toEqual([1, 2, 3, 4, 5, 5, 6, 7, 8, 9, 9, 10, 11, 12]);
+  const pageFile = calls.db.bookFiles[`${insert.id}/pages/7.pdf`];
+  expect(await pagesIn(Buffer.from(pageFile).toString('base64')), 'each page is its own PDF').toEqual([7]);
+  expect(calls.bookUploads.slice(1).every((u) => u.upsert), 'a page cut short can be stored again').toBe(true);
   expect(calls.bookDownloads, 'the copy already in the browser is used').toEqual([]);
-  expect(calls.cookbookWrites.slice(1).map((w) => [w.read_through, w.recipes.length])).toEqual([[10, 2], [20, 4], [23, 5]]);
+  expect(calls.cookbookWrites, 'the page no longer saves recipes itself').toHaveLength(1);
 
-  // The PDF opens from a link, at a recipe's page too.
   await expect(page.getByRole('link', { name: 'Open the PDF' })).toHaveAttribute('href', `${SUPABASE}/storage/v1/object/sign/cookbooks/${insert.id}.pdf?token=t`);
-  await expect(rows.nth(1).getByRole('link', { name: 'page 6' })).toHaveAttribute('href', /#page=6$/);
 });
 
-test('cookbooks: a look that stops says so and carries on from the same page', async ({ page }) => {
-  const half = { ...BOOK, read_through: 0, recipes: [] };
-  let busy = true;
+test('cookbooks: an open book shows what the server has found as it goes', async ({ page }) => {
+  await page.clock.install();
+  const reading = { ...BOOK, read_through: 0, recipes: [] };
   const calls = await setUp(page, {
-    cookbooks: [half], bookFiles: { 'b-1.pdf': await bookPdf(23) },
-    contents: (body) => (body.pages[0].page === 11 && busy
-      ? { error: 'The reader is busy right now — please try again in a moment.' }
-      : { recipes: [{ title: `Found on ${body.pages[0].page}`, page: body.pages[0].page }] }),
+    cookbooks: [reading],
+    chunks: [{ cookbook_id: 'b-1', from_page: 1, to_page: 5 }, { cookbook_id: 'b-1', from_page: 20, to_page: 23 }],
   });
   await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
-  await expect(page.getByText('Looked through 0 of 23 pages so far.')).toBeVisible();
-  await page.getByRole('button', { name: 'Find the recipes' }).click();
+  await expect(page.locator('.book-progress > span:visible')).toContainText('looked through 0 of 23 pages so far');
+  expect(calls.chunkInserts, 'already queued to the end').toEqual([]);
+  expect(calls.bookDownloads, 'so the book is not even downloaded').toEqual([]);
 
-  await expect(page.getByRole('alert')).toContainText('The reader is busy right now. Tap "Keep looking" in a minute');
-  await expect(page.getByText('Looked through 10 of 23 pages so far.')).toBeVisible();
+  // The server reads a chunk; the page picks it up on its next look.
+  Object.assign(calls.db.cookbooks[0], { read_through: 5, recipes: [{ title: 'Protein Pancakes', page: 3 }] });
+  await page.clock.fastForward(30_000);
+  await expect(page.locator('.book-progress > span:visible')).toContainText('looked through 5 of 23 pages so far');
   await expect(page.locator('.cookbook-recipe')).toHaveCount(1);
-  expect(calls.bookDownloads).toEqual(['b-1.pdf']);
 
-  busy = false;
-  await page.getByRole('button', { name: 'Keep looking' }).click();
-  await expect(page.locator('.cookbook-recipe')).toHaveCount(3);
+  // Done: the progress goes, and so does the looking.
+  Object.assign(calls.db.cookbooks[0], { read_through: 23, recipes: BOOK.recipes, skipped: [{ from: 9, to: 12 }, { from: 15, to: 15 }] });
+  await page.clock.fastForward(30_000);
+  await expect(page.locator('.cookbook-recipe')).toHaveCount(4);
+  await expect(page.locator('.book-progress')).toBeHidden();
+  await expect(page.locator('.book-skipped')).toContainText("Couldn't read pages 9–12, page 15. A recipe there can still be made from its page below.");
+  const looks = calls.bookReads.length;
+  await page.clock.runFor(120_000);
+  await page.waitForTimeout(300);   // time for any look the clock set off to reach the fake
+  expect(calls.bookReads.length, 'stops looking once done').toBe(looks);
+});
+
+test('cookbooks: a book part read before carries on from where it got to', async ({ page }) => {
+  const calls = await setUp(page, { cookbooks: [{ ...BOOK, read_through: 4, recipes: [] }], bookFiles: { 'b-1.pdf': await bookPdf(23) } });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+  await expect.poll(() => calls.chunkInserts.length).toBe(5);
+  expect(calls.chunkInserts.map((c) => [c.from_page, c.to_page])).toEqual([[4, 8], [8, 12], [12, 16], [16, 20], [20, 23]]);
+  expect(pageUploads(calls, 'b-1')[0], 'its last page read is read again with the next').toBe(4);
+  expect(calls.bookDownloads).toEqual(['b-1.pdf']);
+});
+
+test('cookbooks: queueing that stops says so, and "Try again" carries on from the same page', async ({ page }) => {
+  const calls = await setUp(page, {
+    cookbooks: [{ ...BOOK, page_count: 12, read_through: 0, recipes: [] }], bookFiles: { 'b-1.pdf': await bookPdf(12) },
+    chunks: [{ cookbook_id: 'b-1', from_page: 1, to_page: 5 }], chunkError: 'network down',
+  });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+  await expect(page.getByRole('alert')).toContainText('Couldn\'t get the book ready to read: network down. Tap "Try again" to carry on.');
+  await expect(page.locator('.book-progress > span:visible')).toContainText('Looked through 0 of 12 pages so far.');
+  expect(calls.chunkInserts).toEqual([]);
+
+  await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('alert')).toBeHidden();
-  expect(calls.contentsReads.map((b) => b.pages[0].page)).toEqual([1, 11, 11, 21]);
+  await expect(page.locator('.book-progress > span:visible')).toContainText('in the background');
+  expect(calls.chunkInserts.map((c) => [c.from_page, c.to_page])).toEqual([[5, 9], [9, 12]]);
   expect(calls.bookDownloads, 'downloaded once').toEqual(['b-1.pdf']);
-  expect(calls.cookbookWrites.at(-1)).toMatchObject({ update: 'b-1', read_through: 23 });
 });
 
 test('cookbooks: the list shows each book and how far it has got', async ({ page }) => {
@@ -175,15 +206,18 @@ test('cookbooks: a read that fails sends you back to the book to try again', asy
   await expect(page.getByRole('alert')).toContainText("We couldn't read that recipe just now. Go back to the cookbook and try again, or type it in.");
 });
 
-test('cookbooks: deleting a book removes its PDF and its row', async ({ page }) => {
-  const calls = await setUp(page, { cookbooks: [BOOK], bookFiles: { 'b-1.pdf': await bookPdf(3) } });
+test('cookbooks: deleting a book removes its PDF, its row and the pages still waiting to be read', async ({ page }) => {
+  const calls = await setUp(page, {
+    cookbooks: [{ ...BOOK, read_through: 19 }], bookFiles: { 'b-1.pdf': await bookPdf(3) },
+    chunks: [{ cookbook_id: 'b-1', from_page: 19, to_page: 23 }],
+  });
   await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
   page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Delete this cookbook' }).click();
   await expect(page).toHaveURL(`${ORIGIN}/cookbooks.html`);
   await expect(page.getByText('No cookbooks yet.')).toBeVisible();
   expect(calls.cookbookWrites).toEqual([{ delete: 'b-1' }]);
-  expect(calls.bookRemovals).toEqual(['b-1.pdf']);
+  expect(calls.bookRemovals).toEqual(['b-1.pdf', 'b-1/pages/19.pdf', 'b-1/pages/20.pdf', 'b-1/pages/21.pdf', 'b-1/pages/22.pdf', 'b-1/pages/23.pdf']);
 });
 
 test('cookbooks: a book can be renamed, and the new name is kept', async ({ page }) => {

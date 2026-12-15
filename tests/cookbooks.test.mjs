@@ -1,16 +1,18 @@
 /**
- * Cookbooks: cutting pages out of a book, keeping the list of recipes found in
- * it, which pages a recipe is read from, and import-photo's cookbook prompts.
- * The PDFs are real ones made with the same pdf-lib the page uses.
+ * Cookbooks: cutting pages out of a book, cutting it into chunks for the
+ * server to read, which pages a recipe is read from, and import-photo's
+ * cookbook prompt. The PDFs are real ones made with the same pdf-lib the page
+ * uses. (Reading the chunks is in cookbook-reader.test.mjs.)
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument } from '../docs/js/vendor/pdf-lib.esm.min.js';
 import {
-  openPdf, cutPages, nextPages, addFound, recipePages, makeRecipeLink, pagesFromLink, titleFromFile,
-  progressLabel, filterRecipes, MAX_RECIPE_PAGES,
+  openPdf, cutPages, nextPages, nextChunk, pagePath, recipePages, makeRecipeLink, pagesFromLink, titleFromFile,
+  progressLabel, filterRecipes, MAX_RECIPE_PAGES, CHUNK_PAGES,
 } from '../docs/js/cookbooks.js';
-import { CONTENTS_PROMPT, cookbookNote, contentsParts, cleanContents } from '../supabase/functions/import-photo/cookbook.js';
+import { pagePath as serverPagePath } from '../supabase/functions/read-cookbooks/reader.js';
+import { cookbookNote } from '../supabase/functions/import-photo/cookbook.js';
 
 /** A book whose page n says "Page n", each page a different width so they can be told apart. */
 async function book(pages) {
@@ -28,10 +30,11 @@ test('a book opens and gives back just the pages asked for, in order', async () 
   await assert.rejects(openPdf(new TextEncoder().encode('not a pdf')));
 });
 
-test('a book is looked through ten pages at a time, each page on its own, stopping at the end or the size cap', async () => {
+test('pages are taken five at a time, each page on its own, stopping at the end or the size cap', async () => {
   const doc = await openPdf(await book(23));
   const first = await nextPages(doc, 1);
-  assert.deepEqual(first.map((p) => p.page), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.equal(CHUNK_PAGES, 5);
+  assert.deepEqual(first.map((p) => p.page), [1, 2, 3, 4, 5]);
   assert.deepEqual(await widths(first[3].bytes), [4], 'each page is its own PDF');
   assert.deepEqual((await nextPages(doc, 21)).map((p) => p.page), [21, 22, 23], 'the end of the book');
   assert.deepEqual((await nextPages(doc, 5, { pages: 3 })).map((p) => p.page), [5, 6, 7]);
@@ -41,27 +44,29 @@ test('a book is looked through ten pages at a time, each page on its own, stoppi
   assert.deepEqual((await nextPages(doc, 1, { maxBytes: 1 })).map((p) => p.page), [1], 'always at least one page');
 });
 
-test('recipes found are added in page order, once each, and only on the pages looked at', () => {
-  const kept = [{ title: 'Protein Pancakes', page: 3 }];
-  const found = [
-    { title: ' Chicken Burrito Bowl ', page: 12 },
-    { title: 'protein pancakes', page: 3 },        // already there
-    { title: 'Turkey Chili', page: 11 },
-    { title: 'Turkey Chili', page: 25 },           // not on these pages
-    { title: '', page: 13 },
-    { title: 'No page' },
-    { title: 'Half a page', page: 11.5 },
-    { title: 'Egg Bites', page: '14' },
-  ];
-  assert.deepEqual(addFound(kept, found, 11, 20), [
-    { title: 'Protein Pancakes', page: 3 },
-    { title: 'Turkey Chili', page: 11 },
-    { title: 'Chicken Burrito Bowl', page: 12 },
-    { title: 'Egg Bites', page: 14 },
-  ]);
-  assert.deepEqual(kept, [{ title: 'Protein Pancakes', page: 3 }], 'the old list is left as it was');
-  assert.deepEqual(addFound(null, [{ title: 'Two on a page', page: 4 }, { title: 'Second', page: 4 }], 1, 10).map((r) => r.title), ['Two on a page', 'Second']);
-  assert.deepEqual(addFound([], null, 1, 10), []);
+test('each chunk starts on the page the last one ended on', async () => {
+  const doc = await openPdf(await book(12));
+  const pages = async (last) => (await nextChunk(doc, last)).map((p) => p.page);
+  assert.deepEqual(await pages(0), [1, 2, 3, 4, 5], 'the first chunk starts at the beginning');
+  assert.deepEqual(await pages(5), [5, 6, 7, 8, 9]);
+  assert.deepEqual(await pages(9), [9, 10, 11, 12]);
+  assert.deepEqual(await pages(11), [11, 12]);
+  assert.deepEqual(await pages(12), [12], 'the last page alone');
+});
+
+test('when pages are too big to share a chunk, the next chunk moves on instead of reading the last page again', async () => {
+  const doc = await openPdf(await book(6));
+  const oneEach = { maxBytes: (await cutPages(doc, [1])).length * 1.5 };
+  const pages = async (last) => (await nextChunk(doc, last, oneEach)).map((p) => p.page);
+  assert.deepEqual(await pages(0), [1]);
+  assert.deepEqual(await pages(1), [2]);
+  assert.deepEqual(await pages(5), [6]);
+  assert.deepEqual(await pages(6), [6], 'the end of the book');
+});
+
+test('a page is kept at the same place by the page and the server', () => {
+  assert.equal(pagePath('b-1', 7), 'b-1/pages/7.pdf');
+  assert.equal(serverPagePath('b-1', 7), pagePath('b-1', 7));
 });
 
 test('a recipe is read from its page up to where the next one starts, three pages at most', () => {
@@ -103,22 +108,6 @@ test('searching a book matches every word of the title', () => {
   assert.deepEqual(filterRecipes(r, 'bowl chicken').map((x) => x.page), [1]);
   assert.deepEqual(filterRecipes(r, '  ').map((x) => x.page), [1, 2, 3]);
   assert.deepEqual(filterRecipes(null, 'x'), []);
-});
-
-test('import-photo labels each page with its number and keeps only recipes on those pages', () => {
-  const pages = [{ page: 21, imageBase64: 'AAA' }, { page: 22, imageBase64: 'BBB' }];
-  assert.deepEqual(contentsParts(pages), [
-    { text: CONTENTS_PROMPT },
-    { text: 'Page 21:' }, { inline_data: { mime_type: 'application/pdf', data: 'AAA' } },
-    { text: 'Page 22:' }, { inline_data: { mime_type: 'application/pdf', data: 'BBB' } },
-  ]);
-  assert.match(CONTENTS_PROMPT, /never the number printed/);
-  assert.deepEqual(cleanContents({ recipes: [
-    { title: ' Egg Bites ', page: 21 }, { title: 'Printed number', page: 140 }, { title: '', page: 22 }, { page: 22 }, 'junk',
-    { title: 'As text', page: '22' },
-  ] }, pages), [{ title: 'Egg Bites', page: 21 }, { title: 'As text', page: 22 }]);
-  assert.deepEqual(cleanContents({}, pages), []);
-  assert.deepEqual(cleanContents(null, pages), []);
 });
 
 test('reading from a cookbook tells Gemini which recipe, or the first on the page', () => {

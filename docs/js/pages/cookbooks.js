@@ -5,19 +5,20 @@
  * made into a recipe on the edit page. Editor-only; RLS and the private bucket
  * are the real boundary.
  *
- * Finding a book's recipes runs here in the browser, ten pages at a time, and
- * saves after each batch, so leaving the page only pauses it.
+ * Finding a book's recipes runs on the server (read-cookbooks), so it carries
+ * on with the page closed. This page only queues the book for it: it stores
+ * each page on its own and adds the chunks to read, which takes a minute and
+ * picks up where it stopped if the page is left part way.
  */
 
 import { supabase } from '../supabase.js';
-import { blobToBase64, invokeFunction } from '../reading.js';
 import {
-  BUCKET, MAX_BYTES, openPdf, shrinkPdf, megabytes, nextPages, addFound, makeRecipeLink, titleFromFile, progressLabel, filterRecipes,
+  BUCKET, MAX_BYTES, openPdf, shrinkPdf, megabytes, nextChunk, pagePath, makeRecipeLink, titleFromFile, progressLabel, filterRecipes,
 } from '../cookbooks.js';
 
 const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
-const COLUMNS = 'id, title, file_path, page_count, read_through, recipes, created_at';
-const toBase64 = (bytes) => blobToBase64(new Blob([bytes], { type: 'application/pdf' }));
+const COLUMNS = 'id, title, file_path, page_count, read_through, recipes, skipped, created_at';
+const REFRESH_MS = 30_000;   // how often an open book being read checks for progress
 
 window.cookbooksPage = function cookbooksPage() {
   return {
@@ -29,10 +30,14 @@ window.cookbooksPage = function cookbooksPage() {
     uploading: false,
     uploadStep: '',      // what the upload is doing, shown in the drop zone
     notice: '',          // "Shrunk from 82 MB to 31 MB to fit."
-    finding: false,
+    preparing: false,    // storing the open book's pages and queueing them
+    _preparing: false,   // prepare() is running, including its first check
+    stuck: false,        // queueing stopped part way; "Try again" carries on
+    queued: 0,           // the last page queued to be read
     error: '',
     loading: true,
     _doc: null,          // the open book's PDF, once it has been loaded here
+    _watch: null,
 
     bookId: new URLSearchParams(window.location.search).get('book'),
 
@@ -44,6 +49,14 @@ window.cookbooksPage = function cookbooksPage() {
       if (this.bookId) await this.openBook(this.bookId);
       else await this.loadBooks();
       this.loading = false;
+      this.startReading();
+    },
+
+    /** Queue whatever of the open book isn't queued yet, and keep its progress up to date. */
+    startReading() {
+      if (!this.book || this.isDone(this.book)) return;
+      this.watch();
+      this.prepare();
     },
 
     async loadBooks() {
@@ -116,39 +129,65 @@ window.cookbooksPage = function cookbooksPage() {
       } finally {
         this.uploading = false;
       }
-      this.findRecipes();
+      this.startReading();
     },
 
-    /** Look through the open book from where the last look stopped, saving after each batch. */
-    async findRecipes() {
+    /**
+     * Queue the rest of the open book for the server to read: each page stored
+     * on its own, in chunks that share a page. Carries on from the last chunk
+     * queued, so leaving part way only pauses it.
+     */
+    async prepare() {
       const book = this.book;
-      if (!book || this.finding || this.isDone(book)) return;
-      this.finding = true;
+      if (!book || this._preparing || this.isDone(book)) return;
+      this._preparing = true;
+      this.stuck = false;
       this.error = '';
       try {
+        const { data: lastChunk, error: le } = await supabase.from('cookbook_chunks')
+          .select('to_page').eq('cookbook_id', book.id).order('to_page', { ascending: false }).limit(1);
+        if (le) throw le;
+        this.queued = Math.max(book.read_through, lastChunk?.[0]?.to_page ?? 0);
+        if (this.queued >= book.page_count) return;
+        this.preparing = true;
         if (!this._doc) {
           const { data: file, error } = await supabase.storage.from(BUCKET).download(book.file_path);
           if (error) throw error;
           this._doc = await openPdf(new Uint8Array(await file.arrayBuffer()));
         }
-        while (!this.isDone(book)) {
-          const batch = await nextPages(this._doc, book.read_through + 1);
-          const pages = await Promise.all(batch.map(async (p) => ({ page: p.page, imageBase64: await toBase64(p.bytes) })));
-          const { recipes } = await invokeFunction('import-photo', { mode: 'contents', pages });
-          const from = batch[0].page;
-          const to = batch.at(-1).page;
-          const change = { recipes: addFound(book.recipes, recipes, from, to), read_through: to };
-          const { error } = await supabase.from('cookbooks').update(change).eq('id', book.id);
+        while (this.queued < book.page_count) {
+          const pages = await nextChunk(this._doc, this.queued);
+          for (const p of pages) {
+            const { error } = await supabase.storage.from(BUCKET)
+              .upload(pagePath(book.id, p.page), new Blob([p.bytes], { type: 'application/pdf' }), { contentType: 'application/pdf', upsert: true });
+            if (error) throw error;
+          }
+          const chunk = { cookbook_id: book.id, from_page: pages[0].page, to_page: pages.at(-1).page };
+          const { error } = await supabase.from('cookbook_chunks').insert(chunk);
           if (error) throw error;
-          Object.assign(book, change);
+          this.queued = chunk.to_page;
         }
       } catch (e) {
-        this.error = /busy/i.test(e?.message ?? '')
-          ? 'The reader is busy right now. Tap "Keep looking" in a minute to carry on.'
-          : `Stopped looking for recipes: ${e?.message ?? e}. Tap "Keep looking" to carry on.`;
+        this.error = `Couldn't get the book ready to read: ${e?.message ?? e}. Tap "Try again" to carry on.`;
+        this.stuck = true;
       } finally {
-        this.finding = false;
+        this.preparing = false;
+        this._preparing = false;
       }
+    },
+
+    /** While the open book is being read, check on it now and then. */
+    watch() {
+      clearInterval(this._watch);
+      this._watch = setInterval(() => this.refresh(), REFRESH_MS);
+    },
+
+    async refresh() {
+      const book = this.book;
+      if (!book) return;
+      const { data } = await supabase.from('cookbooks').select('read_through, recipes, skipped').eq('id', book.id).maybeSingle();
+      if (data) Object.assign(book, data);
+      if (this.isDone(book)) clearInterval(this._watch);
     },
 
     /** "Make a recipe from page …": for a recipe the list missed. */
@@ -185,7 +224,10 @@ window.cookbooksPage = function cookbooksPage() {
       if (!confirm(`Delete "${this.book.title}"? The PDF and its list of recipes go; recipes you've already made from it stay.`)) return;
       const { error } = await supabase.from('cookbooks').delete().eq('id', this.book.id);
       if (error) { this.error = "Couldn't delete it: " + error.message; return; }
-      await supabase.storage.from(BUCKET).remove([this.book.file_path]);
+      // Its row's chunks go with it; the page files still waiting to be read go too.
+      const waiting = [];
+      for (let p = Math.max(1, this.book.read_through); p <= this.book.page_count; p++) waiting.push(pagePath(this.book.id, p));
+      await supabase.storage.from(BUCKET).remove([this.book.file_path, ...waiting]);
       window.location.href = '/cookbooks.html';
     },
   };

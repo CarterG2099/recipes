@@ -1,9 +1,11 @@
 /**
  * cookbooks.js — cookbook PDFs kept apart from the recipe list.
  *
- * A book is uploaded once to the private `cookbooks` bucket. Gemini then looks
- * through it a few pages at a time and lists the recipes it starts on each page,
- * and the list is kept with the book. Picking one cuts just its pages out of
+ * A book is uploaded once to the private `cookbooks` bucket, and the browser
+ * also stores it a page at a time and queues the pages in chunks. The
+ * read-cookbooks function then has Gemini look through one chunk every couple
+ * of minutes, even with the page closed, and keeps the list of recipes it
+ * finds with the book. Picking one cuts just its pages out of
  * the PDF and reads them like any other PDF import, so the edit form opens with
  * a draft to check and save.
  *
@@ -16,11 +18,13 @@ export const BUCKET = 'cookbooks';
 /** The bucket takes PDFs up to 50 MB, the largest a free Supabase project allows. */
 export const MAX_BYTES = 50 * 1024 * 1024;
 
-/** Pages sent per look through the book. */
-export const PAGES_PER_READ = 10;
-
-/** Gemini takes up to 20 MB in one request, and base64 adds a third. */
-export const MAX_READ_BYTES = 12 * 1024 * 1024;
+/**
+ * Pages per chunk the server reads at once. Gemini can take up to 20 MB in a
+ * request, but a big one can run past the function's 150-second limit, so
+ * chunks are kept small.
+ */
+export const CHUNK_PAGES = 5;
+export const CHUNK_BYTES = 8 * 1024 * 1024;
 
 /** Pages read for a recipe, at most: one that runs longer is rare in a cookbook. */
 export const MAX_RECIPE_PAGES = 3;
@@ -111,7 +115,7 @@ export async function cutPages(doc, pages) {
  * Gemini can be told which page is which: up to `pages` of them, stopping
  * early once they come to `maxBytes`. Always at least one page.
  */
-export async function nextPages(doc, from, { pages = PAGES_PER_READ, maxBytes = MAX_READ_BYTES } = {}) {
+export async function nextPages(doc, from, { pages = CHUNK_PAGES, maxBytes = CHUNK_BYTES } = {}) {
   const last = doc.getPageCount();
   const out = [];
   let size = 0;
@@ -124,23 +128,19 @@ export async function nextPages(doc, from, { pages = PAGES_PER_READ, maxBytes = 
   return out;
 }
 
-const sameRecipe = (a, b) => a.page === b.page && a.title.toLowerCase() === b.title.toLowerCase();
-
 /**
- * The book's list with what was found on pages `from`–`to` added: in page
- * order, each recipe once. Anything said to be outside those pages is dropped.
+ * The pages of the chunk after one ending on page `last` (0 for none yet). It
+ * starts on that same page, so a recipe whose title ends one chunk is read
+ * with the rest of it, unless that page is too big to share a chunk.
  */
-export function addFound(recipes, found, from, to) {
-  const all = [...(recipes ?? [])];
-  for (const r of found ?? []) {
-    const title = String(r?.title ?? '').trim();
-    const page = Number(r?.page);
-    if (!title || !Number.isInteger(page) || page < from || page > to) continue;
-    const entry = { title, page };
-    if (!all.some((x) => sameRecipe(x, entry))) all.push(entry);
-  }
-  return all.sort((a, b) => a.page - b.page);
+export async function nextChunk(doc, last, sizes) {
+  if (!last) return nextPages(doc, 1, sizes);
+  const pages = await nextPages(doc, last, sizes);
+  return pages.length > 1 || last >= doc.getPageCount() ? pages : nextPages(doc, last + 1, sizes);
 }
+
+/** Where a page of a book is kept while it waits to be read (read-cookbooks has the same). */
+export const pagePath = (bookId, page) => `${bookId}/pages/${page}.pdf`;
 
 /**
  * The pages to read for the recipe starting on `page`: up to the page before
