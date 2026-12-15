@@ -39,7 +39,7 @@ test('cookbooks: the main page links to Cookbooks for editors', async ({ page })
 });
 
 /** Which pages the page files stored for book `id` hold, in upload order. */
-const pageUploads = (calls, id) => calls.bookUploads.filter((u) => u.name.startsWith(`${id}/pages/`)).map((u) => Number(u.name.match(/(\d+)\.pdf$/)[1]));
+const pageUploads = (calls, id) => calls.bookUploads.filter((u) => u.name.startsWith(`${id}/p/`)).map((u) => Number(u.name.match(/(\d+)\.pdf$/)[1]));
 
 test('cookbooks: an uploaded book is stored a page at a time and queued in chunks that share a page', async ({ page }) => {
   const calls = await setUp(page);
@@ -63,7 +63,7 @@ test('cookbooks: an uploaded book is stored a page at a time and queued in chunk
     { cookbook_id: insert.id, from_page: 9, to_page: 12 },
   ]);
   expect(pageUploads(calls, insert.id)).toEqual([1, 2, 3, 4, 5, 5, 6, 7, 8, 9, 9, 10, 11, 12]);
-  const pageFile = calls.db.bookFiles[`${insert.id}/pages/7.pdf`];
+  const pageFile = calls.db.bookFiles[`${insert.id}/p/7.pdf`];
   expect(await pagesIn(Buffer.from(pageFile).toString('base64')), 'each page is its own PDF').toEqual([7]);
   expect(calls.bookUploads.slice(1).every((u) => u.upsert), 'a page cut short can be stored again').toBe(true);
   expect(calls.bookDownloads, 'the copy already in the browser is used').toEqual([]);
@@ -100,6 +100,93 @@ test('cookbooks: an open book shows what the server has found as it goes', async
   await page.clock.runFor(120_000);
   await page.waitForTimeout(300);   // time for any look the clock set off to reach the fake
   expect(calls.bookReads.length, 'stops looking once done').toBe(looks);
+});
+
+/**
+ * A book whose pages all point at one bundle holding every page's photo, as
+ * some cookbooks are made; page n shows only photo n. `sizes` gives each
+ * photo's size in bytes (raw pixels, 1 pixel high).
+ */
+async function bundledBook(sizes) {
+  const { PDFName } = await import('../docs/js/vendor/pdf-lib.esm.min.js');
+  const doc = await PDFDocument.create();
+  const ctx = doc.context;
+  const photos = {};
+  sizes.forEach((bytes, i) => {
+    const pixels = new Uint8Array(bytes - (bytes % 3)).map((_, j) => (j * 7 + i * 13) % 253);
+    photos[`Im${i + 1}`] = ctx.register(ctx.stream(pixels, { Type: 'XObject', Subtype: 'Image', Width: pixels.length / 3, Height: 1, ColorSpace: 'DeviceRGB', BitsPerComponent: 8 }));
+  });
+  const bundle = ctx.register(ctx.obj({ XObject: ctx.obj(photos) }));
+  sizes.forEach((_, i) => {
+    const page = doc.addPage([201 + i, 300]);
+    page.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(`q 100 0 0 100 0 0 cm /Im${i + 1} Do Q`)));
+    page.node.set(PDFName.of('Resources'), bundle);
+  });
+  return Buffer.from(await doc.save());
+}
+
+test('cookbooks: each page of a book whose pages share one bundle of photos is stored with just its own photo', async ({ page }) => {
+  const calls = await setUp(page);
+  await page.goto(`${ORIGIN}/cookbooks.html`);
+  const book = await bundledBook(Array(8).fill(200_000));
+  expect(book.length).toBeGreaterThan(8 * 200_000);
+  await page.locator('input[x-ref="bookPick"]').setInputFiles({ name: 'Fit Foodie.pdf', mimeType: 'application/pdf', buffer: book });
+  await expect(page.locator('.book-progress > span:visible')).toContainText('in the background');
+  const pages = calls.bookUploads.slice(1);
+  expect(pages).toHaveLength(9);   // 8 pages, page 5 twice (it starts the second chunk)
+  for (const p of pages) expect(p.size, p.name).toBeLessThan(300_000);
+  expect(calls.chunkInserts.map((c) => [c.from_page, c.to_page])).toEqual([[1, 5], [5, 8]]);
+});
+
+test('cookbooks: a page still too big on its own is skipped and noted, and the chunks go around it', async ({ page }) => {
+  const MB = 1024 * 1024;
+  const book = await bundledBook([100_000, 100_000, 9 * MB, 100_000, 100_000, 9 * MB]);
+  const calls = await setUp(page, { cookbooks: [{ ...BOOK, page_count: 6, read_through: 0, recipes: [], skipped: [] }], bookFiles: { 'b-1.pdf': book } });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+  await expect(page.locator('.book-skipped')).toContainText("Couldn't read page 3, page 6.");
+  await expect(page.locator('.book-progress > span:visible')).toContainText('in the background');
+  expect(calls.chunkInserts.map((c) => [c.from_page, c.to_page])).toEqual([[1, 2], [4, 5]]);
+  expect([...new Set(pageUploads(calls, 'b-1'))]).toEqual([1, 2, 4, 5]);
+  const skips = calls.cookbookWrites.filter((w) => w.skipped);
+  expect(skips.map((w) => w.skipped)).toEqual([[{ from: 3, to: 3 }], [{ from: 3, to: 3 }, { from: 6, to: 6 }]]);
+  expect(skips[1].read_through, 'pages 1–5 are still waiting to be read').toBeUndefined();
+});
+
+test('cookbooks: a page already noted as too big is not noted again', async ({ page }) => {
+  const book = await bundledBook([100_000, 100_000, 9 * 1024 * 1024, 100_000]);
+  const calls = await setUp(page, { cookbooks: [{ ...BOOK, page_count: 4, read_through: 2, recipes: [], skipped: [{ from: 3, to: 3 }] }], bookFiles: { 'b-1.pdf': book } });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+  await expect.poll(() => calls.chunkInserts.length).toBe(1);
+  expect(calls.chunkInserts[0]).toMatchObject({ from_page: 4, to_page: 4 });
+  expect(calls.cookbookWrites).toEqual([]);
+  await expect(page.locator('.book-skipped')).toContainText("Couldn't read page 3.");
+});
+
+test('cookbooks: a big last page that is all that is left finishes the book', async ({ page }) => {
+  const MB = 1024 * 1024;
+  const book = await bundledBook([100_000, 100_000, 9 * MB]);
+  const calls = await setUp(page, { cookbooks: [{ ...BOOK, page_count: 3, read_through: 2, recipes: [BOOK.recipes[0]], skipped: [] }], bookFiles: { 'b-1.pdf': book } });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+  await expect(page.locator('.book-progress')).toBeHidden();
+  expect(calls.cookbookWrites).toEqual([{ update: 'b-1', skipped: [{ from: 3, to: 3 }], read_through: 3 }]);
+  expect(calls.chunkInserts).toEqual([]);
+});
+
+test('cookbooks: a book with nothing queued clears page files left in the old folder first', async ({ page }) => {
+  const calls = await setUp(page, { cookbooks: [{ ...BOOK, page_count: 4, read_through: 2, recipes: [] }], bookFiles: { 'b-1.pdf': await bookPdf(4) } });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+  await expect.poll(() => calls.chunkInserts.length).toBe(1);
+  expect(calls.bookRemovals).toEqual(['b-1/pages/1.pdf', 'b-1/pages/2.pdf', 'b-1/pages/3.pdf', 'b-1/pages/4.pdf']);
+});
+
+test('cookbooks: a book part queued before leaves the old folder alone', async ({ page }) => {
+  const calls = await setUp(page, {
+    cookbooks: [{ ...BOOK, page_count: 12, read_through: 0, recipes: [] }], bookFiles: { 'b-1.pdf': await bookPdf(12) },
+    chunks: [{ cookbook_id: 'b-1', from_page: 1, to_page: 5 }],
+  });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+  await expect.poll(() => calls.chunkInserts.length).toBe(2);
+  expect(calls.bookRemovals).toEqual([]);
 });
 
 test('cookbooks: a book part read before carries on from where it got to', async ({ page }) => {
@@ -176,6 +263,17 @@ test('cookbooks: "Make this one" reads just that recipe\'s pages into the edit f
   expect(calls.inserts, 'nothing saved until it is checked').toEqual([]);
 });
 
+test('cookbooks: "Make this one" sends just that page\'s photo from a book whose pages share one bundle', async ({ page }) => {
+  const book = await bundledBook(Array(10).fill(300_000));
+  const calls = await setUp(page, { cookbooks: [{ ...BOOK, page_count: 10, recipes: [{ title: 'Turkey Chili', page: 4 }, { title: 'Next', page: 5 }] }], bookFiles: { 'b-1.pdf': book } });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+  await page.getByRole('link', { name: 'Make this one' }).first().click();
+  await expect(page.locator('input[x-model="form.title"]')).toHaveValue(DRAFT.title);
+  const sent = Buffer.from(calls.photoReads[0].images[0].imageBase64, 'base64');
+  expect(await pagesIn(sent.toString('base64'))).toEqual([4]);
+  expect(sent.length, 'one photo, not all ten').toBeLessThan(400_000);
+});
+
 test('cookbooks: a recipe the list missed is made from a page typed in', async ({ page }) => {
   const calls = await setUp(page, { cookbooks: [BOOK], bookFiles: { 'b-1.pdf': await bookPdf(23) } });
   await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
@@ -217,7 +315,7 @@ test('cookbooks: deleting a book removes its PDF, its row and the pages still wa
   await expect(page).toHaveURL(`${ORIGIN}/cookbooks.html`);
   await expect(page.getByText('No cookbooks yet.')).toBeVisible();
   expect(calls.cookbookWrites).toEqual([{ delete: 'b-1' }]);
-  expect(calls.bookRemovals).toEqual(['b-1.pdf', 'b-1/pages/19.pdf', 'b-1/pages/20.pdf', 'b-1/pages/21.pdf', 'b-1/pages/22.pdf', 'b-1/pages/23.pdf']);
+  expect(calls.bookRemovals).toEqual(['b-1.pdf', 'b-1/p/19.pdf', 'b-1/p/20.pdf', 'b-1/p/21.pdf', 'b-1/p/22.pdf', 'b-1/p/23.pdf']);
 });
 
 test('cookbooks: a book can be renamed, and the new name is kept', async ({ page }) => {

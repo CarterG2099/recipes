@@ -440,9 +440,18 @@ drop policy if exists "cookbooks editor read" on storage.objects;
 create policy "cookbooks editor read" on storage.objects
   for select to authenticated using (bucket_id = 'cookbooks' and public.is_editor());
 
+-- Only a book (<id>.pdf) or one of its pages waiting to be read (<id>/p/<n>.pdf).
+-- Pages once went under <id>/pages/, some as big as the whole book, and an old
+-- copy of the page still open somewhere must not carry on storing them.
+create or replace function public.cookbook_file_ok(name text)
+returns boolean language sql immutable set search_path = '' as $$
+    select name ~ '^[0-9a-f-]{36}\.pdf$' or name ~ '^[0-9a-f-]{36}/p/[0-9]+\.pdf$';
+$$;
+
 drop policy if exists "cookbooks editor insert" on storage.objects;
 create policy "cookbooks editor insert" on storage.objects
-  for insert to authenticated with check (bucket_id = 'cookbooks' and public.is_editor());
+  for insert to authenticated
+  with check (bucket_id = 'cookbooks' and public.is_editor() and public.cookbook_file_ok(name));
 
 drop policy if exists "cookbooks editor delete" on storage.objects;
 create policy "cookbooks editor delete" on storage.objects
@@ -450,9 +459,9 @@ create policy "cookbooks editor delete" on storage.objects
 
 -- ── Reading cookbooks in the background ────────────────────────────────────
 -- Finding a book's recipes runs on the server, so it carries on after the page
--- is closed. The browser cuts the book into one-page PDFs at
--- cookbooks/<book id>/pages/<n>.pdf and queues them as chunks of a few pages,
--- each starting on the last page of the chunk before it, so a recipe whose
+-- is closed. The browser cuts the book into one-page PDFs, each with only what
+-- that page shows, at cookbooks/<book id>/p/<n>.pdf (a page still over 8 MB is
+-- skipped and noted) and queues them as chunks of a few pages, each starting on the last page of the chunk before it, so a recipe whose
 -- title ends one chunk is seen with the rest of it. Every 2 minutes, while any
 -- chunk is waiting, pg_cron calls the read-cookbooks function, which reads the
 -- next chunk with Gemini, adds what it found to the book, and deletes the
@@ -486,7 +495,7 @@ create policy cookbook_chunks_editors on public.cookbook_chunks for all to authe
 drop policy if exists "cookbooks editor update" on storage.objects;
 create policy "cookbooks editor update" on storage.objects
   for update to authenticated using (bucket_id = 'cookbooks' and public.is_editor())
-  with check (bucket_id = 'cookbooks' and public.is_editor());
+  with check (bucket_id = 'cookbooks' and public.is_editor() and public.cookbook_file_ok(name));
 
 -- Server only: RLS on and no policies, so only the service role reaches it.
 create table if not exists public.reader_usage (

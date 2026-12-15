@@ -153,6 +153,18 @@ delete from public.cookbooks where id = '00000000-0000-4000-8000-00000000c001';
 insert into results select 'chunks go with their book', count(*) = 0 from public.cookbook_chunks
     where cookbook_id = '00000000-0000-4000-8000-00000000c001';
 
+insert into results select 'books and their pages may be stored, and nothing else',
+    public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12.pdf')
+    and public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/p/17.pdf')
+    and not public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/pages/17.pdf')
+    and not public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/p/17.pdf.exe')
+    and not public.cookbook_file_ok('notes.pdf')
+    and not public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/p/x.pdf');
+insert into results select 'uploads and replacements both use that rule',
+    (select count(*) = 2 from pg_policies where schemaname = 'storage' and tablename = 'objects'
+        and policyname in ('cookbooks editor insert', 'cookbooks editor update')
+        and with_check like '%cookbook_file_ok(name)%');
+
 insert into results select 'the reader runs every 2 minutes, only while chunks wait',
     (select schedule = '*/2 * * * *' and command like '%where exists (select 1 from public.cookbook_chunks)%' and active
        from cron.job where jobname = 'read-cookbooks');
