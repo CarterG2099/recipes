@@ -128,12 +128,15 @@ test('cookbook shrink: a book over 50 MB is shrunk, uploaded, and looked through
 
   await expect(page.locator('.found-banner > div')).toHaveText(/^Shrunk from \d+(\.\d)? MB to \d+(\.\d)? MB to fit\.$/, { timeout: 90_000 });
   await expect(page.getByRole('heading', { name: '📖 Big Book' })).toBeVisible();
-  expect(calls.bookUploads).toHaveLength(1);
   expect(calls.bookUploads[0].size).toBeLessThan(50 * MB);
-  // The shrunk copy is the one looked through, and every page is still there.
-  await expect(page.locator('.book-progress')).toBeHidden();
-  const pageCount = calls.cookbookWrites[0].insert.page_count;
-  expect(calls.contentsReads.flatMap((b) => b.pages.map((p) => p.page))).toEqual(Array.from({ length: pageCount }, (_, i) => i + 1));
+  // The shrunk copy is the one queued, and every page is still there.
+  await expect(page.locator('.book-progress > span:visible')).toContainText('in the background', { timeout: 60_000 });
+  const { id, page_count: pageCount } = calls.cookbookWrites[0].insert;
+  expect(calls.chunkInserts.at(-1).to_page).toBe(pageCount);
+  const pages = calls.bookUploads.slice(1).map((u) => Number(u.name.match(/(\d+)\.pdf$/)[1]));
+  expect([...new Set(pages)]).toEqual(Array.from({ length: pageCount }, (_, i) => i + 1));
+  expect(calls.bookUploads.slice(1).every((u) => u.name.startsWith(`${id}/pages/`) && u.size < 50 * MB)).toBe(true);
+  expect(calls.bookDownloads).toEqual([]);
 });
 
 test('cookbook shrink: a book still over 50 MB after shrinking says how big it got and is not uploaded', async ({ page }) => {

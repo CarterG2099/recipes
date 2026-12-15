@@ -447,3 +447,117 @@ create policy "cookbooks editor insert" on storage.objects
 drop policy if exists "cookbooks editor delete" on storage.objects;
 create policy "cookbooks editor delete" on storage.objects
   for delete to authenticated using (bucket_id = 'cookbooks' and public.is_editor());
+
+-- ── Reading cookbooks in the background ────────────────────────────────────
+-- Finding a book's recipes runs on the server, so it carries on after the page
+-- is closed. The browser cuts the book into one-page PDFs at
+-- cookbooks/<book id>/pages/<n>.pdf and queues them as chunks of a few pages,
+-- each starting on the last page of the chunk before it, so a recipe whose
+-- title ends one chunk is seen with the rest of it. Every 2 minutes, while any
+-- chunk is waiting, pg_cron calls the read-cookbooks function, which reads the
+-- next chunk with Gemini, adds what it found to the book, and deletes the
+-- chunk and the page files nothing else needs.
+--
+-- To stay inside Gemini's free tier, reader_usage counts the reads each day
+-- and the function stops at its daily cap; when Gemini says it's out of quota
+-- the reader pauses for an hour. Pages that can't be read after a few tries
+-- are noted in cookbooks.skipped ([{ from, to }]) and the reader moves on.
+alter table public.cookbooks add column if not exists skipped jsonb not null default '[]'::jsonb;
+
+create table if not exists public.cookbook_chunks (
+    id          bigint generated always as identity primary key,
+    cookbook_id uuid not null references public.cookbooks (id) on delete cascade,
+    from_page   int not null check (from_page > 0),
+    to_page     int not null,
+    tries       int not null default 0,
+    claimed_at  timestamptz,
+    created_at  timestamptz not null default now(),
+    check (to_page >= from_page),
+    unique (cookbook_id, from_page)
+);
+alter table public.cookbook_chunks enable row level security;
+
+drop policy if exists cookbook_chunks_editors on public.cookbook_chunks;
+create policy cookbook_chunks_editors on public.cookbook_chunks for all to authenticated
+    using (public.is_editor())
+    with check (public.is_editor());
+
+-- Page files are uploaded with upsert, so a chunking cut short can redo a page.
+drop policy if exists "cookbooks editor update" on storage.objects;
+create policy "cookbooks editor update" on storage.objects
+  for update to authenticated using (bucket_id = 'cookbooks' and public.is_editor())
+  with check (bucket_id = 'cookbooks' and public.is_editor());
+
+-- Server only: RLS on and no policies, so only the service role reaches it.
+create table if not exists public.reader_usage (
+    day          date primary key default current_date,
+    reads        int not null default 0,
+    paused_until timestamptz
+);
+alter table public.reader_usage enable row level security;
+
+-- Counts one read against today's cap; false when the cap is reached or the
+-- reader is paused.
+create or replace function public.reader_take_read(cap int)
+returns boolean language plpgsql set search_path = '' as $$
+declare taken boolean;
+begin
+    insert into public.reader_usage (day) values (current_date) on conflict do nothing;
+    update public.reader_usage set reads = reads + 1
+     where day = current_date and reads < cap
+       and not exists (select 1 from public.reader_usage p where p.paused_until > now())
+    returning true into taken;
+    return coalesce(taken, false);
+end $$;
+
+create or replace function public.reader_pause(minutes int)
+returns void language sql set search_path = '' as $$
+    insert into public.reader_usage (day, paused_until) values (current_date, now() + make_interval(mins => minutes))
+    on conflict (day) do update set paused_until = excluded.paused_until;
+$$;
+
+-- The next chunk to read: the oldest book's first chunk, unless a read of it
+-- started in the last 3 minutes (a read gives up well before then).
+create or replace function public.reader_claim()
+returns setof public.cookbook_chunks language sql set search_path = '' as $$
+    with next as (
+        select c.id from public.cookbook_chunks c
+          join public.cookbooks b on b.id = c.cookbook_id
+         where not exists (select 1 from public.cookbook_chunks e
+                            where e.cookbook_id = c.cookbook_id and e.from_page < c.from_page)
+           and (c.claimed_at is null or c.claimed_at < now() - interval '3 minutes')
+         order by b.created_at, c.from_page
+         limit 1
+           for update of c skip locked)
+    update public.cookbook_chunks c set claimed_at = now()
+      from next where c.id = next.id
+    returning c.*;
+$$;
+
+-- The token pg_cron sends so only it can start a read. Made here and never
+-- leaves the database except in that request.
+create schema if not exists private;
+create table if not exists private.reader_token (token text not null);
+insert into private.reader_token (token)
+select replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')
+ where not exists (select 1 from private.reader_token);
+
+create or replace function public.reader_token_ok(t text)
+returns boolean language sql security definer set search_path = '' as $$
+    select exists (select 1 from private.reader_token where token = t);
+$$;
+
+revoke all on function public.reader_take_read(int), public.reader_pause(int), public.reader_claim(),
+    public.reader_token_ok(text) from public, anon, authenticated;
+grant execute on function public.reader_take_read(int), public.reader_pause(int), public.reader_claim(),
+    public.reader_token_ok(text) to service_role;
+
+select cron.schedule('read-cookbooks', '*/2 * * * *', $cron$
+    select net.http_post(
+        url := 'https://hyxttezhchkihuubyprb.supabase.co/functions/v1/read-cookbooks',
+        headers := jsonb_build_object('Content-Type', 'application/json',
+                                      'x-reader-token', (select token from private.reader_token)),
+        body := '{}'::jsonb,
+        timeout_milliseconds := 150000)
+     where exists (select 1 from public.cookbook_chunks)
+$cron$);

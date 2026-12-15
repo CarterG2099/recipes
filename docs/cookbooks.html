@@ -55,7 +55,7 @@
               <span class="drop-title" x-show="!uploading">Choose a PDF</span>
               <span class="drop-title" x-show="uploading"><span class="spinner" style="width:16px;height:16px;border-width:2px;"></span> <span x-text="uploadStep"></span></span>
             </label>
-            <p class="bulk-hint" style="margin-top:var(--space-3);">A book over 50 MB has its photos shrunk to fit; the text stays as it is. Big books are best added from a computer. Once it's uploaded, it takes a few minutes to find the recipes in it.</p>
+            <p class="bulk-hint" style="margin-top:var(--space-3);">A book over 50 MB has its photos shrunk to fit; the text stays as it is. Big books are best added from a computer. Once it's uploaded, keep this page open for a minute while the book gets ready to read. After that its recipes are found in the background, a few pages every couple of minutes, even with the page closed.</p>
           </div>
 
           <div class="step-error" x-show="error" role="alert"><span x-text="error"></span></div>
@@ -103,9 +103,13 @@
                   <span class="bulk-hint" x-text="`${book.page_count} pages`"></span>
                 </div>
                 <p class="bulk-progress book-progress" x-show="!isDone(book)">
-                  <span x-show="finding"><span class="spinner" style="width:16px;height:16px;border-width:2px;"></span> Finding recipes… looked through <span x-text="book.read_through"></span> of <span x-text="book.page_count"></span> pages</span>
-                  <span x-show="!finding">Looked through <span x-text="book.read_through"></span> of <span x-text="book.page_count"></span> pages so far.</span>
-                  <button type="button" class="btn-soft btn-soft--sm" x-show="!finding" @click="findRecipes()" x-text="book.read_through ? 'Keep looking' : 'Find the recipes'"></button>
+                  <span x-show="preparing"><span class="spinner" style="width:16px;height:16px;border-width:2px;"></span> Getting the book ready to read… page <span x-text="queued"></span> of <span x-text="book.page_count"></span>. Keep this page open until it's done.</span>
+                  <span x-show="!_preparing && !stuck">Finding recipes in the background: looked through <span x-text="book.read_through"></span> of <span x-text="book.page_count"></span> pages so far. You can close this page; it keeps going.</span>
+                  <span x-show="!preparing && stuck">Looked through <span x-text="book.read_through"></span> of <span x-text="book.page_count"></span> pages so far.</span>
+                  <button type="button" class="btn-soft btn-soft--sm" x-show="!preparing && stuck" @click="prepare()">Try again</button>
+                </p>
+                <p class="bulk-hint book-skipped" x-show="book.skipped?.length">
+                  Couldn't read <span x-text="book.skipped?.map((s) => s.from === s.to ? `page ${s.from}` : `pages ${s.from}–${s.to}`).join(', ')"></span>. A recipe there can still be made from its page below.
                 </p>
               </div>
 

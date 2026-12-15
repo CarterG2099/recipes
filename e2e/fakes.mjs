@@ -71,23 +71,23 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *                or 'fail' for it to fail
  *   cookbooks  — the starting cookbooks rows; kept in memory and changed by the page's writes
  *   bookFiles  — { file_path: bytes } already in the cookbooks bucket; uploads are added
- *   contents   — what import-photo's contents mode finds (or (body) => reply); an `error` key fails it.
- *                By default a recipe starts on every fifth page (1, 6, 11, …)
+ *   chunks     — the cookbook_chunks rows already queued; the page's inserts are added
+ *   chunkError — a message to fail the next chunk insert with
  */
 export async function setUp(page, {
   draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED], admin = true, estimate = null,
   prices = [], receipt = null, editors = [], signedOut = false, household = [], updated = null,
-  priceBook = 'own', measures = true, learned = [], cookbooks = [], bookFiles = {},
-  contents = (body) => ({ recipes: body.pages.filter((p) => p.page % 5 === 1).map((p) => ({ title: `Recipe on page ${p.page}`, page: p.page })) }),
+  priceBook = 'own', measures = true, learned = [], cookbooks = [], bookFiles = {}, chunks = [], chunkError = null,
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
     receiptReads: [], priceWrites: [], receiptWrites: [], nameLookups: [], editorWrites: [], recipeReads: [],
-    contentsReads: [], bookUploads: [], bookDownloads: [], bookRemovals: [], cookbookWrites: [],
+    bookUploads: [], bookDownloads: [], bookRemovals: [], cookbookWrites: [], chunkInserts: [], bookReads: [],
   };
   const db = {
     prices: prices.map((p) => ({ ...p })), receipts: [], nextId: 1000,
-    cookbooks: cookbooks.map((b) => ({ ...b })), bookFiles: { ...bookFiles },
+    cookbooks: cookbooks.map((b) => ({ ...b })), bookFiles: { ...bookFiles }, chunks: chunks.map((c) => ({ ...c })),
+    chunkError,
   };
   const user = { id: 'u1', email: EMAIL, aud: 'authenticated', role: 'authenticated' };
   const session = {
@@ -169,21 +169,35 @@ export async function setUp(page, {
       if (err) return json(route, { error: err }, 502);
       return json(route, pick(draft, body));
     }
-    if (pathname === '/functions/v1/import-photo' && req.postDataJSON()?.mode === 'contents') {
-      const body = req.postDataJSON();
-      calls.contentsReads.push(body);
-      const reply = await pick(contents, body);
-      if (reply?.error) return json(route, reply, 502);
-      return json(route, reply);
+    if (pathname === '/rest/v1/cookbook_chunks') {
+      const bookIs = (searchParams.get('cookbook_id') || '').replace(/^eq\./, '');
+      if (req.method() === 'GET') {
+        const rows = db.chunks.filter((c) => c.cookbook_id === bookIs).sort((a, b) => b.to_page - a.to_page);
+        return json(route, rows.slice(0, 1).map((c) => ({ to_page: c.to_page })));
+      }
+      if (req.method() === 'POST') {
+        if (db.chunkError) {
+          const message = db.chunkError;
+          db.chunkError = null;
+          return json(route, { message }, 500);
+        }
+        const row = req.postDataJSON();
+        calls.chunkInserts.push(row);
+        db.chunks.push(row);
+        return json(route, null, 201);
+      }
     }
     if (pathname === '/rest/v1/cookbooks') {
       const idIs = (searchParams.get('id') || '').replace(/^eq\./, '');
       if (req.method() === 'GET') {
-        if (idIs) return json(route, db.cookbooks.find((b) => b.id === idIs) ?? null);
+        if (idIs) {
+          calls.bookReads.push(idIs);
+          return json(route, db.cookbooks.find((b) => b.id === idIs) ?? null);
+        }
         return json(route, [...db.cookbooks].sort((a, b) => a.title.localeCompare(b.title)));
       }
       if (req.method() === 'POST') {
-        const row = { read_through: 0, recipes: [], created_at: new Date().toISOString(), ...req.postDataJSON() };
+        const row = { read_through: 0, recipes: [], skipped: [], created_at: new Date().toISOString(), ...req.postDataJSON() };
         calls.cookbookWrites.push({ insert: req.postDataJSON() });
         db.cookbooks.push(row);
         return json(route, null, 201);
@@ -214,7 +228,7 @@ export async function setUp(page, {
       const name = pathname.replace('/storage/v1/object/cookbooks/', '');
       if (req.method() === 'POST') {
         const bytes = req.postDataBuffer();
-        calls.bookUploads.push({ name, type: req.headers()['content-type'], size: bytes.length });
+        calls.bookUploads.push({ name, type: req.headers()['content-type'], size: bytes.length, upsert: req.headers()['x-upsert'] === 'true' });
         db.bookFiles[name] = bytes;
         return json(route, { Key: `cookbooks/${name}` });
       }
@@ -301,5 +315,7 @@ export async function setUp(page, {
     return json(route, {});
   });
 
+  // The fake database too, so a test can play the server's part (read-cookbooks).
+  Object.defineProperty(calls, 'db', { value: db });
   return calls;
 }
