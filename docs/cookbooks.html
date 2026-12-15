@@ -53,9 +53,9 @@
                      @change="addBook($event.target.files); $event.target.value = ''">
               <span class="drop-emoji" aria-hidden="true">📂</span>
               <span class="drop-title" x-show="!uploading">Choose a PDF</span>
-              <span class="drop-title" x-show="uploading"><span class="spinner" style="width:16px;height:16px;border-width:2px;"></span> Uploading…</span>
+              <span class="drop-title" x-show="uploading"><span class="spinner" style="width:16px;height:16px;border-width:2px;"></span> <span x-text="uploadStep"></span></span>
             </label>
-            <p class="bulk-hint" style="margin-top:var(--space-3);">Up to 50 MB. Once it's uploaded, it takes a few minutes to find the recipes in it.</p>
+            <p class="bulk-hint" style="margin-top:var(--space-3);">A book over 50 MB has its photos shrunk to fit; the text stays as it is. Big books are best added from a computer. Once it's uploaded, it takes a few minutes to find the recipes in it.</p>
           </div>
 
           <div class="step-error" x-show="error" role="alert"><span x-text="error"></span></div>
@@ -85,6 +85,7 @@
         <div>
           <h1 class="wizard-title" x-text="book ? `📖 ${book.title}` : '📖'"></h1>
           <div class="step-error" x-show="error" role="alert"><span x-text="error"></span></div>
+          <div class="found-banner" x-show="notice" x-cloak><span aria-hidden="true">✅</span><div x-text="notice"></div></div>
 
           <template x-if="book">
             <div>

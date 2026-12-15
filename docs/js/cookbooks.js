@@ -33,6 +33,70 @@ export async function openPdf(bytes) {
   return PDFDocument.load(bytes, { ignoreEncryption: true });
 }
 
+/** Photos are shrunk to this many pixels on their longest side: plenty for a phone screen. */
+export const SHRINK_EDGE = 1600;
+export const SHRINK_QUALITY = 0.7;
+/** Photos smaller than this are left alone; shrinking them saves next to nothing. */
+export const SHRINK_MIN_BYTES = 100 * 1024;
+
+const isJpegFilter = (filter, PDFName, PDFArray) => {
+  if (filter === PDFName.of('DCTDecode')) return true;
+  return filter instanceof PDFArray && filter.size() === 1 && filter.get(0) === PDFName.of('DCTDecode');
+};
+
+/**
+ * Shrink the photos in a book so it fits in storage: each JPEG photo is scaled
+ * down to SHRINK_EDGE pixels on its longest side and saved again at
+ * SHRINK_QUALITY. Text and drawings are left exactly as they are. Photos stored
+ * any other way, and ones a browser can't open, are left alone too. Changes
+ * `doc` in place; save it afterwards. Returns how many photos were shrunk.
+ * Browser only (it draws on a canvas).
+ */
+export async function shrinkPdf(doc, { edge = SHRINK_EDGE, quality = SHRINK_QUALITY, minBytes = SHRINK_MIN_BYTES, onProgress } = {}) {
+  const { PDFName, PDFArray, PDFRawStream, PDFNumber } = await pdfLib();
+  const name = (s) => PDFName.of(s);
+  const photos = doc.context.enumerateIndirectObjects().filter(([, obj]) => obj instanceof PDFRawStream
+    && obj.dict.get(name('Subtype')) === name('Image')
+    && isJpegFilter(obj.dict.get(name('Filter')), PDFName, PDFArray)
+    && obj.contents.length >= minBytes);
+  let shrunk = 0;
+  for (const [i, [ref, obj]] of photos.entries()) {
+    onProgress?.(i + 1, photos.length);
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(new Blob([obj.contents], { type: 'image/jpeg' }));
+    } catch (_) {
+      continue;   // a JPEG this browser can't open stays as it is
+    }
+    const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
+    const w = Math.max(1, Math.round(bitmap.width * scale));
+    const h = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, w, h);
+    bitmap.close();
+    const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', quality));
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    if (bytes.length >= obj.contents.length) continue;
+    // The browser hands back RGB whatever the photo was (CMYK, grey, a colour
+    // profile), so the old colour settings go with the old pixels. A soft mask
+    // is its own image and still lines up, as PDF stretches it to fit.
+    const dict = { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode' };
+    const smask = obj.dict.get(name('SMask'));
+    if (smask) dict.SMask = smask;
+    const replacement = doc.context.stream(bytes, dict);
+    replacement.dict.set(name('Length'), PDFNumber.of(bytes.length));
+    doc.context.assign(ref, replacement);
+    shrunk += 1;
+  }
+  return shrunk;
+}
+
+/** A size in MB, to one decimal place. */
+export function megabytes(bytes) {
+  return (Math.round(bytes / 1024 / 1024 * 10) / 10).toString();
+}
+
 /** A new PDF of just these pages (1-based), in order. */
 export async function cutPages(doc, pages) {
   const { PDFDocument } = await pdfLib();

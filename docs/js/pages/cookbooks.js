@@ -12,7 +12,7 @@
 import { supabase } from '../supabase.js';
 import { blobToBase64, invokeFunction } from '../reading.js';
 import {
-  BUCKET, MAX_BYTES, openPdf, nextPages, addFound, makeRecipeLink, titleFromFile, progressLabel, filterRecipes,
+  BUCKET, MAX_BYTES, openPdf, shrinkPdf, megabytes, nextPages, addFound, makeRecipeLink, titleFromFile, progressLabel, filterRecipes,
 } from '../cookbooks.js';
 
 const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
@@ -27,6 +27,8 @@ window.cookbooksPage = function cookbooksPage() {
     search: '',
     page: '',            // "Make a recipe from page …"
     uploading: false,
+    uploadStep: '',      // what the upload is doing, shown in the drop zone
+    notice: '',          // "Shrunk from 82 MB to 31 MB to fit."
     finding: false,
     error: '',
     loading: true,
@@ -71,8 +73,8 @@ window.cookbooksPage = function cookbooksPage() {
       if (!file || this.uploading) return;
       this.error = '';
       if (!isPdf(file)) { this.error = 'Please pick a PDF file.'; return; }
-      if (file.size > MAX_BYTES) { this.error = 'That PDF is over 50 MB, the most that can be stored. Try a compressed copy of it.'; return; }
       this.uploading = true;
+      this.uploadStep = 'Uploading…';
       try {
         let doc;
         try {
@@ -81,9 +83,23 @@ window.cookbooksPage = function cookbooksPage() {
           this.error = "That file couldn't be opened as a PDF.";
           return;
         }
+        // Over the storage limit: shrink its photos to fit, keeping the text as it is.
+        let upload = file;
+        if (file.size > MAX_BYTES) {
+          this.uploadStep = 'Shrinking the photos to fit…';
+          await shrinkPdf(doc, { onProgress: (n, total) => { this.uploadStep = `Shrinking the photos to fit… ${n} of ${total}`; } });
+          const bytes = await doc.save();
+          if (bytes.length > MAX_BYTES) {
+            this.error = `Even with its photos shrunk, that book is ${megabytes(bytes.length)} MB, over the 50 MB that can be stored.`;
+            return;
+          }
+          upload = new Blob([bytes], { type: 'application/pdf' });
+          this.notice = `Shrunk from ${megabytes(file.size)} MB to ${megabytes(bytes.length)} MB to fit.`;
+          this.uploadStep = 'Uploading…';
+        }
         const id = crypto.randomUUID();
         const path = `${id}.pdf`;
-        const { error: ue } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: 'application/pdf' });
+        const { error: ue } = await supabase.storage.from(BUCKET).upload(path, upload, { contentType: 'application/pdf' });
         if (ue) { this.error = "Couldn't upload that book: " + ue.message; return; }
         const row = { id, title: titleFromFile(file.name), file_path: path, page_count: doc.getPageCount() };
         const { error: ie } = await supabase.from('cookbooks').insert(row);
