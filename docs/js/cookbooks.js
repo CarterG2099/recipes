@@ -20,10 +20,10 @@ export const MAX_BYTES = 50 * 1024 * 1024;
 
 /**
  * Pages per chunk the server reads at once. Gemini can take up to 20 MB in a
- * request, but a big one can run past the function's 150-second limit, so
- * chunks are kept small.
+ * request, but it is slow on PDFs: five cookbook pages ran past the reader's
+ * 110 seconds, while three took about 20.
  */
-export const CHUNK_PAGES = 5;
+export const CHUNK_PAGES = 3;
 export const CHUNK_BYTES = 8 * 1024 * 1024;
 
 /** Pages read for a recipe, at most: one that runs longer is rare in a cookbook. */

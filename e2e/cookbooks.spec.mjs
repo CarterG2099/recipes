@@ -56,13 +56,16 @@ test('cookbooks: an uploaded book is stored a page at a time and queued in chunk
   expect(calls.bookUploads[0].name).toBe(`${insert.id}.pdf`);
   await expect(page).toHaveURL(`${ORIGIN}/cookbooks.html?book=${insert.id}`);
 
-  // Five pages a chunk, each starting on the last one's final page.
+  // Three pages a chunk, each starting on the last one's final page.
   expect(calls.chunkInserts).toEqual([
-    { cookbook_id: insert.id, from_page: 1, to_page: 5 },
-    { cookbook_id: insert.id, from_page: 5, to_page: 9 },
-    { cookbook_id: insert.id, from_page: 9, to_page: 12 },
+    { cookbook_id: insert.id, from_page: 1, to_page: 3 },
+    { cookbook_id: insert.id, from_page: 3, to_page: 5 },
+    { cookbook_id: insert.id, from_page: 5, to_page: 7 },
+    { cookbook_id: insert.id, from_page: 7, to_page: 9 },
+    { cookbook_id: insert.id, from_page: 9, to_page: 11 },
+    { cookbook_id: insert.id, from_page: 11, to_page: 12 },
   ]);
-  expect(pageUploads(calls, insert.id)).toEqual([1, 2, 3, 4, 5, 5, 6, 7, 8, 9, 9, 10, 11, 12]);
+  expect(pageUploads(calls, insert.id)).toEqual([1, 2, 3, 3, 4, 5, 5, 6, 7, 7, 8, 9, 9, 10, 11, 11, 12]);
   const pageFile = calls.db.bookFiles[`${insert.id}/p/7.pdf`];
   expect(await pagesIn(Buffer.from(pageFile).toString('base64')), 'each page is its own PDF').toEqual([7]);
   expect(calls.bookUploads.slice(1).every((u) => u.upsert), 'a page cut short can be stored again').toBe(true);
@@ -133,9 +136,9 @@ test('cookbooks: each page of a book whose pages share one bundle of photos is s
   await page.locator('input[x-ref="bookPick"]').setInputFiles({ name: 'Fit Foodie.pdf', mimeType: 'application/pdf', buffer: book });
   await expect(page.locator('.book-progress > span:visible')).toContainText('in the background');
   const pages = calls.bookUploads.slice(1);
-  expect(pages).toHaveLength(9);   // 8 pages, page 5 twice (it starts the second chunk)
+  expect(pages).toHaveLength(11);   // 8 pages, and pages 3, 5 and 7 again (each starts the next chunk)
   for (const p of pages) expect(p.size, p.name).toBeLessThan(300_000);
-  expect(calls.chunkInserts.map((c) => [c.from_page, c.to_page])).toEqual([[1, 5], [5, 8]]);
+  expect(calls.chunkInserts.map((c) => [c.from_page, c.to_page])).toEqual([[1, 3], [3, 5], [5, 7], [7, 8]]);
 });
 
 test('cookbooks: a page still too big on its own is skipped and noted, and the chunks go around it', async ({ page }) => {
@@ -185,15 +188,15 @@ test('cookbooks: a book part queued before leaves the old folder alone', async (
     chunks: [{ cookbook_id: 'b-1', from_page: 1, to_page: 5 }],
   });
   await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
-  await expect.poll(() => calls.chunkInserts.length).toBe(2);
+  await expect.poll(() => calls.chunkInserts.length).toBe(4);
   expect(calls.bookRemovals).toEqual([]);
 });
 
 test('cookbooks: a book part read before carries on from where it got to', async ({ page }) => {
   const calls = await setUp(page, { cookbooks: [{ ...BOOK, read_through: 4, recipes: [] }], bookFiles: { 'b-1.pdf': await bookPdf(23) } });
   await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
-  await expect.poll(() => calls.chunkInserts.length).toBe(5);
-  expect(calls.chunkInserts.map((c) => [c.from_page, c.to_page])).toEqual([[4, 8], [8, 12], [12, 16], [16, 20], [20, 23]]);
+  await expect.poll(() => calls.chunkInserts.length).toBe(10);
+  expect(calls.chunkInserts.map((c) => [c.from_page, c.to_page])).toEqual([[4, 6], [6, 8], [8, 10], [10, 12], [12, 14], [14, 16], [16, 18], [18, 20], [20, 22], [22, 23]]);
   expect(pageUploads(calls, 'b-1')[0], 'its last page read is read again with the next').toBe(4);
   expect(calls.bookDownloads).toEqual(['b-1.pdf']);
 });
@@ -211,7 +214,7 @@ test('cookbooks: queueing that stops says so, and "Try again" carries on from th
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('alert')).toBeHidden();
   await expect(page.locator('.book-progress > span:visible')).toContainText('in the background');
-  expect(calls.chunkInserts.map((c) => [c.from_page, c.to_page])).toEqual([[5, 9], [9, 12]]);
+  expect(calls.chunkInserts.map((c) => [c.from_page, c.to_page])).toEqual([[5, 7], [7, 9], [9, 11], [11, 12]]);
   expect(calls.bookDownloads, 'downloaded once').toEqual(['b-1.pdf']);
 });
 

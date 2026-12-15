@@ -94,14 +94,14 @@ test('a page cut from a book whose pages share one bundle of photos keeps only i
   assert.equal(after.lookup(PDFName.of('XObject'), PDFDict).keys().length, 7);
 });
 
-test('pages are taken five at a time, each page on its own, stopping at the end or the size cap', async () => {
+test('pages are taken three at a time, each page on its own, stopping at the end or the size cap', async () => {
   const doc = await openPdf(await book(23));
   const first = await nextPages(doc, 1);
-  assert.equal(CHUNK_PAGES, 5);
-  assert.deepEqual(first.map((p) => p.page), [1, 2, 3, 4, 5]);
-  assert.deepEqual(await widths(first[3].bytes), [4], 'each page is its own PDF');
-  assert.deepEqual((await nextPages(doc, 21)).map((p) => p.page), [21, 22, 23], 'the end of the book');
-  assert.deepEqual((await nextPages(doc, 5, { pages: 3 })).map((p) => p.page), [5, 6, 7]);
+  assert.equal(CHUNK_PAGES, 3);
+  assert.deepEqual(first.map((p) => p.page), [1, 2, 3]);
+  assert.deepEqual(await widths(first[2].bytes), [3], 'each page is its own PDF');
+  assert.deepEqual((await nextPages(doc, 22)).map((p) => p.page), [22, 23], 'the end of the book');
+  assert.deepEqual((await nextPages(doc, 5, { pages: 5 })).map((p) => p.page), [5, 6, 7, 8, 9]);
 
   const one = first[0].bytes.length;
   assert.deepEqual((await nextPages(doc, 1, { maxBytes: one * 2.5 })).map((p) => p.page), [1, 2], 'stops before going over');
@@ -111,9 +111,9 @@ test('pages are taken five at a time, each page on its own, stopping at the end 
 test('each chunk starts on the page the last one ended on', async () => {
   const doc = await openPdf(await book(12));
   const pages = async (last) => (await nextChunk(doc, last)).map((p) => p.page);
-  assert.deepEqual(await pages(0), [1, 2, 3, 4, 5], 'the first chunk starts at the beginning');
-  assert.deepEqual(await pages(5), [5, 6, 7, 8, 9]);
-  assert.deepEqual(await pages(9), [9, 10, 11, 12]);
+  assert.deepEqual(await pages(0), [1, 2, 3], 'the first chunk starts at the beginning');
+  assert.deepEqual(await pages(3), [3, 4, 5]);
+  assert.deepEqual(await pages(9), [9, 10, 11]);
   assert.deepEqual(await pages(11), [11, 12]);
   assert.deepEqual(await pages(12), [12], 'the last page alone');
 });
