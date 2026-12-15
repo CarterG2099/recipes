@@ -83,7 +83,15 @@
       <!-- One book -->
       <template x-if="bookId">
         <div>
-          <h1 class="wizard-title" x-text="book ? `📖 ${book.title}` : '📖'"></h1>
+          <div class="book-title" x-show="renaming === null">
+            <h1 class="wizard-title" x-text="book ? `📖 ${book.title}` : '📖'"></h1>
+            <button type="button" class="row-remove" x-show="book" @click="startRename()" aria-label="Rename this cookbook">✏️</button>
+          </div>
+          <form class="price-edit book-rename" x-show="renaming !== null" x-cloak @submit.prevent="saveRename()">
+            <input class="input" x-ref="renameBox" x-model="renaming" aria-label="Cookbook name" @keydown.escape="renaming = null">
+            <button type="button" class="btn-soft btn-soft--sm" @click="renaming = null">Cancel</button>
+            <button type="submit" class="btn-soft btn-soft--sm">Save</button>
+          </form>
           <div class="step-error" x-show="error" role="alert"><span x-text="error"></span></div>
           <div class="found-banner" x-show="notice" x-cloak><span aria-hidden="true">✅</span><div x-text="notice"></div></div>
 
