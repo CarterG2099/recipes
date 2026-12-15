@@ -101,13 +101,91 @@ export function megabytes(bytes) {
   return (Math.round(bytes / 1024 / 1024 * 10) / 10).toString();
 }
 
-/** A new PDF of just these pages (1-based), in order. */
+/**
+ * A new PDF of just these pages (1-based), in order, with only what they show.
+ * Some books keep every photo in one bundle that all their pages point to, so a
+ * page copied as it is carries the whole book with it (a 27 MB book gave 27 MB
+ * pages). The book itself is left as it was.
+ */
 export async function cutPages(doc, pages) {
-  const { PDFDocument } = await pdfLib();
-  const out = await PDFDocument.create();
-  const copied = await out.copyPages(doc, pages.map((p) => p - 1));
-  for (const page of copied) out.addPage(page);
-  return out.save();
+  const lib = await pdfLib();
+  const undo = [];
+  const seen = new Set();
+  try {
+    for (const p of pages) {
+      const { node } = doc.getPage(p - 1);
+      // Resources() also finds resources the page takes from the book's page tree.
+      trimResources(lib, doc.context, node, node.Resources(), instructions(lib, doc.context, node.Contents()), undo, seen);
+    }
+    const out = await lib.PDFDocument.create();
+    const copied = await out.copyPages(doc, pages.map((p) => p - 1));
+    for (const page of copied) out.addPage(page);
+    return await out.save();
+  } finally {
+    for (const step of undo.reverse()) step();
+  }
+}
+
+const NAME = String.raw`([^\s/\[\]()<>{}%]+)`;
+/** How a page's drawing instructions use photos and drawings (/Im3 Do) and fonts (/F1 12 Tf). */
+const USES = { XObject: new RegExp(String.raw`/${NAME}\s+Do\b`, 'g'), Font: new RegExp(String.raw`/${NAME}\s+[-+\d.]+\s+Tf\b`, 'g') };
+const unescapeName = (s) => s.replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+
+/** A page's or drawing's instructions as text, or null when they can't be read. */
+function instructions(lib, context, contents) {
+  const streams = [];
+  const add = (obj) => {
+    const o = context.lookup(obj);
+    if (o instanceof lib.PDFArray) o.asArray().forEach(add);
+    else if (o) streams.push(o);
+  };
+  add(contents);
+  let text = '';
+  for (const s of streams) {
+    let bytes;
+    try {
+      bytes = s instanceof lib.PDFRawStream ? lib.decodePDFRawStream(s).decode() : s.getContents();
+    } catch (_) {
+      return null;
+    }
+    for (let i = 0; i < bytes.length; i += 8192) text += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    text += '\n';
+  }
+  return text;
+}
+
+/**
+ * Point `owner` (a page, or a drawing on it) at a copy of its resources with
+ * only the photos, drawings and fonts its instructions use, looking inside the
+ * drawings it uses too. `undo` collects how to put each one back.
+ */
+function trimResources(lib, context, owner, resources, text, undo, seen) {
+  const { PDFName, PDFDict, PDFStream } = lib;
+  const key = PDFName.of('Resources');
+  if (!resources || text === null) return;
+  const trimmed = resources.clone(context);
+  for (const [kind, uses] of Object.entries(USES)) {
+    const all = resources.lookupMaybe(PDFName.of(kind), PDFDict);
+    if (!all) continue;
+    const kept = context.obj({});
+    for (const [, raw] of text.matchAll(uses)) {
+      const name = PDFName.of(unescapeName(raw));
+      const ref = all.get(name);
+      if (!ref) continue;
+      kept.set(name, ref);
+      const form = context.lookup(ref);
+      if (kind === 'XObject' && form instanceof PDFStream && !seen.has(form)
+          && form.dict.get(PDFName.of('Subtype')) === PDFName.of('Form')) {
+        seen.add(form);
+        const own = context.lookupMaybe(form.dict.get(key), PDFDict);
+        trimResources(lib, context, form.dict, own, instructions(lib, context, ref), undo, seen);
+      }
+    }
+    trimmed.set(PDFName.of(kind), kept);
+  }
+  const before = owner.get(key);
+  owner.set(key, trimmed);
+  undo.push(() => (before ? owner.set(key, before) : owner.delete(key)));
 }
 
 /**
@@ -140,7 +218,7 @@ export async function nextChunk(doc, last, sizes) {
 }
 
 /** Where a page of a book is kept while it waits to be read (read-cookbooks has the same). */
-export const pagePath = (bookId, page) => `${bookId}/pages/${page}.pdf`;
+export const pagePath = (bookId, page) => `${bookId}/p/${page}.pdf`;
 
 /**
  * The pages to read for the recipe starting on `page`: up to the page before

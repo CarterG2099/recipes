@@ -135,7 +135,7 @@ test('cookbook shrink: a book over 50 MB is shrunk, uploaded, and looked through
   expect(calls.chunkInserts.at(-1).to_page).toBe(pageCount);
   const pages = calls.bookUploads.slice(1).map((u) => Number(u.name.match(/(\d+)\.pdf$/)[1]));
   expect([...new Set(pages)]).toEqual(Array.from({ length: pageCount }, (_, i) => i + 1));
-  expect(calls.bookUploads.slice(1).every((u) => u.name.startsWith(`${id}/pages/`) && u.size < 50 * MB)).toBe(true);
+  expect(calls.bookUploads.slice(1).every((u) => u.name.startsWith(`${id}/p/`) && u.size < 50 * MB)).toBe(true);
   expect(calls.bookDownloads).toEqual([]);
 });
 

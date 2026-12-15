@@ -171,6 +171,10 @@ export async function setUp(page, {
     }
     if (pathname === '/rest/v1/cookbook_chunks') {
       const bookIs = (searchParams.get('cookbook_id') || '').replace(/^eq\./, '');
+      if (req.method() === 'HEAD') {
+        const n = db.chunks.filter((c) => c.cookbook_id === bookIs).length;
+        return route.fulfill({ status: 200, headers: { ...cors, 'access-control-expose-headers': 'content-range', 'content-range': `*/${n}` }, body: '' });
+      }
       if (req.method() === 'GET') {
         const rows = db.chunks.filter((c) => c.cookbook_id === bookIs).sort((a, b) => b.to_page - a.to_page);
         return json(route, rows.slice(0, 1).map((c) => ({ to_page: c.to_page })));

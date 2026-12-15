@@ -13,12 +13,16 @@
 
 import { supabase } from '../supabase.js';
 import {
-  BUCKET, MAX_BYTES, openPdf, shrinkPdf, megabytes, nextChunk, pagePath, makeRecipeLink, titleFromFile, progressLabel, filterRecipes,
+  BUCKET, MAX_BYTES, CHUNK_BYTES, openPdf, shrinkPdf, megabytes, nextChunk, pagePath, makeRecipeLink, titleFromFile, progressLabel, filterRecipes,
 } from '../cookbooks.js';
 
 const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 const COLUMNS = 'id, title, file_path, page_count, read_through, recipes, skipped, created_at';
 const REFRESH_MS = 30_000;   // how often an open book being read checks for progress
+
+// The open book's PDF, once it has been loaded here. Kept out of the page's
+// state: Alpine would wrap it, and pdf-lib then can't find its own objects.
+let openDoc = null;
 
 window.cookbooksPage = function cookbooksPage() {
   return {
@@ -36,7 +40,6 @@ window.cookbooksPage = function cookbooksPage() {
     queued: 0,           // the last page queued to be read
     error: '',
     loading: true,
-    _doc: null,          // the open book's PDF, once it has been loaded here
     _watch: null,
 
     bookId: new URLSearchParams(window.location.search).get('book'),
@@ -125,7 +128,7 @@ window.cookbooksPage = function cookbooksPage() {
         this.books = [];
         await this.openBook(id);
         this.bookId = id;
-        this._doc = doc;
+        openDoc = doc;
       } finally {
         this.uploading = false;
       }
@@ -150,13 +153,27 @@ window.cookbooksPage = function cookbooksPage() {
         this.queued = Math.max(book.read_through, lastChunk?.[0]?.to_page ?? 0);
         if (this.queued >= book.page_count) return;
         this.preparing = true;
-        if (!this._doc) {
+        if (!lastChunk?.length) {
+          // Pages first went under pages/, each as big as the whole book for
+          // some books; clear any left from then.
+          const old = Array.from({ length: book.page_count }, (_, i) => `${book.id}/pages/${i + 1}.pdf`);
+          const { error } = await supabase.storage.from(BUCKET).remove(old);
+          if (error) throw error;
+        }
+        if (!openDoc) {
           const { data: file, error } = await supabase.storage.from(BUCKET).download(book.file_path);
           if (error) throw error;
-          this._doc = await openPdf(new Uint8Array(await file.arrayBuffer()));
+          openDoc = await openPdf(new Uint8Array(await file.arrayBuffer()));
         }
         while (this.queued < book.page_count) {
-          const pages = await nextChunk(this._doc, this.queued);
+          const pages = await nextChunk(openDoc, this.queued);
+          if (pages[0].bytes.length > CHUNK_BYTES) {
+            // Still too big for Gemini on its own: note it and move on. (A page
+            // this big always comes alone, and the next chunk starts after it.)
+            await this.skipPage(book, pages[0].page);
+            this.queued = pages[0].page;
+            continue;
+          }
           for (const p of pages) {
             const { error } = await supabase.storage.from(BUCKET)
               .upload(pagePath(book.id, p.page), new Blob([p.bytes], { type: 'application/pdf' }), { contentType: 'application/pdf', upsert: true });
@@ -174,6 +191,24 @@ window.cookbooksPage = function cookbooksPage() {
         this.preparing = false;
         this._preparing = false;
       }
+    },
+
+    /**
+     * Note a page that can't be read, so the book lists it. When it is the last
+     * page and nothing is left to read, the book is done.
+     */
+    async skipPage(book, page) {
+      const change = {};
+      if (!book.skipped?.some((s) => s.from <= page && page <= s.to)) change.skipped = [...(book.skipped ?? []), { from: page, to: page }];
+      if (page === book.page_count) {
+        const { count, error } = await supabase.from('cookbook_chunks').select('id', { count: 'exact', head: true }).eq('cookbook_id', book.id);
+        if (error) throw error;
+        if (!count) change.read_through = page;
+      }
+      if (!Object.keys(change).length) return;
+      const { error } = await supabase.from('cookbooks').update(change).eq('id', book.id);
+      if (error) throw error;
+      Object.assign(book, change);
     },
 
     /** While the open book is being read, check on it now and then. */

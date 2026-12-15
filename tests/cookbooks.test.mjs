@@ -30,6 +30,70 @@ test('a book opens and gives back just the pages asked for, in order', async () 
   await assert.rejects(openPdf(new TextEncoder().encode('not a pdf')));
 });
 
+/**
+ * A book built like Fit Foodie: one bundle of photos (and fonts) that every
+ * page points to, though each page shows only its own photo. Page 2 shows its
+ * photo inside a drawing whose own resources are the whole bundle too. Every
+ * photo is PHOTO_BYTES of raw pixels, so sizes show which photos came along.
+ */
+const PHOTO_BYTES = 256 * 256 * 3;
+async function bundledBook(pages = 6) {
+  const lib = await import('../docs/js/vendor/pdf-lib.esm.min.js');
+  const { PDFName } = lib;
+  const doc = await PDFDocument.create();
+  const ctx = doc.context;
+  const photos = {};
+  for (let n = 1; n <= pages; n++) {
+    const pixels = new Uint8Array(PHOTO_BYTES).map((_, i) => (i * 31 + n * 97) % 251);
+    photos[`Im${n}`] = ctx.register(ctx.stream(pixels, { Type: 'XObject', Subtype: 'Image', Width: 256, Height: 256, ColorSpace: 'DeviceRGB', BitsPerComponent: 8 }));
+  }
+  const bigFont = ctx.register(ctx.stream(new Uint8Array(PHOTO_BYTES), {}));
+  const fonts = {
+    F1: ctx.register(ctx.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica' })),
+    F2: ctx.register(ctx.obj({ Type: 'Font', Subtype: 'TrueType', BaseFont: 'Fancy', FontDescriptor: ctx.obj({ FontFile2: bigFont }) })),
+  };
+  const xobjects = ctx.obj(photos);
+  const bundle = ctx.register(ctx.obj({ XObject: xobjects, Font: ctx.obj(fonts) }));
+  const form = ctx.register(ctx.stream('q 100 0 0 100 0 0 cm /Im2 Do Q', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 300, 300], Resources: bundle }));
+  xobjects.set(PDFName.of('Fm2'), form);
+  for (let n = 1; n <= pages; n++) {
+    const page = doc.addPage([200 + n, 300]);
+    const draw = n === 2 ? '/Fm2 Do' : `/Im${n} Do`;
+    page.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(`q 100 0 0 100 0 0 cm ${draw} Q BT /F1 12 Tf (Page ${n}) Tj ET`)));
+    page.node.set(PDFName.of('Resources'), bundle);
+  }
+  return doc.save();
+}
+
+test('a page cut from a book whose pages share one bundle of photos keeps only its own', async () => {
+  const doc = await openPdf(await bundledBook(6));
+  const whole = (await doc.save()).length;
+  assert.ok(whole > PHOTO_BYTES * 6 + PHOTO_BYTES, 'the book holds all six photos and the big font');
+
+  const one = await cutPages(doc, [4]);
+  assert.ok(one.length > PHOTO_BYTES && one.length < PHOTO_BYTES * 1.5, `page 4 holds one photo, not the bundle (${one.length} bytes)`);
+  assert.deepEqual(await widths(one), [4]);
+  const copy = (await PDFDocument.load(one)).getPage(0).node;
+  const { PDFName, PDFDict } = await import('../docs/js/vendor/pdf-lib.esm.min.js');
+  const res = copy.Resources();
+  assert.deepEqual(res.lookup(PDFName.of('XObject'), PDFDict).keys().map(String), ['/Im4'], 'the photo it draws');
+  assert.deepEqual(res.lookup(PDFName.of('Font'), PDFDict).keys().map(String), ['/F1'], 'the font it writes with, not the big one');
+
+  // Through a drawing that itself points at the whole bundle.
+  const two = await cutPages(doc, [2]);
+  assert.ok(two.length > PHOTO_BYTES && two.length < PHOTO_BYTES * 1.5, `page 2 holds its one photo (${two.length} bytes)`);
+
+  // Several pages at once (as "Make this one" cuts them) hold just their photos.
+  const three = await cutPages(doc, [3, 4, 5]);
+  assert.ok(three.length > PHOTO_BYTES * 3 && three.length < PHOTO_BYTES * 3.5, `three pages, three photos (${three.length} bytes)`);
+  assert.deepEqual(await widths(three), [3, 4, 5]);
+
+  // The book itself is left as it was.
+  assert.equal((await doc.save()).length, whole);
+  const after = doc.getPage(0).node.Resources();
+  assert.equal(after.lookup(PDFName.of('XObject'), PDFDict).keys().length, 7);
+});
+
 test('pages are taken five at a time, each page on its own, stopping at the end or the size cap', async () => {
   const doc = await openPdf(await book(23));
   const first = await nextPages(doc, 1);
@@ -65,7 +129,7 @@ test('when pages are too big to share a chunk, the next chunk moves on instead o
 });
 
 test('a page is kept at the same place by the page and the server', () => {
-  assert.equal(pagePath('b-1', 7), 'b-1/pages/7.pdf');
+  assert.equal(pagePath('b-1', 7), 'b-1/p/7.pdf');
   assert.equal(serverPagePath('b-1', 7), pagePath('b-1', 7));
 });
 

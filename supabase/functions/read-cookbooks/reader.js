@@ -25,7 +25,7 @@ export const CONTENTS_PROMPT =
   "Use {\"recipes\": []} when none start on these pages.";
 
 /** Where a page of a book is kept while it waits to be read. */
-export const pagePath = (bookId, page) => `${bookId}/pages/${page}.pdf`;
+export const pagePath = (bookId, page) => `${bookId}/p/${page}.pdf`;
 
 /** The request parts for listing recipes: the prompt, then each page's label and PDF. */
 export function contentsParts(pages) {
