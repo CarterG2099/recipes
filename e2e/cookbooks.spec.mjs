@@ -185,3 +185,33 @@ test('cookbooks: deleting a book removes its PDF and its row', async ({ page }) 
   expect(calls.cookbookWrites).toEqual([{ delete: 'b-1' }]);
   expect(calls.bookRemovals).toEqual(['b-1.pdf']);
 });
+
+test('cookbooks: a book can be renamed, and the new name is kept', async ({ page }) => {
+  const calls = await setUp(page, { cookbooks: [BOOK] });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+  const box = page.getByRole('textbox', { name: 'Cookbook name' });
+
+  // Cancel leaves it as it was.
+  await page.getByRole('button', { name: 'Rename this cookbook' }).click();
+  await expect(box).toHaveValue('High Protein Meals');
+  await box.fill('Something else');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('heading', { name: '📖 High Protein Meals' })).toBeVisible();
+
+  // An empty name is refused.
+  await page.getByRole('button', { name: 'Rename this cookbook' }).click();
+  await box.fill('   ');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Give the cookbook a name.');
+  expect(calls.cookbookWrites).toEqual([]);
+
+  await box.fill('  Anabolic Cookbook Vol. 2 ');
+  await box.press('Enter');
+  await expect(page.getByRole('heading', { name: '📖 Anabolic Cookbook Vol. 2' })).toBeVisible();
+  await expect(page.getByRole('alert')).toBeHidden();
+  await expect(page).toHaveTitle("Anabolic Cookbook Vol. 2 — Mom's Kitchen");
+  expect(calls.cookbookWrites).toEqual([{ update: 'b-1', title: 'Anabolic Cookbook Vol. 2' }]);
+
+  await page.goto(`${ORIGIN}/cookbooks.html`);
+  await expect(page.locator('.book-row')).toContainText('Anabolic Cookbook Vol. 2');
+});

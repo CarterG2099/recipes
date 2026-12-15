@@ -161,6 +161,26 @@ window.cookbooksPage = function cookbooksPage() {
       window.location.href = makeRecipeLink(this.book, page);
     },
 
+    // ── renaming ──
+    renaming: null,      // the name being typed while the open book is renamed
+
+    startRename() {
+      this.renaming = this.book.title;
+      this.$nextTick(() => this.$refs.renameBox.select());
+    },
+
+    async saveRename() {
+      const title = this.renaming.trim();
+      if (!title) { this.error = 'Give the cookbook a name.'; return; }
+      if (title === this.book.title) { this.renaming = null; return; }
+      const { error } = await supabase.from('cookbooks').update({ title }).eq('id', this.book.id);
+      if (error) { this.error = "Couldn't rename it: " + error.message; return; }
+      this.book.title = title;
+      document.title = `${title} — Mom's Kitchen`;
+      this.renaming = null;
+      this.error = '';
+    },
+
     async deleteBook() {
       if (!confirm(`Delete "${this.book.title}"? The PDF and its list of recipes go; recipes you've already made from it stay.`)) return;
       const { error } = await supabase.from('cookbooks').delete().eq('id', this.book.id);
