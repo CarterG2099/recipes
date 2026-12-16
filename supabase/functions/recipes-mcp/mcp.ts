@@ -15,6 +15,7 @@ export const INSTRUCTIONS = [
   "Ingredients and instructions are lists of plain lines, in order.",
   "Confirm with the person before adding or changing a recipe, and say what changed.",
   "Recipes added or with changed ingredients here are marked for review on the site, where saving them once fills in what Plates needs for shopping lists.",
+  "For grocery prices, list_prices shows what is on record and how old it is; look up current prices yourself, then save each with save_price, with store \"Estimate\" when guessing rather than finding a real price.",
 ].join(" ");
 
 // deno-lint-ignore no-explicit-any
