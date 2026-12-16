@@ -19,7 +19,18 @@ export function fakeDb(tables, { canWrite = () => true } = {}) {
     let columns = null;
     const pick = (r) => (columns ? Object.fromEntries(columns.map((c) => [c, r[c]])) : { ...r });
 
-    const like = (pattern) => new RegExp(`^${pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*')}$`, 'is');
+    // % and _ are wildcards; a backslash makes the next character plain, as in Postgres.
+    const like = (pattern) => {
+      let re = '';
+      for (let i = 0; i < pattern.length; i++) {
+        const ch = pattern[i];
+        if (ch === '\\' && i + 1 < pattern.length) re += pattern[++i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        else if (ch === '%') re += '.*';
+        else if (ch === '_') re += '.';
+        else re += ch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      }
+      return new RegExp(`^${re}$`, 'is');
+    };
     const q = {
       select(cols = '*') {
         returning = true;
@@ -27,6 +38,9 @@ export function fakeDb(tables, { canWrite = () => true } = {}) {
         return q;
       },
       eq(c, v) { filters.push((r) => r[c] === v); return q; },
+      neq(c, v) { filters.push((r) => r[c] !== v); return q; },
+      lt(c, v) { filters.push((r) => r[c] != null && r[c] < v); return q; },
+      ilike(c, pattern) { const re = like(pattern); filters.push((r) => re.test(r[c] ?? '')); return q; },
       contains(c, vs) { filters.push((r) => vs.every((v) => (r[c] ?? []).includes(v))); return q; },
       or(expr) {
         const parts = expr.split(',').map((p) => {

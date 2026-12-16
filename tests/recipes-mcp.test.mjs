@@ -169,11 +169,146 @@ test('an update with nothing in it, or a blank title, is refused', async () => {
   assert.equal(db.writes.length, 0);
 });
 
+// ---- prices -----------------------------------------------------------------
+
+const daysAgo = (n) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+const TODAY = daysAgo(0);
+
+/** Aana's price book; the row rules have already narrowed it to her book. */
+function priceWorld({ editor = true } = {}) {
+  const tables = {
+    prices: [
+      { id: 1, name: 'Great Value Black Beans', size: '15 oz can', price: 0.98, store: 'Walmart', seen_on: daysAgo(40), ingredient_key: 'black beans', created_by: 'mom@example.com' },
+      { id: 2, name: 'Bananas', size: 'per lb', price: 0.5, store: 'Walmart', seen_on: daysAgo(3), ingredient_key: null, created_by: ME },
+      { id: 3, name: 'Saffron', size: '1 g', price: 12, store: 'Estimate', seen_on: daysAgo(90), ingredient_key: null, created_by: ME },
+      { id: 4, name: 'Bush\'s Black Beans', size: '16 oz can', price: 1.48, store: 'Walmart', seen_on: daysAgo(10), ingredient_key: null, created_by: ME },
+      { id: 5, name: '100% Juice', size: '64 oz', price: 3.12, store: 'Walmart', seen_on: daysAgo(5), ingredient_key: null, created_by: ME },
+    ],
+  };
+  const db = fakeDb(tables, { canWrite: () => editor });
+  return { tables, db, ctx: { db, me: ME } };
+}
+
+test('prices on record come oldest first, with how old each is', async () => {
+  const { ctx } = priceWorld();
+  const { prices, count } = await run('list_prices', {}, ctx);
+  assert.deepEqual(prices.map((p) => [p.id, p.days_old]), [[3, 90], [1, 40], [4, 10], [5, 5], [2, 3]]);
+  assert.equal(count, 5);
+  assert.deepEqual(Object.keys(prices[0]).sort(), ['days_old', 'id', 'ingredient_key', 'name', 'price', 'seen_on', 'size', 'store']);
+});
+
+test('prices narrow by words in the name, by age, and to a count', async () => {
+  const { ctx } = priceWorld();
+  assert.deepEqual((await run('list_prices', { query: 'black BEANS' }, ctx)).prices.map((p) => p.id), [1, 4]);
+  assert.deepEqual((await run('list_prices', { older_than_days: 10 }, ctx)).prices.map((p) => p.id), [3, 1]);
+  assert.deepEqual((await run('list_prices', { limit: 2 }, ctx)).prices.map((p) => p.id), [3, 1]);
+  assert.deepEqual((await run('list_prices', { query: '100%' }, ctx)).prices.map((p) => p.id), [5]);
+  assert.deepEqual((await run('list_prices', { query: '_' }, ctx)).prices, [], 'an underscore is a character, not any character');
+  await assert.rejects(run('list_prices', { older_than_days: -1 }, ctx), tools.Refusal);
+});
+
+test('a new price is added as the signed-in person, Walmart and today unless told', async () => {
+  const { ctx, db, tables } = priceWorld();
+  const out = await run('save_price', { name: '  Great Value Long Grain Rice ', size: '2 lb bag', price: 1.4449 }, ctx);
+  assert.equal(out.outcome, 'added');
+  const { id: _id, ...written } = db.writes[0].row;
+  assert.deepEqual(written, { name: 'Great Value Long Grain Rice', size: '2 lb bag', price: 1.44, store: 'Walmart', seen_on: TODAY, created_by: ME });
+  assert.equal('book' in written, false, "the database puts it in the person's own book");
+  assert.equal(tables.prices.length, 6);
+  assert.equal(out.price.price, 1.44);
+});
+
+test('the same item and size, in any case, is replaced rather than added again', async () => {
+  const { ctx, tables } = priceWorld();
+  const out = await run('save_price', { name: 'bananas', size: 'PER LB', price: 0.54 }, ctx);
+  assert.equal(out.outcome, `updated: was $0.50 on ${daysAgo(3)}`);
+  assert.equal(tables.prices.length, 5);
+  assert.deepEqual(tables.prices.find((p) => p.id === 2), {
+    id: 2, name: 'bananas', size: 'PER LB', price: 0.54, store: 'Walmart', seen_on: TODAY, ingredient_key: null, created_by: ME,
+  });
+  const same = await run('save_price', { name: 'Bananas', size: 'per lb', price: 0.54 }, ctx);
+  assert.equal(same.outcome, 'updated: same price, newer date');
+});
+
+test('another size of the same item is its own price', async () => {
+  const { ctx, tables } = priceWorld();
+  assert.equal((await run('save_price', { name: 'Bananas', size: 'each', price: 0.25 }, ctx)).outcome, 'added');
+  assert.equal((await run('save_price', { name: 'Bananas', price: 0.25 }, ctx)).outcome, 'added');
+  assert.equal(tables.prices.length, 7);
+  assert.equal((await run('save_price', { name: 'bananas', size: '', price: 0.3 }, ctx)).outcome.startsWith('updated'), true, 'no size matches no size');
+});
+
+test("a name's % and _ are taken as written when looking for the same item", async () => {
+  const { ctx, tables } = priceWorld();
+  assert.equal((await run('save_price', { name: '100_ Juice', size: '64 oz', price: 3 }, ctx)).outcome, 'added');
+  assert.equal(tables.prices.find((p) => p.id === 5).price, 3.12);
+});
+
+test('an older price leaves a newer one on record alone', async () => {
+  const { ctx, db, tables } = priceWorld();
+  const out = await run('save_price', { name: 'Bananas', size: 'per lb', price: 0.45, seen_on: daysAgo(4) }, ctx);
+  assert.equal(out.outcome, `kept: the price on record is from ${daysAgo(3)}, newer than ${daysAgo(4)}`);
+  assert.deepEqual(db.writes, []);
+  assert.equal(tables.prices.find((p) => p.id === 2).price, 0.5);
+  assert.equal(out.price.id, 2);
+});
+
+test("an estimate doesn't replace a real price, but a real price replaces an estimate", async () => {
+  const { ctx, db, tables } = priceWorld();
+  const guess = await run('save_price', { name: 'Bananas', size: 'per lb', price: 0.6, store: 'Estimate' }, ctx);
+  assert.equal(guess.outcome, 'kept: the price on record is a real Walmart price, not replaced by an estimate');
+  assert.deepEqual(db.writes, []);
+  assert.equal((await run('save_price', { name: 'Saffron', size: '1 g', price: 11, store: 'Estimate' }, ctx)).outcome.startsWith('updated'), true);
+  assert.equal((await run('save_price', { name: 'Saffron', size: '1 g', price: 9.97 }, ctx)).outcome.startsWith('updated'), true);
+  assert.deepEqual(tables.prices.find((p) => p.id === 3), {
+    id: 3, name: 'Saffron', size: '1 g', price: 9.97, store: 'Walmart', seen_on: TODAY, ingredient_key: null, created_by: ME,
+  });
+});
+
+test("linking a food keys it as Plates does and takes the link from the food's old price", async () => {
+  const { ctx, tables } = priceWorld();
+  const out = await run('save_price', { name: "Bush's Black Beans", size: '16 oz can', price: 1.5, ingredient_key: '  Black   BEANS ' }, ctx);
+  assert.equal(out.price.ingredient_key, 'black beans');
+  assert.equal(tables.prices.find((p) => p.id === 4).ingredient_key, 'black beans');
+  assert.equal(tables.prices.find((p) => p.id === 1).ingredient_key, null);
+  assert.equal(tools.ingredientKey('  Chicken\tBreast '), 'chicken breast');
+});
+
+test('a kept price can still be linked to a food', async () => {
+  const { ctx, tables } = priceWorld();
+  const out = await run('save_price', { name: 'Bananas', size: 'per lb', price: 0.45, seen_on: daysAgo(9), ingredient_key: 'banana' }, ctx);
+  assert.match(out.outcome, /^kept/);
+  assert.equal(tables.prices.find((p) => p.id === 2).ingredient_key, 'banana');
+});
+
+test('someone who is not an editor is told they cannot save prices', async () => {
+  const { ctx, tables } = priceWorld({ editor: false });
+  await assert.rejects(run('save_price', { name: 'Eggs', size: '12 ct', price: 2.5 }, ctx), { message: "Only the recipe site's editors can save prices." });
+  await assert.rejects(run('save_price', { name: 'Bananas', size: 'per lb', price: 0.6 }, ctx), { message: "Only the recipe site's editors can save prices." });
+  assert.equal(tables.prices.find((p) => p.id === 2).price, 0.5);
+});
+
+test('a bad price, date or name is refused before anything is written', async () => {
+  const { ctx, db } = priceWorld();
+  for (const args of [
+    { size: '1 lb', price: 1 },
+    { name: '  ', price: 1 },
+    { name: 'Eggs', price: -1 },
+    { name: 'Eggs', price: '2.50' },
+    { name: 'Eggs', price: Infinity },
+    { name: 'Eggs', price: 1, seen_on: '12/16/2026' },
+    { name: 'Eggs', price: 1, seen_on: '2026-02-31x' },
+    { name: 'Eggs', price: 1, seen_on: daysAgo(-2) },
+    { name: 'Eggs', price: 1, store: 7 },
+  ]) await assert.rejects(run('save_price', args, ctx), tools.Refusal, JSON.stringify(args));
+  assert.deepEqual(db.writes, []);
+});
+
 test('nothing can delete, and the writes say so', () => {
   assert.deepEqual(tools.TOOLS.map((t) => t.name),
-    ['search_recipes', 'list_tags', 'get_recipe', 'create_recipe', 'update_recipe']);
+    ['search_recipes', 'list_tags', 'get_recipe', 'create_recipe', 'update_recipe', 'list_prices', 'save_price']);
   for (const t of tools.TOOLS) {
-    assert.equal(t.annotations.readOnlyHint, !['create_recipe', 'update_recipe'].includes(t.name), t.name);
+    assert.equal(t.annotations.readOnlyHint, !['create_recipe', 'update_recipe', 'save_price'].includes(t.name), t.name);
     if (!t.annotations.readOnlyHint) assert.equal(t.annotations.destructiveHint, false);
   }
 });
@@ -186,7 +321,7 @@ test('initialize, tools/list and a notification', async () => {
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.equal(init.result.serverInfo.name, 'recipes');
   const list = await mcp.answer({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, ctx);
-  assert.equal(list.result.tools.length, 5);
+  assert.equal(list.result.tools.length, 7);
   assert.equal(list.result.tools[0].run, undefined);
   assert.equal(await mcp.answer({ jsonrpc: '2.0', method: 'notifications/initialized' }, ctx), null);
 });
@@ -227,5 +362,5 @@ test('the metadata names the shared sign-in server, and a good token is answered
   assert.deepEqual(meta.authorization_servers, ['https://ref.supabase.co/auth/v1']);
   const res = await http.handle(post({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'good'), deps(ctx));
   assert.equal(res.status, 200);
-  assert.equal((await res.json()).result.tools.length, 5);
+  assert.equal((await res.json()).result.tools.length, 7);
 });

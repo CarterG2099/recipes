@@ -105,6 +105,90 @@ function fields(args: Row, { creating }: { creating: boolean }): Row {
   return out;
 }
 
+// ---- prices -------------------------------------------------------------------
+
+const PRICE = "id, name, size, price, store, seen_on, ingredient_key";
+/** What a price is marked as when no real one was found. Plates keeps these apart. */
+export const ESTIMATE = "Estimate";
+const MAX_PRICE = 100_000;
+
+/** A food's name as Plates keys it (its measures.js ingredientKey), so a linked price feeds its costs. */
+export const ingredientKey = (name: string) => name.toLowerCase().trim().replace(/\s+/g, " ");
+
+/** Today as the database's current_date sees it. */
+const today = () => new Date().toISOString().slice(0, 10);
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+function money(v: unknown): number {
+  if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > MAX_PRICE) {
+    throw new Refusal("price must be a number of dollars, e.g. 2.48.");
+  }
+  return Math.round(v * 100) / 100;
+}
+
+function day(v: unknown): string {
+  if (v === undefined || v === null || v === "") return today();
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(v))) {
+    throw new Refusal("seen_on must be a date like 2026-12-16.");
+  }
+  if (v > today()) throw new Refusal("seen_on can't be in the future.");
+  return v;
+}
+
+/** The text for an exact, any-case ilike match: its wildcards and escapes taken literally. */
+const literally = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+/**
+ * Save one price to the signed-in person's price book. The same item at the
+ * same size (any case, as the book's unique index sees it) is one row: a newer
+ * price replaces it, the way a receipt does. An older one, or an estimate over
+ * a real price, leaves it as it is. Linking a food moves the link from any
+ * other price, as choosing a price on a recipe page does.
+ */
+async function savePrice(args: Row, { db, me }: Ctx) {
+  const name = text(args.name, "name", { required: true }) as string;
+  const size = text(args.size, "size") ?? null;
+  const price = money(args.price);
+  const store = text(args.store, "store") ?? "Walmart";
+  const seenOn = day(args.seen_on);
+  const food = text(args.ingredient_key, "ingredient_key");
+  const key = food ? ingredientKey(food) : null;
+
+  const same = (await rows(db.from("prices").select(PRICE).ilike("name", literally(name))))
+    .filter((p) => (p.size ?? "").toLowerCase() === (size ?? "").toLowerCase());
+  const old = same[0];
+  let saved: Row;
+  let outcome: string;
+  if (old && old.seen_on > seenOn) {
+    saved = old;
+    outcome = `kept: the price on record is from ${old.seen_on}, newer than ${seenOn}`;
+  } else if (old && store === ESTIMATE && old.store !== ESTIMATE) {
+    saved = old;
+    outcome = `kept: the price on record is a real ${old.store} price, not replaced by an estimate`;
+  } else if (old) {
+    const changed = await rows(db.from("prices").update({ name, size, price, store, seen_on: seenOn, created_by: me }).eq("id", old.id).select(PRICE));
+    if (!changed.length) throw new Refusal("Only the recipe site's editors can save prices.");
+    saved = changed[0];
+    outcome = old.price === price ? "updated: same price, newer date" : `updated: was $${Number(old.price).toFixed(2)} on ${old.seen_on}`;
+  } else {
+    const { data, error } = await db.from("prices").insert({ name, size, price, store, seen_on: seenOn, created_by: me }).select(PRICE).single();
+    if (error) {
+      if (/row-level security/i.test(error.message)) throw new Refusal("Only the recipe site's editors can save prices.");
+      throw new Error(error.message);
+    }
+    saved = data;
+    outcome = "added";
+  }
+
+  if (key && saved.ingredient_key !== key) {
+    await rows(db.from("prices").update({ ingredient_key: null }).eq("ingredient_key", key).neq("id", saved.id).select("id"));
+    const [linked] = await rows(db.from("prices").update({ ingredient_key: key }).eq("id", saved.id).select(PRICE));
+    if (linked) saved = linked;
+  }
+  return { outcome, price: saved };
+}
+
 function recipeId(v: unknown): number {
   if (!Number.isInteger(v) || (v as number) <= 0) throw new Refusal("id must be a recipe's number, from search_recipes.");
   return v as number;
@@ -249,5 +333,51 @@ export const TOOLS: Tool[] = [
       }
       return { changed: Object.keys(patch).filter((k) => k !== "ingredient_items"), recipe: changed[0], link: link(id) };
     },
+  },
+  {
+    name: "list_prices",
+    title: "Prices on record",
+    description: "The grocery prices in the signed-in person's price book, which recipe costs and Plates' plans are worked out from. Oldest first, with how many days old each is, so you can see what is out of date before looking up current prices. Store \"Estimate\" marks a guessed price, not a real one.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Only items whose name has these words." },
+        older_than_days: { type: "integer", minimum: 0, description: "Only prices seen more than this many days ago." },
+        limit: { type: "integer", minimum: 1, maximum: 500, description: "At most this many (default 100)." },
+      },
+    },
+    annotations: read,
+    async run(args, { db }) {
+      let q = db.from("prices").select(PRICE);
+      const words = typeof args.query === "string" ? args.query.trim() : "";
+      if (words) q = q.ilike("name", `%${literally(words)}%`);
+      if (args.older_than_days !== undefined) {
+        if (!Number.isInteger(args.older_than_days) || args.older_than_days < 0) throw new Refusal("older_than_days must be a whole number of days.");
+        q = q.lt("seen_on", new Date(Date.now() - args.older_than_days * 86_400_000).toISOString().slice(0, 10));
+      }
+      const limit = Number.isInteger(args.limit) ? Math.min(Math.max(args.limit, 1), 500) : 100;
+      const now = today();
+      const found = await rows(q.order("seen_on", { ascending: true }).order("name", { ascending: true }).limit(limit));
+      return { prices: found.map((p) => ({ ...p, days_old: daysBetween(p.seen_on, now) })), count: found.length };
+    },
+  },
+  {
+    name: "save_price",
+    title: "Save a price",
+    description: "Save a grocery price to the signed-in person's price book, e.g. one you just found on walmart.com. The same item at the same size replaces the price on record if this one is as new or newer; an older one, or an estimate over a real price, leaves it alone. Use store \"Estimate\" when you couldn't find a real price and are guessing. Give ingredient_key (the food, e.g. \"black beans\") to make this the price recipes and Plates use for that food. Only the site's editors can save prices.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "The product as the store names it, e.g. \"Great Value Black Beans\"." },
+        size: { type: "string", description: "The package, e.g. \"15 oz can\", \"5 lb bag\", \"per lb\"." },
+        price: { type: "number", minimum: 0, description: "In dollars, e.g. 0.98." },
+        store: { type: "string", description: "Where the price is from (default Walmart). \"Estimate\" for a guess." },
+        seen_on: { type: "string", description: "The date the price was seen, YYYY-MM-DD (default today)." },
+        ingredient_key: { type: "string", description: "The food this is the price for, e.g. \"chicken breast\"." },
+      },
+      required: ["name", "price"],
+    },
+    annotations: write,
+    run: savePrice,
   },
 ];
