@@ -125,6 +125,74 @@ test('new recipe: a page with no recipe on it says so, and "Type it in instead" 
   await expect(page.locator('.found-banner')).toBeHidden();
 });
 
+/** Paste as the browser does: `pictures` image files, and any text beside them. */
+async function paste(page, { pictures = 0, text = '', on = 'body' } = {}) {
+  await page.locator(on).evaluate(async (el, { pictures, text }) => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 8, height: 8 });
+    canvas.getContext('2d').fillRect(0, 0, 8, 8);
+    const png = await new Promise((done) => canvas.toBlob(done, 'image/png'));
+    const clipboardData = new DataTransfer();
+    for (let i = 0; i < pictures; i++) clipboardData.items.add(new File([png], 'image.png', { type: 'image/png' }));
+    if (text) clipboardData.setData('text/plain', text);
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  }, { pictures, text });
+}
+
+test('new recipe: a pasted screenshot is added from the first step, then read like a picked one', async ({ page, isMobile }) => {
+  const calls = await setUp(page);
+  await page.goto(`${ORIGIN}/edit.html`);
+  await expect(choice(page, 'A screenshot')).toBeVisible();
+  await paste(page, { pictures: 1 });
+  await expect(page.getByRole('heading', { name: 'Add your screenshots' })).toBeVisible();
+  await expect(thumbs(page)).toHaveCount(1);
+  await expect(page.locator('.drop-hint')).toBeVisible({ visible: !isMobile });
+  await paste(page, { pictures: 1 });
+  await expect(thumbs(page)).toHaveCount(2);
+
+  await nextButton(page).click();
+  await expect(ingredientInputs(page).first()).toHaveValue('3 large egg whites');
+  expect(calls.photoReads).toHaveLength(1);
+  expect(calls.photoReads[0].images).toHaveLength(2);
+  expect(calls.uploads).toHaveLength(2);
+
+  // Once the form shows, pasting a picture adds nothing, even out of sight.
+  const before = await thumbs(page).count();
+  await paste(page, { pictures: 1 });
+  await page.waitForTimeout(200);
+  expect(await thumbs(page).count()).toBe(before);
+  await expect(titleInput(page)).toBeVisible();
+});
+
+test('new recipe: a picture pasted on the link step moves to screenshots; on the photo step it stays', async ({ page }) => {
+  await setUp(page);
+  await choose(page, 'A link');
+  await paste(page, { pictures: 1, on: '.link-input' });
+  await expect(page.getByRole('heading', { name: 'Add your screenshots' })).toBeVisible();
+  await expect(thumbs(page)).toHaveCount(1);
+
+  await choose(page, 'A photo');
+  await paste(page, { pictures: 1 });
+  await expect(page.getByRole('heading', { name: 'Add photos of the recipe' })).toBeVisible();
+  await expect(thumbs(page)).toHaveCount(1);
+});
+
+test('new recipe: pasting text, with or without a picture, is left alone', async ({ page }) => {
+  await setUp(page);
+  await choose(page, 'A link');
+  await paste(page, { text: LINK, on: '.link-input' });
+  await paste(page, { pictures: 1, text: LINK, on: '.link-input' });
+  await expect(page.getByRole('heading', { name: 'Paste the recipe link' })).toBeVisible();
+  await expect(thumbs(page)).toHaveCount(0);
+});
+
+test('editing: a pasted picture does nothing', async ({ page }) => {
+  await setUp(page);
+  await page.goto(`${ORIGIN}/edit.html?id=${SAVED.id}`);
+  await expect(titleInput(page)).toHaveValue(SAVED.title);
+  await paste(page, { pictures: 1 });
+  await expect(thumbs(page)).toHaveCount(0);
+});
+
 test('new recipe: screenshots show first, then Next reads them all as one and keeps them', async ({ page }) => {
   const calls = await setUp(page);
   await choose(page, 'A screenshot');

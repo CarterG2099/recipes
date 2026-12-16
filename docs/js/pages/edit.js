@@ -429,6 +429,20 @@ window.editPage = function editPage() {
       }
     },
 
+    /**
+     * A picture pasted anywhere on a new recipe's first steps, such as a
+     * screenshot still on the clipboard, is added as if it had been picked.
+     * Anything with text in it is left to paste as usual.
+     */
+    onPaste(e) {
+      if (this.id || (this.step !== 'source' && this.step !== 'input')) return;
+      const pictures = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'));
+      if (!pictures.length || e.clipboardData.getData('text/plain')) return;
+      e.preventDefault();
+      if (this.step === 'source' || this.source === 'link') this.pickSource('screenshot');
+      this.addFiles(pictures);
+    },
+
     removeFile(i) {
       const [gone] = this.files.splice(i, 1);
       if (gone?.preview) URL.revokeObjectURL(gone.preview);

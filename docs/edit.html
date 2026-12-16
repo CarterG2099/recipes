@@ -33,7 +33,7 @@
     </div>
   </header>
 
-  <main class="page-content" x-data="editPage()">
+  <main class="page-content" x-data="editPage()" @paste.window="onPaste($event)">
     <div class="edit-form">
 
       <!-- New recipe: a few short steps before the form. -->
@@ -103,6 +103,7 @@
                      @change="addFiles($event.target.files); $event.target.value = ''">
               <span class="drop-emoji" aria-hidden="true" x-text="source === 'pdf' ? '📄' : '🖼️'"></span>
               <span class="drop-title" x-text="files.length ? (source === 'pdf' ? 'Choose a different PDF' : 'Add more') : (source === 'pdf' ? 'Choose a PDF' : 'Choose from your photos')"></span>
+              <span class="drop-hint" x-show="acceptsImages">or copy a picture and paste it here</span>
             </label>
             <button type="button" class="btn-soft" x-show="source === 'photo'" @click="takePhotos()">📸 Take photos</button>
 
