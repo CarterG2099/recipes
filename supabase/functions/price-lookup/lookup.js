@@ -8,7 +8,9 @@ export const LOW_PAUSE_MINUTES = 24 * 60;
 /** Under an hour, so a retry's search is still in SerpApi's cache, which is free. */
 export const BUSY_PAUSE_MINUTES = 45;
 export const ERROR_PAUSE_MINUTES = 10;
-export const PICK_DEADLINE_MS = 50_000;
+/** For one model: one that hangs must leave time for the next. */
+export const MODEL_TIMEOUT_MS = 15_000;
+export const PICK_DEADLINE_MS = 60_000;
 
 export const PICK_PROMPT =
   "You pick which grocery product a home cook would buy for a recipe " +
@@ -73,31 +75,35 @@ export function pickRequest(food, products) {
   ];
 }
 
-/** Ask Gemini which product fits, trying each model in turn while they are busy. */
-export async function askPick(food, products, { apiKey, models, fetch = globalThis.fetch, deadline }) {
+/** Ask Gemini which product fits, trying each model in turn while they are busy or hang. */
+export async function askPick(food, products, { apiKey, models, fetch = globalThis.fetch, deadline, modelTimeout = MODEL_TIMEOUT_MS }) {
   const body = JSON.stringify({
     contents: [{ parts: pickRequest(food, products) }],
     generationConfig: { responseMimeType: "application/json", temperature: 0 },
   });
-  let last = 0;
+  let last = "";
   for (const model of models) {
-    let r;
+    const limit = AbortSignal.timeout(modelTimeout);
+    let r, data;
     try {
       r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, body, signal: deadline,
+        method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey }, body,
+        signal: deadline ? AbortSignal.any([deadline, limit]) : limit,
       });
+      if (r.ok) data = await r.json();
     } catch (e) {
-      throw new PickError("busy", `Gemini didn't answer (${e?.name ?? "error"})`);
+      last = `didn't answer (${e?.name ?? "error"})`;
+      if (deadline?.aborted) break;
+      continue;
     }
     if (r.ok) {
-      const data = await r.json();
       try {
         return JSON.parse(data.candidates[0].content.parts[0].text);
       } catch (_) {
         throw new PickError("error", "Gemini's answer wasn't a pick");
       }
     }
-    last = r.status;
+    last = String(r.status);
     if (![404, 429, 503].includes(r.status)) throw new PickError("error", `Gemini ${r.status}`);
   }
   throw new PickError("busy", `Gemini ${last}`);

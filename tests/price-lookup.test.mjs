@@ -124,9 +124,29 @@ test('a busy model hands over to the next; all busy waits; anything else is an e
   assert.deepEqual(f.asked.map((a) => a.url.pathname.match(/models\/(.):/)[1]), ['a', 'b']);
   assert.equal(f.asked[0].url.href.includes(KEY), false);
   await assert.rejects(ask(fetches(reply(503), reply(429))), (e) => e instanceof PickError && e.kind === 'busy');
-  await assert.rejects(ask(fetches(new Error('gone'))), { kind: 'busy' });
+  await assert.rejects(ask(fetches(new Error('gone'), new Error('gone'))), { kind: 'busy' });
   await assert.rejects(ask(fetches(reply(400))), { kind: 'error' });
   await assert.rejects(ask(fetches(gemini('not json'))), { kind: 'error' });
+});
+
+test('a model that hangs is given up on in time for the next', async () => {
+  const hang = (signal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  const asked = [];
+  const fetch = async (url, { signal }) => {
+    asked.push(url.match(/models\/(.):/)[1]);
+    return asked.length === 1 ? hang(signal) : gemini('{"pick":2}');
+  };
+  // An AbortSignal's timer doesn't keep Node running by itself.
+  const alive = setTimeout(() => {}, 5_000);
+  const options = { apiKey: KEY, models: ['a', 'b'], fetch };
+  assert.deepEqual(await askPick({ ingredient_key: 'x' }, PRODUCTS, { ...options, modelTimeout: 20, deadline: AbortSignal.timeout(2_000) }), { pick: 2 });
+  assert.deepEqual(asked, ['a', 'b']);
+  const stalls = { ok: true, status: 200, json: async () => { throw new DOMException('stopped', 'TimeoutError'); } };
+  assert.deepEqual(await askPick({ ingredient_key: 'x' }, PRODUCTS, { ...fetches(stalls, gemini('{"pick":1}')), models: ['a', 'b'] }), { pick: 1 });
+  asked.length = 0;
+  await assert.rejects(askPick({ ingredient_key: 'x' }, PRODUCTS, { ...options, deadline: AbortSignal.timeout(20) }), { kind: 'busy' });
+  assert.deepEqual(asked, ['a'], 'out of time altogether, so no more are asked');
+  clearTimeout(alive);
 });
 
 // ── one lookup ──
