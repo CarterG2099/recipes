@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { PDFDocument } from '../docs/js/vendor/pdf-lib.esm.min.js';
 import {
   openPdf, cutPages, nextPages, nextChunk, pagePath, recipePages, makeRecipeLink, pagesFromLink, titleFromFile,
-  progressLabel, filterRecipes, MAX_RECIPE_PAGES, CHUNK_PAGES,
+  progressLabel, filterRecipes, MAX_RECIPE_PAGES, CHUNK_PAGES, findPhotos, photoPath, PHOTO_MIN_EDGE, PHOTO_MAX_PAGES,
 } from '../docs/js/cookbooks.js';
 import { pagePath as serverPagePath } from '../supabase/functions/read-cookbooks/reader.js';
 import { cookbookNote } from '../supabase/functions/import-photo/cookbook.js';
@@ -92,6 +92,60 @@ test('a page cut from a book whose pages share one bundle of photos keeps only i
   assert.equal((await doc.save()).length, whole);
   const after = doc.getPage(0).node.Resources();
   assert.equal(after.lookup(PDFName.of('XObject'), PDFDict).keys().length, 7);
+});
+
+/**
+ * A book for finding photos. Each picture's bytes say which it is, so the
+ * picked one can be told apart without decoding it.
+ *   1: its own photo (400×300) and a small icon       → the photo
+ *   2: the background, and its own photo in a drawing → the photo
+ *   3: only the background                            → none
+ *   4: its own picture, but not stored as a JPEG      → none
+ *   5: the background and a photo too small to count  → none
+ *   6, 7: one photo shared by a recipe's two pages    → that photo on both
+ *   8: a big photo, then a smaller one                → the big one
+ * The background is on pages 2, 3 and 5: too many to be any recipe's.
+ */
+async function photoBook() {
+  const { PDFName } = await import('../docs/js/vendor/pdf-lib.esm.min.js');
+  const doc = await PDFDocument.create();
+  const ctx = doc.context;
+  const pic = (label, w, h, jpeg = true) => ctx.register(ctx.stream(new TextEncoder().encode(label),
+    { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, ...(jpeg ? { Filter: 'DCTDecode' } : {}) }));
+  const background = pic('background', 2000, 3000);
+  const shared = pic('shared', 600, 400);
+  const pages = [
+    { Photo: pic('photo-1', 400, 300), Icon: pic('icon', 50, 50) },
+    { Bg: background, Fm: ctx.register(ctx.stream('/Photo Do', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10], Resources: { XObject: { Photo: pic('photo-2', 300, 200) } } })) },
+    { Bg: background },
+    { Photo: pic('flate-4', 800, 800, false) },
+    { Bg: background, Photo: pic('tiny-5', 100, 100) },
+    { Photo: shared },
+    { Photo: shared },
+    { Big: pic('big-8', 900, 600), Small: pic('small-8', 300, 200) },
+  ];
+  for (const xobjects of pages) {
+    const page = doc.addPage([300, 300]);
+    const draw = Object.keys(xobjects).map((k) => `/${k} Do`).join(' ');
+    page.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(`q ${draw} Q`)));
+    page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: xobjects }));
+  }
+  return doc.save();
+}
+
+test("each page's own photo is found, leaving out backgrounds, icons and pictures that aren't JPEGs", async () => {
+  const doc = await openPdf(await photoBook());
+  const found = await findPhotos(doc);
+  const text = (b) => new TextDecoder().decode(b);
+  assert.deepEqual(found.map((f) => [f.page, text(f.bytes)]), [
+    [1, 'photo-1'], [2, 'photo-2'], [6, 'shared'], [7, 'shared'], [8, 'big-8'],
+  ]);
+  assert.equal(PHOTO_MIN_EDGE, 150);
+  assert.equal(PHOTO_MAX_PAGES, 2);
+});
+
+test("a recipe's photo is kept at its own place", () => {
+  assert.equal(photoPath('b-1', 7), 'b-1/t/7.jpg');
 });
 
 test('pages are taken three at a time, each page on its own, stopping at the end or the size cap', async () => {

@@ -65,8 +65,8 @@ insert into results select 'signed out sees no books', count(*) = 0 from public.
 insert into results select 'signed out sees no cookbook files', count(*) = 0 from storage.objects where name = 't-book.pdf';
 reset role;
 
-insert into results select 'the bucket is private and takes only PDFs up to 50 MB',
-    (select not public and file_size_limit = 52428800 and allowed_mime_types = array['application/pdf']
+insert into results select 'the bucket is private and takes only PDFs and JPEG photos, up to 50 MB',
+    (select not public and file_size_limit = 52428800 and allowed_mime_types = array['application/pdf', 'image/jpeg']
        from storage.buckets where id = 'cookbooks');
 
 -- Background reading: editors queue chunks; nobody but the service role reads
@@ -153,13 +153,16 @@ delete from public.cookbooks where id = '00000000-0000-4000-8000-00000000c001';
 insert into results select 'chunks go with their book', count(*) = 0 from public.cookbook_chunks
     where cookbook_id = '00000000-0000-4000-8000-00000000c001';
 
-insert into results select 'books and their pages may be stored, and nothing else',
+insert into results select 'books, their pages and their photos may be stored, and nothing else',
     public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12.pdf')
     and public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/p/17.pdf')
     and not public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/pages/17.pdf')
     and not public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/p/17.pdf.exe')
     and not public.cookbook_file_ok('notes.pdf')
-    and not public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/p/x.pdf');
+    and not public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/p/x.pdf')
+    and public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/t/17.jpg')
+    and not public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/t/17.png')
+    and not public.cookbook_file_ok('0b6c2a5e-1f3d-4c8a-9e7b-2d4f6a8c0e12/17.jpg');
 insert into results select 'uploads and replacements both use that rule',
     (select count(*) = 2 from pg_policies where schemaname = 'storage' and tablename = 'objects'
         and policyname in ('cookbooks editor insert', 'cookbooks editor update')

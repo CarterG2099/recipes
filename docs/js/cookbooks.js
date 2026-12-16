@@ -220,6 +220,86 @@ export async function nextChunk(doc, last, sizes) {
 /** Where a page of a book is kept while it waits to be read (read-cookbooks has the same). */
 export const pagePath = (bookId, page) => `${bookId}/p/${page}.pdf`;
 
+/** Where the small copy of a page's photo is kept, shown beside its recipes. */
+export const photoPath = (bookId, page) => `${bookId}/t/${page}.jpg`;
+
+/** A picture narrower or shorter than this is an icon or a divider, not a dish. */
+export const PHOTO_MIN_EDGE = 150;
+/** A picture on more pages than this is background art or a border, not a recipe's photo. */
+export const PHOTO_MAX_PAGES = 2;
+/** The small copies: this many pixels on the longest side. */
+export const THUMB_EDGE = 400;
+export const THUMB_QUALITY = 0.7;
+
+/** Every picture a page or drawing shows, looking inside the drawings it uses. */
+function picturesOn(lib, context, resources, text, out, seen) {
+  const { PDFName, PDFDict, PDFStream } = lib;
+  const all = resources?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+  if (!all || text === null) return;
+  for (const [, raw] of text.matchAll(USES.XObject)) {
+    const ref = all.get(PDFName.of(unescapeName(raw)));
+    const obj = ref && context.lookup(ref);
+    if (!(obj instanceof PDFStream) || seen.has(obj)) continue;
+    seen.add(obj);
+    const subtype = obj.dict.get(PDFName.of('Subtype'));
+    if (subtype === PDFName.of('Image')) out.add(obj);
+    else if (subtype === PDFName.of('Form')) {
+      picturesOn(lib, context, context.lookupMaybe(obj.dict.get(PDFName.of('Resources')), PDFDict), instructions(lib, context, ref), out, seen);
+    }
+  }
+}
+
+/**
+ * Each page's own photo, as the JPEG it is stored as: the biggest JPEG picture
+ * on the page that is at least PHOTO_MIN_EDGE on both sides and on no more
+ * than PHOTO_MAX_PAGES pages. Pages without one are left out. Returns
+ * [{ page, bytes }].
+ */
+export async function findPhotos(doc) {
+  const lib = await pdfLib();
+  const { PDFName, PDFArray, PDFRawStream } = lib;
+  const context = doc.context;
+  const perPage = doc.getPages().map(({ node }) => {
+    const out = new Set();
+    picturesOn(lib, context, node.Resources(), instructions(lib, context, node.Contents()), out, new Set());
+    return out;
+  });
+  const pagesUsing = new Map();
+  for (const pictures of perPage) for (const p of pictures) pagesUsing.set(p, (pagesUsing.get(p) ?? 0) + 1);
+  const size = (pic, key) => context.lookup(pic.dict.get(PDFName.of(key)))?.asNumber?.() ?? 0;
+  const found = [];
+  perPage.forEach((pictures, i) => {
+    let best = null;
+    let bestArea = 0;
+    for (const pic of pictures) {
+      const w = size(pic, 'Width');
+      const h = size(pic, 'Height');
+      if (!(pic instanceof PDFRawStream) || !isJpegFilter(pic.dict.get(PDFName.of('Filter')), PDFName, PDFArray)) continue;
+      if (w < PHOTO_MIN_EDGE || h < PHOTO_MIN_EDGE || pagesUsing.get(pic) > PHOTO_MAX_PAGES) continue;
+      if (w * h > bestArea) { best = pic; bestArea = w * h; }
+    }
+    if (best) found.push({ page: i + 1, bytes: best.contents });
+  });
+  return found;
+}
+
+/** A small JPEG of a photo, or null when this browser can't open it. Browser only. */
+export async function makeThumb(bytes, { edge = THUMB_EDGE, quality = THUMB_QUALITY } = {}) {
+  let bitmap;
+  try {
+    bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+  } catch (_) {
+    return null;
+  }
+  const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return new Promise((res) => canvas.toBlob(res, 'image/jpeg', quality));
+}
+
 /**
  * The pages to read for the recipe starting on `page`: up to the page before
  * the next recipe starts, and no more than MAX_RECIPE_PAGES or the book's end.

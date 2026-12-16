@@ -14,10 +14,11 @@
 import { supabase } from '../supabase.js';
 import {
   BUCKET, MAX_BYTES, CHUNK_BYTES, openPdf, shrinkPdf, megabytes, nextChunk, pagePath, makeRecipeLink, titleFromFile, progressLabel, filterRecipes,
+  findPhotos, makeThumb, photoPath, recipePages,
 } from '../cookbooks.js';
 
 const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
-const COLUMNS = 'id, title, file_path, page_count, read_through, recipes, skipped, created_at';
+const COLUMNS = 'id, title, file_path, page_count, read_through, recipes, skipped, photo_pages, created_at';
 const REFRESH_MS = 30_000;   // how often an open book being read checks for progress
 
 // The open book's PDF, once it has been loaded here. Kept out of the page's
@@ -38,6 +39,8 @@ window.cookbooksPage = function cookbooksPage() {
     _preparing: false,   // prepare() is running, including its first check
     stuck: false,        // queueing stopped part way; "Try again" carries on
     queued: 0,           // the last page queued to be read
+    photoStep: '',       // "Finding the photos… 3 of 40", while it runs
+    photos: {},          // page → a link to the small copy of its photo, good for an hour
     error: '',
     loading: true,
     _watch: null,
@@ -55,11 +58,17 @@ window.cookbooksPage = function cookbooksPage() {
       this.startReading();
     },
 
-    /** Queue whatever of the open book isn't queued yet, and keep its progress up to date. */
-    startReading() {
-      if (!this.book || this.isDone(this.book)) return;
-      this.watch();
-      this.prepare();
+    /**
+     * Queue whatever of the open book isn't queued yet, keep its progress up to
+     * date, and find its photos if that hasn't been done.
+     */
+    async startReading() {
+      if (!this.book) return;
+      if (!this.isDone(this.book)) {
+        this.watch();
+        await this.prepare();
+      }
+      await this.makePhotos();
     },
 
     async loadBooks() {
@@ -75,6 +84,21 @@ window.cookbooksPage = function cookbooksPage() {
       const { data: signed } = await supabase.storage.from(BUCKET).createSignedUrl(data.file_path, 3600);
       this.fileUrl = signed?.signedUrl || '';
       document.title = `${data.title} — Mom's Kitchen`;
+      await this.loadPhotos();
+    },
+
+    async loadPhotos() {
+      const pages = this.book.photo_pages ?? [];
+      if (!pages.length) return;
+      const { data } = await supabase.storage.from(BUCKET).createSignedUrls(pages.map((p) => photoPath(this.book.id, p)), 3600);
+      this.photos = Object.fromEntries(pages.map((p, i) => [p, data?.[i]?.signedUrl]).filter(([, url]) => url));
+    },
+
+    /** The photo for a recipe: on its page, or the next pages it runs onto. */
+    photoFor(r) {
+      const { from, to } = recipePages(this.book.recipes, r.page, this.book.page_count);
+      for (let p = from; p <= to; p++) if (this.photos[p]) return this.photos[p];
+      return '';
     },
 
     progressLabel,
@@ -160,11 +184,7 @@ window.cookbooksPage = function cookbooksPage() {
           const { error } = await supabase.storage.from(BUCKET).remove(old);
           if (error) throw error;
         }
-        if (!openDoc) {
-          const { data: file, error } = await supabase.storage.from(BUCKET).download(book.file_path);
-          if (error) throw error;
-          openDoc = await openPdf(new Uint8Array(await file.arrayBuffer()));
-        }
+        await this.loadDoc(book);
         while (this.queued < book.page_count) {
           const pages = await nextChunk(openDoc, this.queued);
           if (pages[0].bytes.length > CHUNK_BYTES) {
@@ -190,6 +210,45 @@ window.cookbooksPage = function cookbooksPage() {
       } finally {
         this.preparing = false;
         this._preparing = false;
+      }
+    },
+
+    /** Download the book into this page, if it isn't here already. */
+    async loadDoc(book) {
+      if (openDoc) return;
+      const { data: file, error } = await supabase.storage.from(BUCKET).download(book.file_path);
+      if (error) throw error;
+      openDoc = await openPdf(new Uint8Array(await file.arrayBuffer()));
+    },
+
+    /**
+     * Save a small copy of each page's own photo, once per book, so the recipes
+     * show them. A book that stops part way is looked through again next time.
+     */
+    async makePhotos() {
+      const book = this.book;
+      if (!book || book.photo_pages || this.photoStep) return;
+      this.photoStep = 'Finding the photos…';
+      try {
+        await this.loadDoc(book);
+        const found = await findPhotos(openDoc);
+        const pages = [];
+        for (const [i, { page, bytes }] of found.entries()) {
+          this.photoStep = `Finding the photos… ${i + 1} of ${found.length}`;
+          const thumb = await makeThumb(bytes);
+          if (!thumb) continue;
+          const { error } = await supabase.storage.from(BUCKET).upload(photoPath(book.id, page), thumb, { contentType: 'image/jpeg', upsert: true });
+          if (error) throw error;
+          pages.push(page);
+        }
+        const { error } = await supabase.from('cookbooks').update({ photo_pages: pages }).eq('id', book.id);
+        if (error) throw error;
+        book.photo_pages = pages;
+        await this.loadPhotos();
+      } catch (e) {
+        this.error = `Couldn't save the photos: ${e?.message ?? e}. They'll be tried again next time you open this book.`;
+      } finally {
+        this.photoStep = '';
       }
     },
 
@@ -259,10 +318,11 @@ window.cookbooksPage = function cookbooksPage() {
       if (!confirm(`Delete "${this.book.title}"? The PDF and its list of recipes go; recipes you've already made from it stay.`)) return;
       const { error } = await supabase.from('cookbooks').delete().eq('id', this.book.id);
       if (error) { this.error = "Couldn't delete it: " + error.message; return; }
-      // Its row's chunks go with it; the page files still waiting to be read go too.
+      // Its row's chunks go with it; the page files still waiting to be read and its photos go too.
       const waiting = [];
       for (let p = Math.max(1, this.book.read_through); p <= this.book.page_count; p++) waiting.push(pagePath(this.book.id, p));
-      await supabase.storage.from(BUCKET).remove([this.book.file_path, ...waiting]);
+      const photos = (this.book.photo_pages ?? []).map((p) => photoPath(this.book.id, p));
+      await supabase.storage.from(BUCKET).remove([this.book.file_path, ...waiting, ...photos]);
       window.location.href = '/cookbooks.html';
     },
   };

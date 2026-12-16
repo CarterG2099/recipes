@@ -433,19 +433,23 @@ create policy cookbooks_editors on public.cookbooks for all to authenticated
     with check (public.is_editor());
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('cookbooks', 'cookbooks', false, 52428800, array['application/pdf'])
+values ('cookbooks', 'cookbooks', false, 52428800, array['application/pdf', 'image/jpeg'])
 on conflict (id) do nothing;
+-- Small copies of the books' photos are JPEGs.
+update storage.buckets set allowed_mime_types = array['application/pdf', 'image/jpeg'] where id = 'cookbooks';
 
 drop policy if exists "cookbooks editor read" on storage.objects;
 create policy "cookbooks editor read" on storage.objects
   for select to authenticated using (bucket_id = 'cookbooks' and public.is_editor());
 
--- Only a book (<id>.pdf) or one of its pages waiting to be read (<id>/p/<n>.pdf).
--- Pages once went under <id>/pages/, some as big as the whole book, and an old
--- copy of the page still open somewhere must not carry on storing them.
+-- Only a book (<id>.pdf), one of its pages waiting to be read (<id>/p/<n>.pdf)
+-- or the small copy of a page's photo (<id>/t/<n>.jpg). Pages once went under
+-- <id>/pages/, some as big as the whole book, and an old copy of the page
+-- still open somewhere must not carry on storing them.
 create or replace function public.cookbook_file_ok(name text)
 returns boolean language sql immutable set search_path = '' as $$
-    select name ~ '^[0-9a-f-]{36}\.pdf$' or name ~ '^[0-9a-f-]{36}/p/[0-9]+\.pdf$';
+    select name ~ '^[0-9a-f-]{36}\.pdf$' or name ~ '^[0-9a-f-]{36}/p/[0-9]+\.pdf$'
+        or name ~ '^[0-9a-f-]{36}/t/[0-9]+\.jpg$';
 $$;
 
 drop policy if exists "cookbooks editor insert" on storage.objects;
@@ -472,6 +476,10 @@ create policy "cookbooks editor delete" on storage.objects
 -- the reader pauses for an hour. Pages that can't be read after a few tries
 -- are noted in cookbooks.skipped ([{ from, to }]) and the reader moves on.
 alter table public.cookbooks add column if not exists skipped jsonb not null default '[]'::jsonb;
+
+-- The pages with a photo of their own, each kept small at <id>/t/<n>.jpg to
+-- show beside its recipes. Null until the browser has looked for them.
+alter table public.cookbooks add column if not exists photo_pages int[];
 
 create table if not exists public.cookbook_chunks (
     id          bigint generated always as identity primary key,

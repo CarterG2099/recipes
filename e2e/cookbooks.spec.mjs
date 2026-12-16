@@ -6,7 +6,7 @@
  * PDFs are real ones.
  */
 import { test, expect } from '@playwright/test';
-import { PDFDocument } from '../docs/js/vendor/pdf-lib.esm.min.js';
+import { PDFDocument, PDFName, pushGraphicsState, popGraphicsState, drawObject } from '../docs/js/vendor/pdf-lib.esm.min.js';
 import { setUp, ORIGIN, SUPABASE, DRAFT } from './fakes.mjs';
 
 /** A book whose page n is 200 + n points wide, so a cut-out page can be told apart. */
@@ -26,6 +26,7 @@ const BOOK = {
     { title: 'Turkey Chili', page: 9 },
     { title: 'Egg Bites', page: 20 },
   ],
+  photo_pages: [],
   created_at: '2026-12-01T00:00:00Z',
 };
 const SIGNED = `${SUPABASE}/storage/v1/object/sign/cookbooks/b-1.pdf?token=t`;
@@ -70,7 +71,8 @@ test('cookbooks: an uploaded book is stored a page at a time and queued in chunk
   expect(await pagesIn(Buffer.from(pageFile).toString('base64')), 'each page is its own PDF').toEqual([7]);
   expect(calls.bookUploads.slice(1).every((u) => u.upsert), 'a page cut short can be stored again').toBe(true);
   expect(calls.bookDownloads, 'the copy already in the browser is used').toEqual([]);
-  expect(calls.cookbookWrites, 'the page no longer saves recipes itself').toHaveLength(1);
+  // The page saves no recipes itself; it only notes the book has no photos.
+  await expect.poll(() => calls.cookbookWrites.slice(1)).toEqual([{ update: insert.id, photo_pages: [] }]);
 
   await expect(page.getByRole('link', { name: 'Open the PDF' })).toHaveAttribute('href', `${SUPABASE}/storage/v1/object/sign/cookbooks/${insert.id}.pdf?token=t`);
 });
@@ -192,6 +194,97 @@ test('cookbooks: a book part queued before leaves the old folder alone', async (
   expect(calls.bookRemovals).toEqual([]);
 });
 
+/** A real JPEG of `w`×`h`, drawn in the browser. */
+async function jpeg(page, w, h) {
+  const bytes = await page.evaluate(async ([w, h]) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#c84'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#5a7'; ctx.fillRect(w / 4, h / 4, w / 2, h / 2);
+    const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.9));
+    return [...new Uint8Array(await blob.arrayBuffer())];
+  }, [w, h]);
+  return new Uint8Array(bytes);
+}
+
+/**
+ * Six pages; pages 2 and 4 have a photo of their own (1200×800), page 6 a
+ * picture marked as a JPEG that the browser can't open, the rest only text.
+ */
+async function photoBook(page) {
+  const photo = await jpeg(page, 1200, 800);
+  const doc = await PDFDocument.create();
+  for (let n = 1; n <= 6; n++) {
+    const p = doc.addPage([200 + n, 300]);
+    p.drawText(`Page ${n}`);
+    if (n === 2 || n === 4) p.drawImage(await doc.embedJpg(photo), { x: 0, y: 100, width: 150, height: 100 });
+  }
+  const ctx = doc.context;
+  const broken = ctx.register(ctx.stream(new Uint8Array(5000).fill(7),
+    { Type: 'XObject', Subtype: 'Image', Width: 800, Height: 600, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, Filter: 'DCTDecode' }));
+  const last = doc.getPage(5);
+  last.node.setXObject(PDFName.of('Broken'), broken);
+  last.pushOperators(pushGraphicsState(), drawObject('Broken'), popGraphicsState());
+  return Buffer.from(await doc.save());
+}
+const PHOTO_RECIPES = [{ title: 'Egg Bites', page: 2 }, { title: 'Turkey Chili', page: 3 }, { title: 'Protein Oats', page: 5 }];
+
+test('cookbooks: a book\'s photos are found once, kept small, and shown beside its recipes', async ({ page }) => {
+  await page.goto('about:blank');
+  const book = await photoBook(page);
+  const calls = await setUp(page, {
+    cookbooks: [{ ...BOOK, page_count: 6, read_through: 6, recipes: PHOTO_RECIPES, photo_pages: null }], bookFiles: { 'b-1.pdf': book },
+  });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+
+  await expect.poll(() => calls.cookbookWrites).toEqual([{ update: 'b-1', photo_pages: [2, 4] }]);
+  const photos = calls.bookUploads.filter((u) => u.name.startsWith('b-1/t/'));
+  expect(photos.map((u) => u.name)).toEqual(['b-1/t/2.jpg', 'b-1/t/4.jpg']);
+  for (const p of photos) expect(p.size, 'a small copy, not the 1200×800 photo').toBeLessThan(30_000);
+  const thumb = calls.db.bookFiles['b-1/t/2.jpg'];
+  const size = await page.evaluate(async (bytes) => {
+    const b = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/jpeg' }));
+    return [b.width, b.height];
+  }, [...thumb.subarray(thumb.indexOf(Buffer.from([0xff, 0xd8])))]);
+  expect(size).toEqual([400, 267]);
+
+  const rows = page.locator('.cookbook-recipe');
+  await expect(rows.nth(0).locator('.book-photo img')).toHaveAttribute('src', `${SUPABASE}/storage/v1/object/sign/cookbooks/b-1/t/2.jpg?token=t`);
+  await expect(rows.nth(1).locator('.book-photo img'), 'its photo is on the next page').toHaveAttribute('src', /b-1\/t\/4\.jpg/);
+  await expect(rows.nth(2).locator('.book-photo')).toBeHidden();
+  await expect(rows.nth(0).locator('.book-photo')).toHaveAttribute('href', /#page=2$/);
+  await expect(page.locator('.book-photos')).toBeHidden();
+  expect(calls.bookDownloads).toEqual(['b-1.pdf']);
+
+  // Next time, the saved photos are shown straight away and the book isn't downloaded.
+  await page.reload();
+  await expect(rows.nth(0).locator('.book-photo img')).toHaveAttribute('src', /b-1\/t\/2\.jpg/);
+  expect(calls.bookDownloads).toEqual(['b-1.pdf']);
+  expect(calls.cookbookWrites).toHaveLength(1);
+});
+
+test('cookbooks: photos that fail to save say so and are looked for again next time', async ({ page }) => {
+  await page.goto('about:blank');
+  const book = await photoBook(page);
+  const calls = await setUp(page, {
+    cookbooks: [{ ...BOOK, page_count: 6, read_through: 6, recipes: PHOTO_RECIPES, photo_pages: null }], bookFiles: { 'b-1.pdf': book },
+    uploadFails: (name) => name === 'b-1/t/4.jpg',
+  });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+  await expect(page.getByRole('alert')).toContainText("Couldn't save the photos: storage is down. They'll be tried again next time you open this book.");
+  expect(calls.cookbookWrites).toEqual([]);
+  await expect(page.locator('.book-photo:visible')).toHaveCount(0);
+});
+
+test('cookbooks: a book with no photos of its own shows none and isn\'t looked through again', async ({ page }) => {
+  const calls = await setUp(page, { cookbooks: [{ ...BOOK, photo_pages: null }], bookFiles: { 'b-1.pdf': await bookPdf(23) } });
+  await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
+  await expect.poll(() => calls.cookbookWrites).toEqual([{ update: 'b-1', photo_pages: [] }]);
+  await expect(page.locator('.book-photo:visible')).toHaveCount(0);
+  expect(calls.bookUploads).toEqual([]);
+});
+
 test('cookbooks: a book part read before carries on from where it got to', async ({ page }) => {
   const calls = await setUp(page, { cookbooks: [{ ...BOOK, read_through: 4, recipes: [] }], bookFiles: { 'b-1.pdf': await bookPdf(23) } });
   await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
@@ -307,9 +400,9 @@ test('cookbooks: a read that fails sends you back to the book to try again', asy
   await expect(page.getByRole('alert')).toContainText("We couldn't read that recipe just now. Go back to the cookbook and try again, or type it in.");
 });
 
-test('cookbooks: deleting a book removes its PDF, its row and the pages still waiting to be read', async ({ page }) => {
+test('cookbooks: deleting a book removes its PDF, its row, the pages still waiting to be read and its photos', async ({ page }) => {
   const calls = await setUp(page, {
-    cookbooks: [{ ...BOOK, read_through: 19 }], bookFiles: { 'b-1.pdf': await bookPdf(3) },
+    cookbooks: [{ ...BOOK, read_through: 19, photo_pages: [3, 8] }], bookFiles: { 'b-1.pdf': await bookPdf(3) },
     chunks: [{ cookbook_id: 'b-1', from_page: 19, to_page: 23 }],
   });
   await page.goto(`${ORIGIN}/cookbooks.html?book=b-1`);
@@ -318,7 +411,7 @@ test('cookbooks: deleting a book removes its PDF, its row and the pages still wa
   await expect(page).toHaveURL(`${ORIGIN}/cookbooks.html`);
   await expect(page.getByText('No cookbooks yet.')).toBeVisible();
   expect(calls.cookbookWrites).toEqual([{ delete: 'b-1' }]);
-  expect(calls.bookRemovals).toEqual(['b-1.pdf', 'b-1/p/19.pdf', 'b-1/p/20.pdf', 'b-1/p/21.pdf', 'b-1/p/22.pdf', 'b-1/p/23.pdf']);
+  expect(calls.bookRemovals).toEqual(['b-1.pdf', 'b-1/p/19.pdf', 'b-1/p/20.pdf', 'b-1/p/21.pdf', 'b-1/p/22.pdf', 'b-1/p/23.pdf', 'b-1/t/3.jpg', 'b-1/t/8.jpg']);
 });
 
 test('cookbooks: a book can be renamed, and the new name is kept', async ({ page }) => {

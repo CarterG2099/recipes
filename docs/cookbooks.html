@@ -108,6 +108,9 @@
                   <span x-show="!preparing && stuck">Looked through <span x-text="book.read_through"></span> of <span x-text="book.page_count"></span> pages so far.</span>
                   <button type="button" class="btn-soft btn-soft--sm" x-show="!preparing && stuck" @click="prepare()">Try again</button>
                 </p>
+                <p class="bulk-progress book-photos" x-show="photoStep" x-cloak>
+                  <span class="spinner" style="width:16px;height:16px;border-width:2px;"></span> <span x-text="photoStep"></span> Keep this page open until it's done.
+                </p>
                 <p class="bulk-hint book-skipped" x-show="book.skipped?.length">
                   Couldn't read <span x-text="book.skipped?.map((s) => s.from === s.to ? `page ${s.from}` : `pages ${s.from}–${s.to}`).join(', ')"></span>. A recipe there can still be made from its page below.
                 </p>
@@ -120,6 +123,9 @@
                 <ul class="price-list">
                   <template x-for="r in shown" :key="`${r.page}:${r.title}`">
                     <li class="price-view cookbook-recipe">
+                      <a class="book-photo" :href="pageUrl(r.page)" target="_blank" rel="noopener" x-show="photoFor(r)" tabindex="-1" aria-hidden="true">
+                        <img :src="photoFor(r)" alt="" loading="lazy">
+                      </a>
                       <span class="receipt-item">
                         <span class="receipt-name" x-text="r.title"></span>
                         <a class="receipt-size" :href="pageUrl(r.page)" target="_blank" rel="noopener" x-text="`page ${r.page}`"></a>
