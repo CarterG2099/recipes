@@ -225,8 +225,14 @@ export const photoPath = (bookId, page) => `${bookId}/t/${page}.jpg`;
 
 /** A picture narrower or shorter than this is an icon or a divider, not a dish. */
 export const PHOTO_MIN_EDGE = 150;
-/** A picture on more pages than this is background art or a border, not a recipe's photo. */
+/** A picture on no more pages than this is the page's own photo, and wins over any other. */
 export const PHOTO_MAX_PAGES = 2;
+/**
+ * A picture on this share of the book's pages or more is background art or a
+ * border. One on fewer is a photo the book reuses, as Fit Foodie does with one
+ * of its fries on four pages, and is shown on a page that has none of its own.
+ */
+export const BACKGROUND_SHARE = 1 / 4;
 /** The small copies: this many pixels on the longest side. */
 export const THUMB_EDGE = 400;
 export const THUMB_QUALITY = 0.7;
@@ -250,10 +256,11 @@ function picturesOn(lib, context, resources, text, out, seen) {
 }
 
 /**
- * Each page's own photo, as the JPEG it is stored as: the biggest JPEG picture
- * on the page that is at least PHOTO_MIN_EDGE on both sides and on no more
- * than PHOTO_MAX_PAGES pages. Pages without one are left out. Returns
- * [{ page, bytes }].
+ * Each page's photo, as the JPEG it is stored as: the biggest JPEG picture on
+ * the page that is at least PHOTO_MIN_EDGE on both sides, taken from those on
+ * no more than PHOTO_MAX_PAGES pages if there are any, and otherwise from those
+ * on less than BACKGROUND_SHARE of the book. Pages without one are left out.
+ * Returns [{ page, bytes }].
  */
 export async function findPhotos(doc) {
   const lib = await pdfLib();
@@ -267,17 +274,23 @@ export async function findPhotos(doc) {
   const pagesUsing = new Map();
   for (const pictures of perPage) for (const p of pictures) pagesUsing.set(p, (pagesUsing.get(p) ?? 0) + 1);
   const size = (pic, key) => context.lookup(pic.dict.get(PDFName.of(key)))?.asNumber?.() ?? 0;
-  const found = [];
-  perPage.forEach((pictures, i) => {
+  const background = perPage.length * BACKGROUND_SHARE;
+  const biggest = (pics) => {
     let best = null;
     let bestArea = 0;
-    for (const pic of pictures) {
-      const w = size(pic, 'Width');
-      const h = size(pic, 'Height');
-      if (!(pic instanceof PDFRawStream) || !isJpegFilter(pic.dict.get(PDFName.of('Filter')), PDFName, PDFArray)) continue;
-      if (w < PHOTO_MIN_EDGE || h < PHOTO_MIN_EDGE || pagesUsing.get(pic) > PHOTO_MAX_PAGES) continue;
-      if (w * h > bestArea) { best = pic; bestArea = w * h; }
+    for (const pic of pics) {
+      const area = size(pic, 'Width') * size(pic, 'Height');
+      if (area > bestArea) { best = pic; bestArea = area; }
     }
+    return best;
+  };
+  const found = [];
+  perPage.forEach((pictures, i) => {
+    const photos = [...pictures].filter((pic) => pic instanceof PDFRawStream
+      && isJpegFilter(pic.dict.get(PDFName.of('Filter')), PDFName, PDFArray)
+      && size(pic, 'Width') >= PHOTO_MIN_EDGE && size(pic, 'Height') >= PHOTO_MIN_EDGE);
+    const own = photos.filter((pic) => pagesUsing.get(pic) <= PHOTO_MAX_PAGES);
+    const best = biggest(own.length ? own : photos.filter((pic) => pagesUsing.get(pic) < background));
     if (best) found.push({ page: i + 1, bytes: best.contents });
   });
   return found;

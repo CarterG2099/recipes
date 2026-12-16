@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { PDFDocument } from '../docs/js/vendor/pdf-lib.esm.min.js';
 import {
   openPdf, cutPages, nextPages, nextChunk, pagePath, recipePages, makeRecipeLink, pagesFromLink, titleFromFile,
-  progressLabel, filterRecipes, MAX_RECIPE_PAGES, CHUNK_PAGES, findPhotos, photoPath, PHOTO_MIN_EDGE, PHOTO_MAX_PAGES,
+  progressLabel, filterRecipes, MAX_RECIPE_PAGES, CHUNK_PAGES, findPhotos, photoPath, PHOTO_MIN_EDGE, PHOTO_MAX_PAGES, BACKGROUND_SHARE,
 } from '../docs/js/cookbooks.js';
 import { pagePath as serverPagePath } from '../supabase/functions/read-cookbooks/reader.js';
 import { cookbookNote } from '../supabase/functions/import-photo/cookbook.js';
@@ -104,7 +104,12 @@ test('a page cut from a book whose pages share one bundle of photos keeps only i
  *   5: the background and a photo too small to count  → none
  *   6, 7: one photo shared by a recipe's two pages    → that photo on both
  *   8: a big photo, then a smaller one                → the big one
- * The background is on pages 2, 3 and 5: too many to be any recipe's.
+ *   9: only the background                            → none
+ *   11, 12: a photo the book reuses on three pages     → that photo
+ *   13: its own photo, and the reused one, bigger     → its own
+ *   10, 14–16: no pictures
+ * The background is on 4 of the 16 pages, a quarter: too many to be
+ * any recipe's. The reused photo is on 3, fewer than a quarter.
  */
 async function photoBook() {
   const { PDFName } = await import('../docs/js/vendor/pdf-lib.esm.min.js');
@@ -114,6 +119,7 @@ async function photoBook() {
     { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, ...(jpeg ? { Filter: 'DCTDecode' } : {}) }));
   const background = pic('background', 2000, 3000);
   const shared = pic('shared', 600, 400);
+  const reused = pic('reused', 1067, 1600);
   const pages = [
     { Photo: pic('photo-1', 400, 300), Icon: pic('icon', 50, 50) },
     { Bg: background, Fm: ctx.register(ctx.stream('/Photo Do', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10], Resources: { XObject: { Photo: pic('photo-2', 300, 200) } } })) },
@@ -123,6 +129,12 @@ async function photoBook() {
     { Photo: shared },
     { Photo: shared },
     { Big: pic('big-8', 900, 600), Small: pic('small-8', 300, 200) },
+    { Bg: background },
+    {},
+    { Photo: reused },
+    { Photo: reused },
+    { Photo: pic('own-13', 400, 300), Reused: reused },
+    {}, {}, {},
   ];
   for (const xobjects of pages) {
     const page = doc.addPage([300, 300]);
@@ -139,9 +151,11 @@ test("each page's own photo is found, leaving out backgrounds, icons and picture
   const text = (b) => new TextDecoder().decode(b);
   assert.deepEqual(found.map((f) => [f.page, text(f.bytes)]), [
     [1, 'photo-1'], [2, 'photo-2'], [6, 'shared'], [7, 'shared'], [8, 'big-8'],
+    [11, 'reused'], [12, 'reused'], [13, 'own-13'],
   ]);
   assert.equal(PHOTO_MIN_EDGE, 150);
   assert.equal(PHOTO_MAX_PAGES, 2);
+  assert.equal(BACKGROUND_SHARE, 1 / 4);
 });
 
 test("a recipe's photo is kept at its own place", () => {
