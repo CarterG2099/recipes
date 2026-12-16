@@ -225,72 +225,157 @@ export const photoPath = (bookId, page) => `${bookId}/t/${page}.jpg`;
 
 /** A picture narrower or shorter than this is an icon or a divider, not a dish. */
 export const PHOTO_MIN_EDGE = 150;
-/** A picture on no more pages than this is the page's own photo, and wins over any other. */
+/** A picture on more pages than this is background art or a border, not a recipe's photo. */
 export const PHOTO_MAX_PAGES = 2;
-/**
- * A picture on this share of the book's pages or more is background art or a
- * border. One on fewer is a photo the book reuses, as Fit Foodie does with one
- * of its fries on four pages, and is shown on a page that has none of its own.
- */
-export const BACKGROUND_SHARE = 1 / 4;
 /** The small copies: this many pixels on the longest side. */
 export const THUMB_EDGE = 400;
 export const THUMB_QUALITY = 0.7;
 
-/** Every picture a page or drawing shows, looking inside the drawings it uses. */
-function picturesOn(lib, context, resources, text, out, seen) {
-  const { PDFName, PDFDict, PDFStream } = lib;
-  const all = resources?.lookupMaybe(PDFName.of('XObject'), PDFDict);
-  if (!all || text === null) return;
-  for (const [, raw] of text.matchAll(USES.XObject)) {
-    const ref = all.get(PDFName.of(unescapeName(raw)));
-    const obj = ref && context.lookup(ref);
-    if (!(obj instanceof PDFStream) || seen.has(obj)) continue;
-    seen.add(obj);
-    const subtype = obj.dict.get(PDFName.of('Subtype'));
-    if (subtype === PDFName.of('Image')) out.add(obj);
-    else if (subtype === PDFName.of('Form')) {
-      picturesOn(lib, context, context.lookupMaybe(obj.dict.get(PDFName.of('Resources')), PDFDict), instructions(lib, context, ref), out, seen);
+/** The words, numbers and names in a page's instructions, skipping text and inline pictures. */
+function* tokens(s) {
+  const DELIM = /[\s/[\]()<>{}%]/;
+  let i = 0;
+  while (i < s.length) {
+    const ch = s[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '%') { while (i < s.length && s[i] !== '\n' && s[i] !== '\r') i++; continue; }
+    if (ch === '(') {
+      let depth = 1;
+      for (i++; i < s.length && depth; i++) {
+        if (s[i] === '\\') i++;
+        else if (s[i] === '(') depth++;
+        else if (s[i] === ')') depth--;
+      }
+      continue;
     }
+    // Text written as <hex> needs no skipping: its digits can't spell an instruction this follows.
+    if (ch === '/') {
+      let j = i + 1;
+      while (j < s.length && !DELIM.test(s[j])) j++;
+      yield { name: unescapeName(s.slice(i + 1, j)) };
+      i = j;
+      continue;
+    }
+    if (DELIM.test(ch)) { i++; continue; }
+    let j = i;
+    while (j < s.length && !DELIM.test(s[j])) j++;
+    const word = s.slice(i, j);
+    i = j;
+    if (word === 'ID') {
+      // An inline picture's data runs to EI, and may hold anything.
+      const end = /\sEI(?=\s|$)/g;
+      end.lastIndex = i;
+      i = end.exec(s) ? end.lastIndex : s.length;
+    } else if (/^[+-]?(\d+\.?\d*|\.\d+)$/.test(word)) yield { num: Number(word) };
+    else yield { op: word };
+  }
+}
+
+const times = (m, n) => [
+  m[0] * n[0] + m[1] * n[2], m[0] * n[1] + m[1] * n[3],
+  m[2] * n[0] + m[3] * n[2], m[2] * n[1] + m[3] * n[3],
+  m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5],
+];
+const apply = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+/** The box around some points: [left, bottom, right, top]. */
+const around = (points) => [
+  Math.min(...points.map((p) => p[0])), Math.min(...points.map((p) => p[1])),
+  Math.max(...points.map((p) => p[0])), Math.max(...points.map((p) => p[1])),
+];
+const overlap = (a, b) => [Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])];
+const corners = (m, [x0, y0, x1, y1]) => [apply(m, x0, y0), apply(m, x1, y0), apply(m, x0, y1), apply(m, x1, y1)];
+/** Narrower or shorter than this on the page, in points, and a picture can't be seen. */
+const MIN_SHOWN = 1;
+const shows = (box) => box[2] - box[0] >= MIN_SHOWN && box[3] - box[1] >= MIN_SHOWN;
+
+/**
+ * Every picture a page or drawing shows, looking inside the drawings it uses.
+ * A picture counts only where some of it is on the page: books laid out as
+ * spreads draw a photo on its neighbouring pages too, cropped to a box off
+ * their edge, where it can't be seen. Follows where each drawing is placed
+ * and what it is cropped to; any cropping shape counts as the box around it.
+ */
+function picturesOn(lib, context, resources, text, out, start, depth = 0) {
+  const { PDFName, PDFDict, PDFStream, PDFArray } = lib;
+  const all = resources?.lookupMaybe(PDFName.of('XObject'), PDFDict);
+  if (!all || text === null || depth > 8) return;
+  const nums = (obj) => (obj instanceof PDFArray ? obj.asArray().map((n) => context.lookup(n)?.asNumber?.() ?? 0) : null);
+  let state = start;
+  const saved = [];
+  let path = [];
+  let clipNext = false;
+  let args = [];
+  for (const t of tokens(text)) {
+    if (!('op' in t)) { args.push(t); continue; }
+    const n = args.map((a) => a.num ?? 0);
+    switch (t.op) {
+      case 'q': saved.push(state); break;
+      case 'Q': state = saved.pop() ?? state; break;
+      case 'cm': if (n.length >= 6) state = { ...state, ctm: times(n.slice(-6), state.ctm) }; break;
+      case 'm': case 'l': path.push(apply(state.ctm, n[0], n[1])); break;
+      case 'c': path.push(apply(state.ctm, n[0], n[1]), apply(state.ctm, n[2], n[3]), apply(state.ctm, n[4], n[5])); break;
+      case 'v': case 'y': path.push(apply(state.ctm, n[0], n[1]), apply(state.ctm, n[2], n[3])); break;
+      case 're': path.push(...corners(state.ctm, [n[0], n[1], n[0] + n[2], n[1] + n[3]])); break;
+      case 'W': case 'W*': clipNext = true; break;
+      case 'n': case 'f': case 'F': case 'f*': case 'S': case 's': case 'B': case 'B*': case 'b': case 'b*':
+        if (clipNext && path.length) state = { ...state, clip: overlap(state.clip, around(path)) };
+        path = [];
+        clipNext = false;
+        break;
+      case 'Do': {
+        const name = args.at(-1)?.name;
+        const ref = name && all.get(PDFName.of(name));
+        const obj = ref && context.lookup(ref);
+        if (!(obj instanceof PDFStream)) break;
+        const subtype = obj.dict.get(PDFName.of('Subtype'));
+        if (subtype === PDFName.of('Image')) {
+          if (shows(overlap(state.clip, around(corners(state.ctm, [0, 0, 1, 1]))))) out.add(obj);
+        } else if (subtype === PDFName.of('Form')) {
+          const ctm = times(nums(context.lookup(obj.dict.get(PDFName.of('Matrix')))) ?? [1, 0, 0, 1, 0, 0], state.ctm);
+          const bbox = nums(context.lookup(obj.dict.get(PDFName.of('BBox'))));
+          const clip = bbox ? overlap(state.clip, around(corners(ctm, bbox))) : state.clip;
+          picturesOn(lib, context, context.lookupMaybe(obj.dict.get(PDFName.of('Resources')), PDFDict) ?? resources,
+            instructions(lib, context, ref), out, { ctm, clip }, depth + 1);
+        }
+        break;
+      }
+      default: break;
+    }
+    args = [];
   }
 }
 
 /**
- * Each page's photo, as the JPEG it is stored as: the biggest JPEG picture on
- * the page that is at least PHOTO_MIN_EDGE on both sides, taken from those on
- * no more than PHOTO_MAX_PAGES pages if there are any, and otherwise from those
- * on less than BACKGROUND_SHARE of the book. Pages without one are left out.
+ * Each page's own photo, as the JPEG it is stored as: the biggest JPEG picture
+ * that shows on the page, is at least PHOTO_MIN_EDGE on both sides, and shows
+ * on no more than PHOTO_MAX_PAGES pages. Pages without one are left out.
  * Returns [{ page, bytes }].
  */
 export async function findPhotos(doc) {
   const lib = await pdfLib();
   const { PDFName, PDFArray, PDFRawStream } = lib;
   const context = doc.context;
-  const perPage = doc.getPages().map(({ node }) => {
+  const perPage = doc.getPages().map((page) => {
     const out = new Set();
-    picturesOn(lib, context, node.Resources(), instructions(lib, context, node.Contents()), out, new Set());
+    const { x, y, width, height } = page.getCropBox();
+    const start = { ctm: [1, 0, 0, 1, 0, 0], clip: [x, y, x + width, y + height] };
+    picturesOn(lib, context, page.node.Resources(), instructions(lib, context, page.node.Contents()), out, start);
     return out;
   });
   const pagesUsing = new Map();
   for (const pictures of perPage) for (const p of pictures) pagesUsing.set(p, (pagesUsing.get(p) ?? 0) + 1);
   const size = (pic, key) => context.lookup(pic.dict.get(PDFName.of(key)))?.asNumber?.() ?? 0;
-  const background = perPage.length * BACKGROUND_SHARE;
-  const biggest = (pics) => {
-    let best = null;
-    let bestArea = 0;
-    for (const pic of pics) {
-      const area = size(pic, 'Width') * size(pic, 'Height');
-      if (area > bestArea) { best = pic; bestArea = area; }
-    }
-    return best;
-  };
   const found = [];
   perPage.forEach((pictures, i) => {
-    const photos = [...pictures].filter((pic) => pic instanceof PDFRawStream
-      && isJpegFilter(pic.dict.get(PDFName.of('Filter')), PDFName, PDFArray)
-      && size(pic, 'Width') >= PHOTO_MIN_EDGE && size(pic, 'Height') >= PHOTO_MIN_EDGE);
-    const own = photos.filter((pic) => pagesUsing.get(pic) <= PHOTO_MAX_PAGES);
-    const best = biggest(own.length ? own : photos.filter((pic) => pagesUsing.get(pic) < background));
+    let best = null;
+    let bestArea = 0;
+    for (const pic of pictures) {
+      const w = size(pic, 'Width');
+      const h = size(pic, 'Height');
+      if (!(pic instanceof PDFRawStream) || !isJpegFilter(pic.dict.get(PDFName.of('Filter')), PDFName, PDFArray)) continue;
+      if (w < PHOTO_MIN_EDGE || h < PHOTO_MIN_EDGE || pagesUsing.get(pic) > PHOTO_MAX_PAGES) continue;
+      if (w * h > bestArea) { best = pic; bestArea = w * h; }
+    }
     if (best) found.push({ page: i + 1, bytes: best.contents });
   });
   return found;
