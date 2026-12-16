@@ -437,6 +437,9 @@ body { background: var(--color-bg); }
 .drop-zone.compact .drop-emoji { font-size: 1.3rem; }
 .drop-emoji { font-size: 2.6rem; }
 .drop-title { font-family: var(--font-display); font-weight: 700; font-size: var(--text-lg); color: var(--color-primary-hover); }
+.drop-hint { font-size: var(--text-sm); color: var(--color-text-muted); }
+/* Phones can only paste into a text box. */
+@media (hover: none) { .drop-hint { display: none; } }
 .file-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--space-3); }
 .file-thumb { position: relative; aspect-ratio: 1; border-radius: var(--radius-lg); overflow: hidden; background: var(--color-surface); animation: step-in 250ms ease; }
 .file-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
