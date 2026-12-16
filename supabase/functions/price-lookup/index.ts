@@ -1,0 +1,60 @@
+// price-lookup — finds Walmart prices for recipe ingredients that haven't had
+// one looked up. pg_cron calls it every 2 minutes while any are waiting (see
+// schema.sql); each call looks up one food. The steps are in lookup.js.
+//
+// Only pg_cron calls it: it checks the x-reader-token header against the token
+// kept in the database, then works with the service role, as there is no
+// signed-in editor behind the call.
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import { searchesLeft, searchWalmart } from "../recipes-mcp/walmart.js";
+import { askPick, lookNext, PICK_DEADLINE_MS } from "./lookup.js";
+
+const MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-flash-latest";
+const MODELS = [...new Set([MODEL, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash-lite"])];
+
+// deno-lint-ignore no-explicit-any
+type Row = Record<string, any>;
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+function check<T>({ data, error }: { data: T; error: { message: string } | null }): T {
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+Deno.serve(async (req) => {
+  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+  const { data: ok } = await supabase.rpc("reader_token_ok", { t: req.headers.get("x-reader-token") ?? "" });
+  if (!ok) return json({ error: "Not allowed" }, 403);
+
+  const serpKey = Deno.env.get("SERPAPI_KEY");
+  const geminiKey = Deno.env.get("GEMINI_API_KEY");
+  if (!serpKey || !geminiKey) return json({ error: "missing SERPAPI_KEY or GEMINI_API_KEY" }, 503);
+
+  const settle = async (f: Row, change: Row) =>
+    check(await supabase.from("price_lookups").update(change).eq("book", f.book).eq("ingredient_key", f.ingredient_key));
+  const db = {
+    claim: async () => check(await supabase.rpc("price_lookup_claim"))?.[0] ?? null,
+    save: async (f: Row, p: Row) =>
+      check(await supabase.rpc("price_lookup_save", { p_book: f.book, p_food: f.ingredient_key, p_name: p.name, p_size: p.size, p_price: p.price })),
+    none: (f: Row, note: string) => settle(f, { status: "none", note }),
+    giveBack: (f: Row) => settle(f, { tries: 0 }),
+    pause: async (minutes: number) =>
+      check(await supabase.from("price_lookup_books").update({ paused_until: new Date(Date.now() + minutes * 60_000).toISOString() }).neq("book", "")),
+  };
+
+  try {
+    const result = await lookNext(db, {
+      left: () => searchesLeft({ apiKey: serpKey }),
+      search: (query: string, store: string) => searchWalmart(query, store, { apiKey: serpKey }),
+      pick: (food: Row, products: Row[]) =>
+        askPick(food, products, { apiKey: geminiKey, models: MODELS, deadline: AbortSignal.timeout(PICK_DEADLINE_MS) }),
+    });
+    console.log("price-lookup", JSON.stringify(result));
+    return json(result);
+  } catch (e) {
+    console.error("price-lookup", String(e));
+    return json({ error: String(e) }, 500);
+  }
+});
