@@ -73,11 +73,13 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *   bookFiles  — { file_path: bytes } already in the cookbooks bucket; uploads are added
  *   chunks     — the cookbook_chunks rows already queued; the page's inserts are added
  *   chunkError — a message to fail the next chunk insert with
+ *   uploadFails — (name) => true to fail uploading that file to the cookbooks bucket
  */
 export async function setUp(page, {
   draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED], admin = true, estimate = null,
   prices = [], receipt = null, editors = [], signedOut = false, household = [], updated = null,
   priceBook = 'own', measures = true, learned = [], cookbooks = [], bookFiles = {}, chunks = [], chunkError = null,
+  uploadFails = () => false,
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
@@ -218,6 +220,10 @@ export async function setUp(page, {
         return json(route, null, 204);
       }
     }
+    if (pathname === '/storage/v1/object/sign/cookbooks' && req.method() === 'POST') {
+      const { paths } = req.postDataJSON();
+      return json(route, paths.map((p) => ({ path: p, signedURL: `/object/sign/cookbooks/${p}?token=t`, error: null })));
+    }
     if (pathname.startsWith('/storage/v1/object/sign/cookbooks/')) {
       const name = pathname.replace('/storage/v1/object/sign/cookbooks/', '');
       return json(route, { signedURL: `/object/sign/cookbooks/${name}?token=t` });
@@ -231,6 +237,7 @@ export async function setUp(page, {
     if (pathname.startsWith('/storage/v1/object/cookbooks/')) {
       const name = pathname.replace('/storage/v1/object/cookbooks/', '');
       if (req.method() === 'POST') {
+        if (uploadFails(name)) return json(route, { statusCode: '500', error: 'Internal', message: 'storage is down' }, 500);
         const bytes = req.postDataBuffer();
         calls.bookUploads.push({ name, type: req.headers()['content-type'], size: bytes.length, upsert: req.headers()['x-upsert'] === 'true' });
         db.bookFiles[name] = bytes;

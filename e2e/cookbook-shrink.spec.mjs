@@ -133,9 +133,15 @@ test('cookbook shrink: a book over 50 MB is shrunk, uploaded, and looked through
   await expect(page.locator('.book-progress > span:visible')).toContainText('in the background', { timeout: 60_000 });
   const { id, page_count: pageCount } = calls.cookbookWrites[0].insert;
   expect(calls.chunkInserts.at(-1).to_page).toBe(pageCount);
-  const pages = calls.bookUploads.slice(1).map((u) => Number(u.name.match(/(\d+)\.pdf$/)[1]));
+  const pageFiles = calls.bookUploads.filter((u) => u.name.startsWith(`${id}/p/`));
+  const pages = pageFiles.map((u) => Number(u.name.match(/(\d+)\.pdf$/)[1]));
   expect([...new Set(pages)]).toEqual(Array.from({ length: pageCount }, (_, i) => i + 1));
-  expect(calls.bookUploads.slice(1).every((u) => u.name.startsWith(`${id}/p/`) && u.size < 50 * MB)).toBe(true);
+  expect(pageFiles.every((u) => u.size < 50 * MB)).toBe(true);
+  // Each page's photo, from the shrunk copy, is kept small to show beside its recipes.
+  await expect.poll(() => calls.cookbookWrites.at(-1)?.photo_pages?.length, { timeout: 30_000 }).toBe(pageCount);
+  const photos = calls.bookUploads.filter((u) => u.name.startsWith(`${id}/t/`));
+  expect(photos).toHaveLength(pageCount);
+  for (const p of photos) expect(p.size, p.name).toBeLessThan(200 * 1024);
   expect(calls.bookDownloads).toEqual([]);
 });
 
