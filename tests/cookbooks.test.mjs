@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { PDFDocument } from '../docs/js/vendor/pdf-lib.esm.min.js';
 import {
   openPdf, cutPages, nextPages, nextChunk, pagePath, recipePages, makeRecipeLink, pagesFromLink, titleFromFile,
-  progressLabel, filterRecipes, MAX_RECIPE_PAGES, CHUNK_PAGES, findPhotos, photoPath, PHOTO_MIN_EDGE, PHOTO_MAX_PAGES, BACKGROUND_SHARE,
+  progressLabel, filterRecipes, MAX_RECIPE_PAGES, CHUNK_PAGES, findPhotos, photoPath, PHOTO_MIN_EDGE, PHOTO_MAX_PAGES,
 } from '../docs/js/cookbooks.js';
 import { pagePath as serverPagePath } from '../supabase/functions/read-cookbooks/reader.js';
 import { cookbookNote } from '../supabase/functions/import-photo/cookbook.js';
@@ -96,7 +96,7 @@ test('a page cut from a book whose pages share one bundle of photos keeps only i
 
 /**
  * A book for finding photos. Each picture's bytes say which it is, so the
- * picked one can be told apart without decoding it.
+ * picked one can be told apart without decoding it. Pages are 300 points square.
  *   1: its own photo (400×300) and a small icon       → the photo
  *   2: the background, and its own photo in a drawing → the photo
  *   3: only the background                            → none
@@ -104,12 +104,18 @@ test('a page cut from a book whose pages share one bundle of photos keeps only i
  *   5: the background and a photo too small to count  → none
  *   6, 7: one photo shared by a recipe's two pages    → that photo on both
  *   8: a big photo, then a smaller one                → the big one
- *   9: only the background                            → none
- *   11, 12: a photo the book reuses on three pages     → that photo
- *   13: its own photo, and the reused one, bigger     → its own
- *   10, 14–16: no pictures
- * The background is on 4 of the 16 pages, a quarter: too many to be
- * any recipe's. The reused photo is on 3, fewer than a quarter.
+ *   9: a spread's photo, cropped to show part of it   → that photo
+ *   10–12: their own photos, and the spread's, bigger, cropped to a box off
+ *          the page as books laid out in spreads do   → their own
+ *   13: its own photo, and the next page's, bigger, on the page but cropped
+ *       to a shape off it                              → its own
+ *   14: the photo hidden on 13                         → that photo
+ *   15: a photo placed beside the page, then everything shrunk to half,
+ *       which brings it onto the page                  → that photo
+ *   16: a photo in a drawing placed beside the page    → none
+ *   17: a photo placed beside the page                 → none
+ * The background shows on 3 pages: too many to be any recipe's. Pages 1 and
+ * 2 also have text whose words look like drawing instructions.
  */
 async function photoBook() {
   const { PDFName } = await import('../docs/js/vendor/pdf-lib.esm.min.js');
@@ -117,45 +123,54 @@ async function photoBook() {
   const ctx = doc.context;
   const pic = (label, w, h, jpeg = true) => ctx.register(ctx.stream(new TextEncoder().encode(label),
     { Type: 'XObject', Subtype: 'Image', Width: w, Height: h, ColorSpace: 'DeviceRGB', BitsPerComponent: 8, ...(jpeg ? { Filter: 'DCTDecode' } : {}) }));
+  const place = (name, x = 50, y = 50, w = 200, h = 150) => `q ${w} 0 0 ${h} ${x} ${y} cm /${name} Do Q`;
+  // Text that, read as instructions, would crop everything after it to a speck.
+  const fake = 'BT /F1 12 Tf (a \\) 5 5 1 1 re W n) Tj ET';
   const background = pic('background', 2000, 3000);
   const shared = pic('shared', 600, 400);
-  const reused = pic('reused', 1067, 1600);
+  const spread = pic('spread', 1067, 1600);
+  const neighbour = pic('neighbour', 900, 900);
+  const offPage = `q -400 50 200 100 re W n ${place('Spread', -500, -800, 1067, 1600)} Q`;
   const pages = [
-    { Photo: pic('photo-1', 400, 300), Icon: pic('icon', 50, 50) },
-    { Bg: background, Fm: ctx.register(ctx.stream('/Photo Do', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10], Resources: { XObject: { Photo: pic('photo-2', 300, 200) } } })) },
-    { Bg: background },
-    { Photo: pic('flate-4', 800, 800, false) },
-    { Bg: background, Photo: pic('tiny-5', 100, 100) },
-    { Photo: shared },
-    { Photo: shared },
-    { Big: pic('big-8', 900, 600), Small: pic('small-8', 300, 200) },
-    { Bg: background },
-    {},
-    { Photo: reused },
-    { Photo: reused },
-    { Photo: pic('own-13', 400, 300), Reused: reused },
-    {}, {}, {},
+    [{ Photo: pic('photo-1', 400, 300), Icon: pic('icon', 50, 50) }, `${fake} ${place('Photo')} ${place('Icon')}`],
+    [{ Bg: background, Fm: ctx.register(ctx.stream(place('Photo'), { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 300, 300], Resources: { XObject: { Photo: pic('photo-2', 300, 200) } } })) },
+      `q ${place('Bg', 0, 0, 300, 300)} ${fake} /Fm Do Q`],
+    [{ Bg: background }, place('Bg', 0, 0, 300, 300)],
+    [{ Photo: pic('flate-4', 800, 800, false) }, place('Photo')],
+    [{ Bg: background, Photo: pic('tiny-5', 100, 100) }, `${place('Bg', 0, 0, 300, 300)} ${place('Photo')}`],
+    [{ Photo: shared }, place('Photo')],
+    [{ Photo: shared }, place('Photo')],
+    [{ Big: pic('big-8', 900, 600), Small: pic('small-8', 300, 200) }, `${place('Big')} ${place('Small')}`],
+    [{ Spread: spread }, `q 50 50 200 100 re W n ${place('Spread', -100, -800, 1067, 1600)} Q`],
+    [{ Photo: pic('own-10', 400, 300), Spread: spread }, `${place('Photo')} ${offPage}`],
+    [{ Photo: pic('own-11', 400, 300), Spread: spread }, `${place('Photo')} ${offPage}`],
+    [{ Photo: pic('own-12', 400, 300), Spread: spread }, `${place('Photo')} ${offPage}`],
+    [{ Photo: pic('own-13', 400, 300), Next: neighbour }, `${place('Photo')} q -100 0 m -50 0 l -50 50 l h W* n ${place('Next')} Q`],
+    [{ Photo: neighbour }, place('Photo')],
+    [{ Photo: pic('scaled-15', 400, 300) }, `q 0.5 0 0 0.5 0 0 cm ${place('Photo', 400, 50)} Q`],
+    [{ Fm: ctx.register(ctx.stream(place('Photo'), { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 300, 300], Matrix: [1, 0, 0, 1, 0, -400], Resources: { XObject: { Photo: pic('beside-16', 400, 300) } } })) },
+      '/Fm Do'],
+    [{ Photo: pic('beside-17', 400, 300) }, place('Photo', 320, 50)],
   ];
-  for (const xobjects of pages) {
+  for (const [xobjects, draw] of pages) {
     const page = doc.addPage([300, 300]);
-    const draw = Object.keys(xobjects).map((k) => `/${k} Do`).join(' ');
-    page.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(`q ${draw} Q`)));
+    page.node.set(PDFName.of('Contents'), ctx.register(ctx.stream(draw)));
     page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: xobjects }));
   }
   return doc.save();
 }
 
-test("each page's own photo is found, leaving out backgrounds, icons and pictures that aren't JPEGs", async () => {
+test("each page's own photo is found, leaving out backgrounds, icons, hidden pictures and ones that aren't JPEGs", async () => {
   const doc = await openPdf(await photoBook());
   const found = await findPhotos(doc);
   const text = (b) => new TextDecoder().decode(b);
   assert.deepEqual(found.map((f) => [f.page, text(f.bytes)]), [
     [1, 'photo-1'], [2, 'photo-2'], [6, 'shared'], [7, 'shared'], [8, 'big-8'],
-    [11, 'reused'], [12, 'reused'], [13, 'own-13'],
+    [9, 'spread'], [10, 'own-10'], [11, 'own-11'], [12, 'own-12'], [13, 'own-13'], [14, 'neighbour'],
+    [15, 'scaled-15'],
   ]);
   assert.equal(PHOTO_MIN_EDGE, 150);
   assert.equal(PHOTO_MAX_PAGES, 2);
-  assert.equal(BACKGROUND_SHARE, 1 / 4);
 });
 
 test("a recipe's photo is kept at its own place", () => {
