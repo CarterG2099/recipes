@@ -18,6 +18,11 @@ type Row = Record<string, any>;
 export interface Ctx {
   db: Db;
   me: string;
+  /** Walmart searches (walmart.js), when the function has a SerpApi key. */
+  walmart?: {
+    left: () => Promise<number>;
+    search: (query: string, store: string) => Promise<Row[]>;
+  };
 }
 
 /** A refusal the AI should read out as is, not a crash. */
@@ -144,7 +149,8 @@ const literally = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
  * same size (any case, as the book's unique index sees it) is one row: a newer
  * price replaces it, the way a receipt does. An older one, or an estimate over
  * a real price, leaves it as it is. Linking a food moves the link from any
- * other price, as choosing a price on a recipe page does.
+ * other price, as choosing a price on a recipe page does. A product already
+ * linked to another food keeps that link and gets a row for this one too.
  */
 async function savePrice(args: Row, { db, me }: Ctx) {
   const name = text(args.name, "name", { required: true }) as string;
@@ -157,7 +163,7 @@ async function savePrice(args: Row, { db, me }: Ctx) {
 
   const same = (await rows(db.from("prices").select(PRICE).ilike("name", literally(name))))
     .filter((p) => (p.size ?? "").toLowerCase() === (size ?? "").toLowerCase());
-  const old = same[0];
+  const old = same.find((p) => key && p.ingredient_key === key) ?? same.find((p) => !p.ingredient_key) ?? same[0];
   let saved: Row;
   let outcome: string;
   if (old && old.seen_on > seenOn) {
@@ -183,10 +189,33 @@ async function savePrice(args: Row, { db, me }: Ctx) {
 
   if (key && saved.ingredient_key !== key) {
     await rows(db.from("prices").update({ ingredient_key: null }).eq("ingredient_key", key).neq("id", saved.id).select("id"));
-    const [linked] = await rows(db.from("prices").update({ ingredient_key: key }).eq("id", saved.id).select(PRICE));
+    const { id, ...product } = saved;
+    const [linked] = await rows(
+      saved.ingredient_key
+        ? db.from("prices").insert({ ...product, ingredient_key: key, created_by: me }).select(PRICE)
+        : db.from("prices").update({ ingredient_key: key }).eq("id", id).select(PRICE),
+    );
     if (linked) saved = linked;
   }
   return { outcome, price: saved };
+}
+
+/** Searches kept in hand each month; the automatic lookups stop well before this. */
+export const SEARCH_RESERVE = 10;
+const MAX_PRODUCTS = 10;
+
+async function findWalmartPrice(args: Row, { db, walmart }: Ctx) {
+  const query = text(args.query, "query", { required: true }) as string;
+  const { data: store, error } = await db.rpc("my_walmart_store");
+  if (error) throw new Error(error.message);
+  if (!store) throw new Refusal("Walmart prices aren't set up for this person's price book.");
+  if (!walmart) throw new Refusal("Walmart searches aren't set up.");
+  const left = await walmart.left();
+  if (left <= SEARCH_RESERVE) {
+    throw new Refusal(`Only ${left} Walmart searches are left this month, so no more are made until it resets.`);
+  }
+  const products = (await walmart.search(query, store)).slice(0, MAX_PRODUCTS);
+  return { store: `Walmart #${store}`, products, searches_left: left - 1 };
 }
 
 function recipeId(v: unknown): number {
@@ -360,6 +389,18 @@ export const TOOLS: Tool[] = [
       const found = await rows(q.order("seen_on", { ascending: true }).order("name", { ascending: true }).limit(limit));
       return { prices: found.map((p) => ({ ...p, days_old: daysBetween(p.seen_on, now) })), count: found.length };
     },
+  },
+  {
+    name: "find_walmart_price",
+    title: "Find a Walmart price",
+    description: "Current prices at the signed-in person's own Walmart store: the closest products to what you search for, each with its name (which includes the size), price, price per unit, whether it's in stock and whether it's Great Value. Pick the one that is the same food and, if replacing a price, the same size. Prefer Great Value unless they buy another brand, watch for other varieties (chocolate or organic milk for plain milk), and ask when it isn't clear. Then save it with save_price. Each call uses one of a small number of monthly searches, so search once per item, only for what's needed.",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string", description: "The product, with its size if known, e.g. \"great value 1% milk gallon\"." } },
+      required: ["query"],
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    run: findWalmartPrice,
   },
   {
     name: "save_price",

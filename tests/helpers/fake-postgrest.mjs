@@ -4,8 +4,9 @@
  * else, so a missing filter shows up as a wrong answer. `canWrite(table, op,
  * row)` stands in for the database's row rules on writes: an insert it refuses
  * errors as RLS does, and an update skips the rows it refuses, as RLS does.
+ * `rpcs` holds what each database function answers.
  */
-export function fakeDb(tables, { canWrite = () => true } = {}) {
+export function fakeDb(tables, { canWrite = () => true, rpcs = {} } = {}) {
   const writes = [];
   let nextId = 1000;
 
@@ -87,5 +88,10 @@ export function fakeDb(tables, { canWrite = () => true } = {}) {
     return q;
   }
 
-  return { from, writes };
+  const rpc = async (name) => {
+    if (!(name in rpcs)) return { data: null, error: { message: `no function ${name}` } };
+    return { data: rpcs[name], error: null };
+  };
+
+  return { from, rpc, writes };
 }

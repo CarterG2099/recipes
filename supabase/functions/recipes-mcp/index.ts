@@ -10,9 +10,18 @@
 // a client learns where to sign in), and the token is checked here instead.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { handle } from "./http.ts";
+import { searchesLeft, searchWalmart } from "./walmart.js";
 
 const BASE = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+
+const apiKey = Deno.env.get("SERPAPI_KEY");
+const walmart = apiKey
+  ? {
+    left: () => searchesLeft({ apiKey }),
+    search: (query: string, store: string) => searchWalmart(query, store, { apiKey }),
+  }
+  : undefined;
 
 Deno.serve((req) =>
   handle(req, {
@@ -26,7 +35,7 @@ Deno.serve((req) =>
       const { data, error } = await db.auth.getUser(token);
       const email = data?.user?.email?.toLowerCase();
       if (error || !email) return null;
-      return { db, me: email };
+      return { db, me: email, walmart };
     },
   })
 );

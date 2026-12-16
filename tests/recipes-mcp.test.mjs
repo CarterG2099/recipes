@@ -274,6 +274,54 @@ test("linking a food keys it as Plates does and takes the link from the food's o
   assert.equal(tools.ingredientKey('  Chicken\tBreast '), 'chicken breast');
 });
 
+test('a product already linked to another food keeps it and gets a row for the new one', async () => {
+  const { ctx, tables } = priceWorld();
+  const args = { name: 'Great Value Black Beans', size: '15 oz can', price: 0.86, ingredient_key: 'canned beans' };
+  const out = await run('save_price', args, ctx);
+  assert.equal(out.price.ingredient_key, 'canned beans');
+  const beans = () => tables.prices.filter((p) => p.name === 'Great Value Black Beans').map((p) => [p.ingredient_key, p.price]);
+  assert.deepEqual(beans(), [['black beans', 0.86], ['canned beans', 0.86]]);
+  assert.equal(new Set(tables.prices.map((p) => p.id)).size, tables.prices.length, 'the new row has its own id');
+  await run('save_price', args, ctx);
+  assert.equal(beans().length, 2, 'saving again finds its own row');
+});
+
+// ---- finding a Walmart price --------------------------------------------------
+
+function shop({ store = '1234', left = 100, found = 12, ...extra } = {}) {
+  const searched = [];
+  const walmart = {
+    left: async () => left,
+    search: async (...a) => { searched.push(a); return Array.from({ length: found }, (_, i) => ({ name: `Milk ${i}`, price: 3 })); },
+  };
+  return { searched, ctx: { db: fakeDb({}, { rpcs: { my_walmart_store: store } }), me: ME, walmart, ...extra } };
+}
+
+test("a Walmart search uses the person's own store and returns the closest few", async () => {
+  const { ctx, searched } = shop();
+  const out = await run('find_walmart_price', { query: ' 1% milk gallon ' }, ctx);
+  assert.deepEqual(searched, [['1% milk gallon', '1234']]);
+  assert.equal(out.store, 'Walmart #1234');
+  assert.equal(out.products.length, 10);
+  assert.equal(out.products[0].name, 'Milk 0');
+  assert.equal(out.searches_left, 99);
+});
+
+test('no search is made near the monthly limit, without a store, a key or anything to look for', async () => {
+  const refused = async (opts, args, why) => {
+    const { ctx, searched } = shop(opts);
+    await assert.rejects(run('find_walmart_price', args, ctx), (e) => e instanceof tools.Refusal && why.test(e.message));
+    assert.deepEqual(searched, []);
+  };
+  await refused({ left: tools.SEARCH_RESERVE }, { query: 'milk' }, /Only 10 Walmart searches are left/);
+  await refused({ store: null }, { query: 'milk' }, /aren't set up for this person/);
+  await refused({ walmart: undefined }, { query: 'milk' }, /aren't set up/);
+  await refused({}, { query: ' ' }, /query is required/);
+  const { ctx, searched } = shop({ left: tools.SEARCH_RESERVE + 1 });
+  await run('find_walmart_price', { query: 'milk' }, ctx);
+  assert.equal(searched.length, 1);
+});
+
 test('a kept price can still be linked to a food', async () => {
   const { ctx, tables } = priceWorld();
   const out = await run('save_price', { name: 'Bananas', size: 'per lb', price: 0.45, seen_on: daysAgo(9), ingredient_key: 'banana' }, ctx);
@@ -306,7 +354,7 @@ test('a bad price, date or name is refused before anything is written', async ()
 
 test('nothing can delete, and the writes say so', () => {
   assert.deepEqual(tools.TOOLS.map((t) => t.name),
-    ['search_recipes', 'list_tags', 'get_recipe', 'create_recipe', 'update_recipe', 'list_prices', 'save_price']);
+    ['search_recipes', 'list_tags', 'get_recipe', 'create_recipe', 'update_recipe', 'list_prices', 'find_walmart_price', 'save_price']);
   for (const t of tools.TOOLS) {
     assert.equal(t.annotations.readOnlyHint, !['create_recipe', 'update_recipe', 'save_price'].includes(t.name), t.name);
     if (!t.annotations.readOnlyHint) assert.equal(t.annotations.destructiveHint, false);
@@ -321,7 +369,7 @@ test('initialize, tools/list and a notification', async () => {
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.equal(init.result.serverInfo.name, 'recipes');
   const list = await mcp.answer({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, ctx);
-  assert.equal(list.result.tools.length, 7);
+  assert.equal(list.result.tools.length, 8);
   assert.equal(list.result.tools[0].run, undefined);
   assert.equal(await mcp.answer({ jsonrpc: '2.0', method: 'notifications/initialized' }, ctx), null);
 });
@@ -362,5 +410,5 @@ test('the metadata names the shared sign-in server, and a good token is answered
   assert.deepEqual(meta.authorization_servers, ['https://ref.supabase.co/auth/v1']);
   const res = await http.handle(post({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'good'), deps(ctx));
   assert.equal(res.status, 200);
-  assert.equal((await res.json()).result.tools.length, 7);
+  assert.equal((await res.json()).result.tools.length, 8);
 });

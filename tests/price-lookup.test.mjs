@@ -1,0 +1,203 @@
+/**
+ * Walmart prices: the SerpApi client both functions share (recipes-mcp/walmart.js)
+ * and price-lookup's steps — stopping before the month's searches run out, having
+ * Gemini pick a product, and saving only a price the product's own name backs up.
+ * SerpApi, Gemini and the database are faked.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { searchesLeft, searchWalmart, WalmartError } from '../supabase/functions/recipes-mcp/walmart.js';
+import {
+  askPick, lookNext, perUnit, pickRequest, pricedPick, PickError, PICK_PROMPT,
+  SEARCH_FLOOR, LOW_PAUSE_MINUTES, BUSY_PAUSE_MINUTES, ERROR_PAUSE_MINUTES,
+} from '../supabase/functions/price-lookup/lookup.js';
+
+const KEY = 'sekrit-key';
+const reply = (status, body) => ({ ok: status === 200, status, json: async () => body });
+function fetches(...replies) {
+  const asked = [];
+  const fetch = async (url, init) => {
+    asked.push({ url: new URL(url), init });
+    const r = replies.shift();
+    if (r instanceof Error) throw r;
+    return r;
+  };
+  return { fetch, asked, apiKey: KEY };
+}
+
+// ── SerpApi ──
+
+const item = (title, price, extra = {}) => ({
+  title, seller_name: 'Walmart.com', out_of_stock: false, primary_offer: { offer_price: price }, price_per_unit: { amount: '2.6 ¢/fl oz' }, ...extra,
+});
+const results = (organic_results, store_id = '1234') => reply(200, { search_information: { location: { store_id } }, organic_results });
+
+test("a search asks for the store's prices and keeps what Walmart itself sells", async () => {
+  const f = fetches(results([
+    item('Great Value 1% Milk, Gallon', 3.38),
+    item('Milk by someone else', 9, { seller_name: 'Milk Reseller LLC' }),
+    item('No price', null), { title: 'No offer', seller_name: 'Walmart.com' },
+    item('The Great Value Guide', 5, { out_of_stock: true, price_per_unit: undefined }),
+  ]));
+  assert.deepEqual(await searchWalmart('1% milk', '1234', f), [
+    { name: 'Great Value 1% Milk, Gallon', price: 3.38, unit_price: '2.6 ¢/fl oz', in_stock: true, great_value: true },
+    { name: 'The Great Value Guide', price: 5, unit_price: null, in_stock: false, great_value: false },
+  ]);
+  const { url } = f.asked[0];
+  assert.equal(url.origin + url.pathname, 'https://serpapi.com/search.json');
+  assert.deepEqual(Object.fromEntries(url.searchParams), { engine: 'walmart', query: '1% milk', store_id: '1234', api_key: KEY });
+});
+
+test("another store's prices are refused", async () => {
+  await assert.rejects(searchWalmart('milk', '1234', fetches(results([item('Milk', 3)], '99'))), (e) => e instanceof WalmartError && e.kind === 'store');
+  await assert.rejects(searchWalmart('milk', '1234', fetches(reply(200, { organic_results: [item('Milk', 3)] }))), { kind: 'store' });
+});
+
+test('no matches is an empty list, any other trouble is an error without the key in it', async () => {
+  assert.deepEqual(await searchWalmart('zzz', '1234', fetches(reply(200, { error: "Walmart hasn't returned any results for this query." }))), []);
+  const errors = [
+    fetches(reply(401, { error: `Invalid API key ${KEY}` })),
+    fetches(reply(200, { error: `Broken for ${KEY}` })),
+    fetches(new Error(`couldn't reach https://serpapi.com/?api_key=${KEY}`)),
+  ];
+  for (const f of errors) {
+    await assert.rejects(searchWalmart('milk', '1234', f), (e) => e instanceof WalmartError && e.kind === 'error' && !e.message.includes(KEY));
+  }
+});
+
+test('searches left come from the account page, and a missing count is an error, not a guess', async () => {
+  const f = fetches(reply(200, { total_searches_left: 245 }));
+  assert.equal(await searchesLeft(f), 245);
+  assert.equal(f.asked[0].url.pathname, '/account.json');
+  assert.equal(await searchesLeft(fetches(reply(200, { total_searches_left: 0 }))), 0);
+  for (const r of [reply(200, {}), reply(200, { total_searches_left: '245' }), reply(401, { error: KEY, total_searches_left: 5 })]) {
+    await assert.rejects(searchesLeft(fetches(r)), (e) => e instanceof WalmartError && !e.message.includes(KEY));
+  }
+});
+
+// ── the pick ──
+
+const PRODUCTS = [
+  { name: 'Bush\'s Black Beans, 16 oz Can', price: 1.48, unit_price: '9.3 ¢/oz', in_stock: true, great_value: false },
+  { name: 'Great Value Black Beans, 15.5 oz Can', price: 0.86, unit_price: '5.5 ¢/oz', in_stock: true, great_value: true },
+  { name: 'Chicken Breasts, 2.5 - 4 lb Tray', price: 10.5, unit_price: '$2.67/lb', in_stock: true, great_value: false },
+  { name: 'Red Onion, Each', price: 1.12, unit_price: null, in_stock: true, great_value: false },
+];
+
+test('prices per pound and ounce', () => {
+  assert.deepEqual(perUnit('$2.67/lb'), { price: 2.67, size: 'per lb' });
+  assert.deepEqual(perUnit('12.4 ¢/oz'), { price: 1.98, size: 'per lb' });
+  assert.deepEqual(perUnit('98 ¢/lb'), { price: 0.98, size: 'per lb' });
+  for (const bad of ['$1.00/ea', '2.6 ¢/fl oz', '2.67/lb', '', null]) assert.equal(perUnit(bad), null, String(bad));
+});
+
+test('a pick becomes a price only with a size the product name gives', () => {
+  assert.deepEqual(pricedPick({ pick: 2, by_weight: false, size: '15.5 oz' }, PRODUCTS), { name: PRODUCTS[1].name, size: '15.5 oz', price: 0.86 });
+  assert.deepEqual(pricedPick({ pick: 3, by_weight: true, size: null }, PRODUCTS), { name: PRODUCTS[2].name, size: 'per lb', price: 2.67 });
+  assert.deepEqual(pricedPick({ pick: 4, by_weight: false, size: 'each' }, PRODUCTS), { name: PRODUCTS[3].name, size: 'each', price: 1.12 });
+  assert.equal(pricedPick({ pick: 4, size: '1 ct' }, PRODUCTS).size, '1 ct');
+  for (const no of [
+    { pick: null }, { pick: 0, size: '1 lb' }, { pick: 9, size: '1 lb' }, { pick: '2', size: '15.5 oz' }, null,
+    { pick: 2, size: '15 oz' }, { pick: 2, size: null }, { pick: 4, by_weight: true },
+  ]) assert.equal(pricedPick(no, PRODUCTS), null, JSON.stringify(no));
+});
+
+test('Gemini is told the food, how recipes word it, and the product already bought', () => {
+  const food = { ingredient_key: 'black bean', lines: ['1 can black beans'], product_name: 'GV Beans', product_size: '15 oz' };
+  const [prompt, asked] = pickRequest(food, PRODUCTS);
+  assert.equal(prompt.text, PICK_PROMPT);
+  assert.match(PICK_PROMPT, /Prefer Great Value/);
+  const said = JSON.parse(asked.text);
+  assert.equal(said.ingredient, 'black bean');
+  assert.deepEqual(said.in_recipes, ['1 can black beans']);
+  assert.equal(said['already buys'], 'GV Beans, 15 oz');
+  assert.deepEqual([said.products[1].number, said.products[1].great_value], [2, true]);
+  assert.equal('already buys' in JSON.parse(pickRequest({ ingredient_key: 'x', lines: null }, [])[1].text), false);
+});
+
+const gemini = (text) => reply(200, { candidates: [{ content: { parts: [{ text }] } }] });
+
+test('a busy model hands over to the next; all busy waits; anything else is an error', async () => {
+  const ask = (f) => askPick({ ingredient_key: 'x' }, PRODUCTS, { ...f, models: ['a', 'b'] });
+  const f = fetches(reply(429), gemini('{"pick":2}'));
+  assert.deepEqual(await ask(f), { pick: 2 });
+  assert.deepEqual(f.asked.map((a) => a.url.pathname.match(/models\/(.):/)[1]), ['a', 'b']);
+  assert.equal(f.asked[0].url.href.includes(KEY), false);
+  await assert.rejects(ask(fetches(reply(503), reply(429))), (e) => e instanceof PickError && e.kind === 'busy');
+  await assert.rejects(ask(fetches(new Error('gone'))), { kind: 'busy' });
+  await assert.rejects(ask(fetches(reply(400))), { kind: 'error' });
+  await assert.rejects(ask(fetches(gemini('not json'))), { kind: 'error' });
+});
+
+// ── one lookup ──
+
+const FOOD = { book: 'b', store_id: '1234', ingredient_key: 'black bean', lines: [], product_name: null, product_size: null };
+const boom = (kind) => async () => { throw Object.assign(new Error('boom'), { kind }); };
+
+function world({ food = FOOD, left = 200, search = async () => PRODUCTS, pick = async () => ({ pick: 2, size: '15.5 oz' }) } = {}) {
+  const did = [];
+  const note = (name, value) => async (...args) => { did.push([name, ...args.map((a) => a?.ingredient_key ?? a)]); return value; };
+  const db = { claim: note('claim', food), save: note('save'), none: note('none'), giveBack: note('giveBack'), pause: note('pause') };
+  const searched = [];
+  const steps = { left: async () => left, pick, search: async (...a) => { searched.push(a); return search(...a); } };
+  return { did, searched, go: () => lookNext(db, steps) };
+}
+
+test('a food is searched for at its store and its price saved', async () => {
+  const w = world();
+  const out = await w.go();
+  assert.equal(out.status, 'found');
+  assert.deepEqual(w.searched, [['black bean', '1234']]);
+  assert.deepEqual(w.did, [['claim'], ['save', 'black bean', { name: PRODUCTS[1].name, size: '15.5 oz', price: 0.86 }]]);
+});
+
+test('a product already chosen is what gets searched for', async () => {
+  const w = world({ food: { ...FOOD, product_name: 'Bettergoods Spaghetti', product_size: '10 oz' } });
+  await w.go();
+  assert.deepEqual(w.searched, [['Bettergoods Spaghetti 10 oz', '1234']]);
+});
+
+test('at the floor nothing is searched, and it waits a day', async () => {
+  const low = world({ left: SEARCH_FLOOR });
+  assert.equal((await low.go()).status, 'low');
+  assert.deepEqual(low.searched, []);
+  assert.deepEqual(low.did, [['pause', LOW_PAUSE_MINUTES]]);
+  const above = world({ left: SEARCH_FLOOR + 1 });
+  await above.go();
+  assert.equal(above.searched.length, 1);
+});
+
+test("if the searches left can't be read, nothing is searched", async () => {
+  const db = { claim: () => assert.fail('claimed') };
+  await assert.rejects(lookNext(db, { left: boom('error'), search: () => assert.fail('searched') }));
+});
+
+test('nothing waiting does nothing', async () => {
+  const w = world({ food: null });
+  assert.deepEqual(await w.go(), { status: 'idle' });
+  assert.deepEqual(w.searched, []);
+});
+
+test("nothing found, or nothing that fits, is settled so it isn't searched again", async () => {
+  const empty = world({ search: async () => [], pick: () => assert.fail('asked') });
+  assert.equal((await empty.go()).status, 'none');
+  assert.deepEqual(empty.did.at(-1), ['none', 'black bean', 'nothing found']);
+  const unfit = world({ pick: async () => ({ pick: null }) });
+  assert.equal((await unfit.go()).status, 'none');
+  assert.deepEqual(unfit.did.at(-1), ['none', 'black bean', 'nothing fits']);
+});
+
+test('trouble waits: a day for the wrong store, less for the rest, saving nothing', async () => {
+  const store = world({ search: boom('store') });
+  assert.equal((await store.go()).status, 'failed');
+  assert.deepEqual(store.did, [['claim'], ['giveBack', 'black bean'], ['pause', LOW_PAUSE_MINUTES]]);
+  const down = world({ search: boom('error') });
+  await down.go();
+  assert.deepEqual(down.did, [['claim'], ['pause', ERROR_PAUSE_MINUTES]]);
+  const busy = world({ pick: boom('busy') });
+  assert.equal((await busy.go()).status, 'busy');
+  assert.deepEqual(busy.did, [['claim'], ['giveBack', 'black bean'], ['pause', BUSY_PAUSE_MINUTES]]);
+  const odd = world({ pick: boom('error') });
+  assert.equal((await odd.go()).status, 'failed');
+  assert.deepEqual(odd.did, [['claim']], 'counts as a try, so it ends after three');
+});

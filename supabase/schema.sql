@@ -292,7 +292,7 @@ create table if not exists public.prices (
     created_by text default auth.email(),
     updated_at timestamptz not null default now()
 );
-create unique index if not exists prices_book_item_idx on public.prices (book, lower(name), lower(coalesce(size, '')));
+-- One row per item and size, or per food it is linked to: see prices_book_item_food_idx below.
 drop trigger if exists prices_set_updated_at on public.prices;
 create trigger prices_set_updated_at before update on public.prices
     for each row execute function public.set_updated_at();
@@ -577,4 +577,183 @@ select cron.schedule('read-cookbooks', '*/2 * * * *', $cron$
         body := '{}'::jsonb,
         timeout_milliseconds := 150000)
      where exists (select 1 from public.cookbook_chunks)
+$cron$);
+
+-- ── Looking up Walmart prices ──────────────────────────────────────────────
+-- The price-lookup function finds a price for each ingredient of a price
+-- book's recipes that hasn't had one looked up, one food at a time, from
+-- SerpApi's Walmart search at the book's own store (free plan: 250 searches a
+-- month; see lookup.js for how it stays inside that).
+
+-- 'serpapi' once a price has been looked up there. Null for receipts,
+-- estimates and prices typed in.
+alter table public.prices add column if not exists source text;
+
+-- One product can be the price of two foods ("vanilla", "vanilla extract"), as
+-- a row for each. The triggers below keep such rows at one price.
+drop index if exists public.prices_book_item_idx;
+create unique index if not exists prices_book_item_food_idx on public.prices
+    (book, lower(name), lower(coalesce(size, '')), coalesce(ingredient_key, ''));
+
+create or replace function public.prices_one_unlinked()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+    if tg_op = 'INSERT' then
+        if new.ingredient_key is null and exists (
+            select 1 from public.prices p where p.book = new.book and lower(p.name) = lower(new.name)
+               and lower(coalesce(p.size, '')) = lower(coalesce(new.size, ''))) then
+            raise unique_violation using message = 'duplicate price: that item and size is already in this book';
+        end if;
+    elsif new.ingredient_key is null and old.ingredient_key is not null then
+        -- Unlinking a row whose product already has an unlinked one leaves just this one.
+        delete from public.prices p where p.book = new.book and lower(p.name) = lower(new.name)
+           and lower(coalesce(p.size, '')) = lower(coalesce(new.size, ''))
+           and p.ingredient_key is null and p.id <> new.id;
+    end if;
+    return new;
+end $$;
+drop trigger if exists prices_one_unlinked on public.prices;
+create trigger prices_one_unlinked before insert or update on public.prices
+    for each row execute function public.prices_one_unlinked();
+
+create or replace function public.prices_same_product()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+    update public.prices p set price = new.price, store = new.store, seen_on = new.seen_on, source = new.source
+     where p.book = new.book and p.id <> new.id and lower(p.name) = lower(new.name)
+       and lower(coalesce(p.size, '')) = lower(coalesce(new.size, ''))
+       and (p.price, p.store, p.seen_on, p.source) is distinct from (new.price, new.store, new.seen_on, new.source);
+    return null;
+end $$;
+drop trigger if exists prices_same_product on public.prices;
+create trigger prices_same_product after insert or update of price, store, seen_on, source on public.prices
+    for each row execute function public.prices_same_product();
+
+-- The books prices are looked up for, and the Walmart store each shops at.
+-- Filled in by hand; not in this file, since the repo is public.
+-- Both tables are server only: RLS on and no policies.
+create table if not exists public.price_lookup_books (
+    book         text primary key,
+    store_id     text not null,
+    paused_until timestamptz
+);
+alter table public.price_lookup_books enable row level security;
+
+create table if not exists public.price_lookups (
+    book           text not null references public.price_lookup_books (book) on delete cascade,
+    ingredient_key text not null,
+    -- 'looking' until it is settled; 'none' when nothing at the store fits
+    status         text not null default 'looking' check (status in ('looking', 'found', 'none')),
+    tries          int not null default 0,
+    looked_at      timestamptz not null default now(),
+    note           text,
+    primary key (book, ingredient_key)
+);
+alter table public.price_lookups enable row level security;
+
+-- Foods still to look up: in the book's recipes, not a staple, not settled,
+-- not tried in the last 10 minutes nor 3 times already, and not already
+-- linked to a looked-up price. `lines` is how the recipes word them.
+create or replace function public.price_lookup_waiting()
+returns table (book text, store_id text, ingredient_key text, lines jsonb)
+language sql stable security definer set search_path = '' as $$
+    with foods as (
+        select b.book, b.store_id, r.id, r.ingredients ->> (i.n - 1)::int as line,
+               lower(btrim(regexp_replace(i.item ->> 'name', '\s+', ' ', 'g'))) as food
+          from public.price_lookup_books b
+          join public.recipes r on public.price_book_of(r.created_by) = b.book
+         cross join lateral jsonb_array_elements(
+                case when jsonb_typeof(r.ingredient_items) = 'array' then r.ingredient_items else '[]'::jsonb end
+              ) with ordinality as i(item, n)
+         where (b.paused_until is null or b.paused_until < now())
+           and jsonb_typeof(i.item) = 'object'
+           and coalesce((i.item ->> 'staple')::boolean, false) = false
+    )
+    select f.book, f.store_id, f.food, jsonb_agg(distinct f.line) filter (where f.line is not null)
+      from foods f
+     where f.food <> ''
+       and not exists (select 1 from public.price_lookups l
+                        where l.book = f.book and l.ingredient_key = f.food
+                          and (l.status <> 'looking' or l.tries >= 3 or l.looked_at > now() - interval '10 minutes'))
+       and not exists (select 1 from public.prices p
+                        where p.book = f.book and p.ingredient_key = f.food and p.source = 'serpapi')
+     group by f.book, f.store_id, f.food
+     order by min(f.id), f.food;
+$$;
+
+-- The next food, marked as being looked up, with the real product already
+-- chosen for it, if there is one.
+create or replace function public.price_lookup_claim()
+returns table (book text, store_id text, ingredient_key text, lines jsonb, product_name text, product_size text)
+language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare w record;
+begin
+    select * into w from public.price_lookup_waiting() limit 1;
+    if not found then return; end if;
+    insert into public.price_lookups as l (book, ingredient_key, tries) values (w.book, w.ingredient_key, 1)
+    on conflict (book, ingredient_key) do update set tries = l.tries + 1, looked_at = now();
+    return query
+        select w.book, w.store_id, w.ingredient_key, w.lines, p.name, p.size
+          from (select 1) one
+          left join lateral (
+            select name, size from public.prices
+             where book = w.book and ingredient_key = w.ingredient_key and store <> 'Estimate'
+             order by seen_on desc, id desc limit 1) p on true;
+end $$;
+
+-- Saves what was found as the food's price: over the product already chosen
+-- for it, else the same item and size, else a new row.
+create or replace function public.price_lookup_save(p_book text, p_food text, p_name text, p_size text, p_price numeric)
+returns void language plpgsql security definer set search_path = '' as $$
+declare target bigint;
+begin
+    select id into target from public.prices
+     where book = p_book and store <> 'Estimate' and ingredient_key = p_food
+     order by (lower(name) = lower(p_name) and lower(coalesce(size, '')) = lower(p_size)) desc, seen_on desc, id desc limit 1;
+    if target is null then
+        select id into target from public.prices
+         where book = p_book and lower(name) = lower(p_name) and lower(coalesce(size, '')) = lower(p_size)
+           and (ingredient_key is null or ingredient_key = p_food)
+         order by ingredient_key nulls last limit 1;
+    end if;
+    update public.prices set ingredient_key = null where book = p_book and ingredient_key = p_food and id is distinct from target;
+    if target is null then
+        insert into public.prices (book, name, size, price, store, source, ingredient_key, created_by)
+        values (p_book, p_name, p_size, p_price, 'Walmart', 'serpapi', p_food, null);
+    else
+        update public.prices set name = p_name, size = p_size, price = p_price, store = 'Walmart',
+               source = 'serpapi', seen_on = current_date, ingredient_key = p_food
+         where id = target;
+    end if;
+    -- The same product on its own, such as from a receipt, is now this row.
+    delete from public.prices where book = p_book and ingredient_key is null
+       and lower(name) = lower(p_name) and lower(coalesce(size, '')) = lower(p_size);
+    update public.price_lookups set status = 'found', looked_at = now(), note = p_name
+     where book = p_book and ingredient_key = p_food;
+end $$;
+
+-- The signed-in editor's store, for the connector's own lookups; null when
+-- their book has none.
+create or replace function public.my_walmart_store()
+returns text language sql stable security definer set search_path = '' as $$
+    select store_id from public.price_lookup_books where book = public.my_price_book() and public.is_editor();
+$$;
+revoke all on function public.my_walmart_store() from public, anon;
+grant execute on function public.my_walmart_store() to authenticated;
+
+revoke all on function public.price_lookup_waiting(), public.price_lookup_claim(),
+    public.price_lookup_save(text, text, text, text, numeric) from public, anon, authenticated;
+grant execute on function public.price_lookup_waiting(), public.price_lookup_claim(),
+    public.price_lookup_save(text, text, text, text, numeric) to service_role;
+
+-- One food every 2 minutes, so at most 30 searches an hour (SerpApi allows 50).
+select cron.schedule('price-lookup', '*/2 * * * *', $cron$
+    select net.http_post(
+        url := 'https://hyxttezhchkihuubyprb.supabase.co/functions/v1/price-lookup',
+        headers := jsonb_build_object('Content-Type', 'application/json',
+                                      'x-reader-token', (select token from private.reader_token)),
+        body := '{}'::jsonb,
+        timeout_milliseconds := 150000)
+     where exists (select 1 from public.price_lookup_waiting())
 $cron$);
