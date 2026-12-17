@@ -1,6 +1,6 @@
 // price-lookup — finds Walmart prices for recipe ingredients that haven't had
-// one looked up. pg_cron calls it every 2 minutes while any are waiting (see
-// schema.sql); each call looks up one food. The steps are in lookup.js.
+// one looked up, and refreshes ones over 30 days old. pg_cron calls it every 2
+// minutes while any are waiting (see schema.sql); each call does one. The steps are in lookup.js.
 //
 // Only pg_cron calls it: it checks the x-reader-token header against the token
 // kept in the database, then works with the service role, as there is no
@@ -34,14 +34,19 @@ Deno.serve(async (req) => {
 
   const settle = async (f: Row, change: Row) =>
     check(await supabase.from("price_lookups").update(change).eq("book", f.book).eq("ingredient_key", f.ingredient_key));
+  const until = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const everyBook = async (change: Row) => check(await supabase.from("price_lookup_books").update(change).neq("book", ""));
   const db = {
     claim: async () => check(await supabase.rpc("price_lookup_claim"))?.[0] ?? null,
     save: async (f: Row, p: Row) =>
       check(await supabase.rpc("price_lookup_save", { p_book: f.book, p_food: f.ingredient_key, p_name: p.name, p_size: p.size, p_price: p.price })),
     none: (f: Row, note: string) => settle(f, { status: "none", note }),
     giveBack: (f: Row) => settle(f, { tries: 0 }),
-    pause: async (minutes: number) =>
-      check(await supabase.from("price_lookup_books").update({ paused_until: new Date(Date.now() + minutes * 60_000).toISOString() }).neq("book", "")),
+    pause: (minutes: number) => everyBook({ paused_until: until(minutes) }),
+    claimRefresh: async () => check(await supabase.rpc("price_refresh_claim"))?.[0] ?? null,
+    saveRefresh: async (p: Row, price: number) =>
+      check(await supabase.rpc("price_refresh_save", { p_store: p.store_id, p_name: p.name, p_size: p.size, p_price: price })),
+    pauseRefresh: (minutes: number) => everyBook({ refresh_paused_until: until(minutes) }),
   };
 
   try {

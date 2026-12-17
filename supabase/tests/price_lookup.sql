@@ -96,5 +96,31 @@ insert into results select 'forgotten ones wait, unless already linked to a look
 update public.price_lookup_books set paused_until = now() + interval '1 hour';
 insert into results select 'nothing waits while paused', count(*) = 0 from public.price_lookup_waiting();
 
+-- Refreshing. Ann's house and Cat shop at one store; both use one product.
+update public.price_lookup_books set paused_until = null;
+insert into public.price_lookup_books (book, store_id) values ('t-cat@test.invalid', '1');
+delete from public.prices where book in ('household:t-house', 't-cat@test.invalid');
+insert into public.prices (book, name, size, price, store, source, seen_on, ingredient_key) values
+    ('household:t-house', 't-Extract', '2 oz', 3, 'Walmart', 'serpapi', current_date - 40, 'vanilla'),
+    ('household:t-house', 't-extract', '2 oz', 3, 'Walmart', 'serpapi', current_date - 40, 'vanilla extract'),
+    ('t-cat@test.invalid', 't-EXTRACT', '2 OZ', 3, 'Walmart', 'serpapi', current_date - 35, 'plum'),
+    ('household:t-house', 't-recent', '1 lb', 3, 'Walmart', 'serpapi', current_date - 30, 'chicken breast'),
+    ('household:t-house', 't-unused', '1 lb', 3, 'Walmart', 'serpapi', current_date - 90, 'no recipe has this'),
+    ('household:t-house', 't-receipt', '1 lb', 3, 'Walmart', null, current_date - 90, 'salmon');
+insert into results select 'due: one product for both books, not recent, unused or from a receipt',
+    count(*) = 1 and bool_and(lower(name) = 't-extract' and store_id = '1') from public.price_refresh_due();
+update public.price_lookup_books set refresh_paused_until = now() + interval '1 hour';
+insert into results select 'nothing is due while refreshing is paused', count(*) = 0 from public.price_refresh_due();
+update public.price_lookup_books set refresh_paused_until = null;
+create temp table r1 on commit drop as select * from public.price_refresh_claim();
+insert into results select 'claiming gives the product, then it is not due', (select count(*) from r1) = 1 and not exists (select 1 from public.price_refresh_due());
+update public.prices set checked_on = current_date - 11 where lower(name) = 't-extract';
+insert into results select 'a miss is due again after 10 days', count(*) = 1 from public.price_refresh_due();
+select public.price_refresh_save(store_id, name, size, 3.5) from r1;
+insert into results select 'one refresh updates every row of it, in both books', count(*) = 3
+    from public.prices where lower(name) = 't-extract' and price = 3.5 and seen_on = current_date;
+insert into results select 'and nothing else', count(*) = 3 from public.prices
+    where name in ('t-recent', 't-unused', 't-receipt') and price = 3 and seen_on < current_date;
+
 select name, ok from results;
 rollback;

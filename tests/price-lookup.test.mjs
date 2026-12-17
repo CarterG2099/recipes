@@ -8,8 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { searchesLeft, searchWalmart, WalmartError } from '../supabase/functions/recipes-mcp/walmart.js';
 import {
-  askPick, lookNext, perUnit, pickRequest, pricedPick, PickError, PICK_PROMPT,
-  SEARCH_FLOOR, LOW_PAUSE_MINUTES, BUSY_PAUSE_MINUTES, ERROR_PAUSE_MINUTES,
+  askPick, lookNext, perUnit, priceNow, pickRequest, pricedPick, PickError, PICK_PROMPT,
+  SEARCH_FLOOR, REFRESH_FLOOR, LOW_PAUSE_MINUTES, BUSY_PAUSE_MINUTES, ERROR_PAUSE_MINUTES,
 } from '../supabase/functions/price-lookup/lookup.js';
 
 const KEY = 'sekrit-key';
@@ -156,10 +156,11 @@ test('a model that hangs is given up on in time for the next', async () => {
 const FOOD = { book: 'b', store_id: '1234', ingredient_key: 'black bean', lines: [], product_name: null, product_size: null };
 const boom = (kind) => async () => { throw Object.assign(new Error('boom'), { kind }); };
 
-function world({ food = FOOD, left = 200, search = async () => PRODUCTS, pick = async () => ({ pick: 2, size: '15.5 oz' }) } = {}) {
+function world({ food = FOOD, product = null, left = 200, search = async () => PRODUCTS, pick = async () => ({ pick: 2, size: '15.5 oz' }) } = {}) {
   const did = [];
   const note = (name, value) => async (...args) => { did.push([name, ...args.map((a) => a?.ingredient_key ?? a)]); return value; };
-  const db = { claim: note('claim', food), save: note('save'), none: note('none'), giveBack: note('giveBack'), pause: note('pause') };
+  const db = { claim: note('claim', food), save: note('save'), none: note('none'), giveBack: note('giveBack'), pause: note('pause'),
+    claimRefresh: note('claimRefresh', product), saveRefresh: note('saveRefresh'), pauseRefresh: note('pauseRefresh') };
   const searched = [];
   const steps = { left: async () => left, pick, search: async (...a) => { searched.push(a); return search(...a); } };
   return { did, searched, go: () => lookNext(db, steps) };
@@ -192,6 +193,50 @@ test('at the floor nothing is searched, and it waits a day', async () => {
 test("if the searches left can't be read, nothing is searched", async () => {
   const db = { claim: () => assert.fail('claimed') };
   await assert.rejects(lookNext(db, { left: boom('error'), search: () => assert.fail('searched') }));
+});
+
+// ── refreshing ──
+
+const SAVED = { store_id: '1234', name: 'Great Value Black Beans, 15.5 oz Can', size: '15.5 oz' };
+
+test("a saved product's price now is that very product's, by the pound if it was saved so", () => {
+  assert.equal(priceNow({ ...SAVED, name: SAVED.name.toUpperCase() }, PRODUCTS), 0.86);
+  assert.equal(priceNow({ name: PRODUCTS[2].name, size: 'per lb' }, PRODUCTS), 2.67);
+  assert.equal(priceNow({ name: PRODUCTS[3].name, size: 'per lb' }, PRODUCTS), null, 'no price by the pound to compare');
+  assert.equal(priceNow({ name: 'Great Value Black Beans', size: '15.5 oz' }, PRODUCTS), null);
+});
+
+test('with no new food waiting, an old price is refreshed without asking Gemini', async () => {
+  const w = world({ food: null, product: SAVED, pick: () => assert.fail('asked') });
+  assert.deepEqual(await w.go(), { status: 'refreshed', name: SAVED.name, price: 0.86 });
+  assert.deepEqual(w.searched, [[SAVED.name, '1234']]);
+  assert.deepEqual(w.did, [['claim'], ['claimRefresh'], ['saveRefresh', SAVED, 0.86]]);
+});
+
+test('a new food goes before any refresh', async () => {
+  const w = world({ product: SAVED });
+  assert.equal((await w.go()).status, 'found');
+  assert.equal(w.did.some(([name]) => name === 'claimRefresh'), false);
+});
+
+test('refreshing stops at its own floor, where new foods still get looked up', async () => {
+  const w = world({ food: null, product: SAVED, left: REFRESH_FLOOR });
+  assert.equal((await w.go()).status, 'low for refreshing');
+  assert.deepEqual(w.did, [['claim'], ['pauseRefresh', LOW_PAUSE_MINUTES]]);
+  assert.deepEqual(w.searched, []);
+  assert.equal((await world({ left: REFRESH_FLOOR }).go()).status, 'found');
+  assert.equal((await world({ food: null, product: SAVED, left: REFRESH_FLOOR + 1 }).go()).status, 'refreshed');
+});
+
+test('a product that is gone, or a search that fails, leaves the saved price alone', async () => {
+  const gone = world({ food: null, product: SAVED, search: async () => PRODUCTS.slice(2) });
+  assert.equal((await gone.go()).status, 'not refreshed');
+  assert.deepEqual(gone.did, [['claim'], ['claimRefresh']]);
+  for (const [kind, minutes] of [['error', ERROR_PAUSE_MINUTES], ['store', LOW_PAUSE_MINUTES]]) {
+    const down = world({ food: null, product: SAVED, search: boom(kind) });
+    assert.equal((await down.go()).status, 'refresh failed');
+    assert.deepEqual(down.did, [['claim'], ['claimRefresh'], ['pause', minutes]]);
+  }
 });
 
 test('nothing waiting does nothing', async () => {
