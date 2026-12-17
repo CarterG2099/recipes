@@ -651,26 +651,30 @@ create table if not exists public.price_lookups (
 );
 alter table public.price_lookups enable row level security;
 
+-- The non-staple foods of each book's recipes, a row per line.
+create or replace function public.price_lookup_foods()
+returns table (book text, store_id text, recipe_id bigint, line text, food text)
+language sql stable security definer set search_path = '' as $$
+    select b.book, b.store_id, r.id, r.ingredients ->> (i.n - 1)::int,
+           lower(btrim(regexp_replace(i.item ->> 'name', '\s+', ' ', 'g')))
+      from public.price_lookup_books b
+      join public.recipes r on public.price_book_of(r.created_by) = b.book
+     cross join lateral jsonb_array_elements(
+            case when jsonb_typeof(r.ingredient_items) = 'array' then r.ingredient_items else '[]'::jsonb end
+          ) with ordinality as i(item, n)
+     where (b.paused_until is null or b.paused_until < now())
+       and jsonb_typeof(i.item) = 'object'
+       and coalesce((i.item ->> 'staple')::boolean, false) = false;
+$$;
+
 -- Foods still to look up: in the book's recipes, not a staple, not settled,
 -- not tried in the last 10 minutes nor 3 times already, and not already
 -- linked to a looked-up price. `lines` is how the recipes word them.
 create or replace function public.price_lookup_waiting()
 returns table (book text, store_id text, ingredient_key text, lines jsonb)
 language sql stable security definer set search_path = '' as $$
-    with foods as (
-        select b.book, b.store_id, r.id, r.ingredients ->> (i.n - 1)::int as line,
-               lower(btrim(regexp_replace(i.item ->> 'name', '\s+', ' ', 'g'))) as food
-          from public.price_lookup_books b
-          join public.recipes r on public.price_book_of(r.created_by) = b.book
-         cross join lateral jsonb_array_elements(
-                case when jsonb_typeof(r.ingredient_items) = 'array' then r.ingredient_items else '[]'::jsonb end
-              ) with ordinality as i(item, n)
-         where (b.paused_until is null or b.paused_until < now())
-           and jsonb_typeof(i.item) = 'object'
-           and coalesce((i.item ->> 'staple')::boolean, false) = false
-    )
     select f.book, f.store_id, f.food, jsonb_agg(distinct f.line) filter (where f.line is not null)
-      from foods f
+      from public.price_lookup_foods() f
      where f.food <> ''
        and not exists (select 1 from public.price_lookups l
                         where l.book = f.book and l.ingredient_key = f.food
@@ -678,7 +682,7 @@ language sql stable security definer set search_path = '' as $$
        and not exists (select 1 from public.prices p
                         where p.book = f.book and p.ingredient_key = f.food and p.source = 'serpapi')
      group by f.book, f.store_id, f.food
-     order by min(f.id), f.food;
+     order by min(f.recipe_id), f.food;
 $$;
 
 -- The next food, marked as being looked up, with the real product already
@@ -733,6 +737,51 @@ begin
      where book = p_book and ingredient_key = p_food;
 end $$;
 
+-- Refreshing: a looked-up price over 30 days old is checked again, as long as a
+-- recipe still uses it. Books at the same store share a product's search.
+-- checked_on is when that was last tried, so a product that has gone from the
+-- store keeps its old price and isn't searched for again for 10 days.
+alter table public.prices add column if not exists checked_on date;
+alter table public.price_lookup_books add column if not exists refresh_paused_until timestamptz;
+
+create or replace function public.price_refresh_due()
+returns table (store_id text, name text, size text)
+language sql stable security definer set search_path = '' as $$
+    select b.store_id, min(p.name), min(p.size)
+      from public.price_lookup_books b
+      join public.prices p on p.book = b.book
+     where p.source = 'serpapi' and p.store = 'Walmart'
+       and p.seen_on < current_date - 30
+       and (p.checked_on is null or p.checked_on < current_date - 10)
+       and (b.refresh_paused_until is null or b.refresh_paused_until < now())
+       and (p.book, p.ingredient_key) in (select f.book, f.food from public.price_lookup_foods() f)
+     group by b.store_id, lower(p.name), lower(coalesce(p.size, ''))
+     order by min(p.seen_on), lower(min(p.name));
+$$;
+
+create or replace function public.price_refresh_claim()
+returns table (store_id text, name text, size text)
+language plpgsql security definer set search_path = '' as $$
+#variable_conflict use_column
+declare d record;
+begin
+    select * into d from public.price_refresh_due() limit 1;
+    if not found then return; end if;
+    update public.prices p set checked_on = current_date
+      from public.price_lookup_books b
+     where b.book = p.book and b.store_id = d.store_id and lower(p.name) = lower(d.name)
+       and lower(coalesce(p.size, '')) = lower(coalesce(d.size, ''));
+    return query select d.store_id, d.name, d.size;
+end $$;
+
+create or replace function public.price_refresh_save(p_store text, p_name text, p_size text, p_price numeric)
+returns void language sql security definer set search_path = '' as $$
+    update public.prices p set price = p_price, seen_on = current_date
+      from public.price_lookup_books b
+     where b.book = p.book and b.store_id = p_store and p.source = 'serpapi' and p.store = 'Walmart'
+       and lower(p.name) = lower(p_name) and lower(coalesce(p.size, '')) = lower(coalesce(p_size, ''));
+$$;
+
 -- The signed-in editor's store, for the connector's own lookups; null when
 -- their book has none.
 create or replace function public.my_walmart_store()
@@ -742,12 +791,14 @@ $$;
 revoke all on function public.my_walmart_store() from public, anon;
 grant execute on function public.my_walmart_store() to authenticated;
 
-revoke all on function public.price_lookup_waiting(), public.price_lookup_claim(),
-    public.price_lookup_save(text, text, text, text, numeric) from public, anon, authenticated;
-grant execute on function public.price_lookup_waiting(), public.price_lookup_claim(),
-    public.price_lookup_save(text, text, text, text, numeric) to service_role;
+revoke all on function public.price_lookup_foods(), public.price_lookup_waiting(), public.price_lookup_claim(),
+    public.price_lookup_save(text, text, text, text, numeric), public.price_refresh_due(),
+    public.price_refresh_claim(), public.price_refresh_save(text, text, text, numeric) from public, anon, authenticated;
+grant execute on function public.price_lookup_foods(), public.price_lookup_waiting(), public.price_lookup_claim(),
+    public.price_lookup_save(text, text, text, text, numeric), public.price_refresh_due(),
+    public.price_refresh_claim(), public.price_refresh_save(text, text, text, numeric) to service_role;
 
--- One food every 2 minutes, so at most 30 searches an hour (SerpApi allows 50).
+-- One food or refresh every 2 minutes, so at most 30 searches an hour (SerpApi allows 50).
 select cron.schedule('price-lookup', '*/2 * * * *', $cron$
     select net.http_post(
         url := 'https://hyxttezhchkihuubyprb.supabase.co/functions/v1/price-lookup',
@@ -755,5 +806,5 @@ select cron.schedule('price-lookup', '*/2 * * * *', $cron$
                                       'x-reader-token', (select token from private.reader_token)),
         body := '{}'::jsonb,
         timeout_milliseconds := 150000)
-     where exists (select 1 from public.price_lookup_waiting())
+     where exists (select 1 from public.price_lookup_waiting()) or exists (select 1 from public.price_refresh_due())
 $cron$);

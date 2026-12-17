@@ -4,6 +4,8 @@
 
 /** Leave this many of the month's searches for asking Claude. */
 export const SEARCH_FLOOR = 50;
+/** Refreshing old prices stops sooner, so new recipes still get theirs. */
+export const REFRESH_FLOOR = 80;
 export const LOW_PAUSE_MINUTES = 24 * 60;
 /** Under an hour, so a retry's search is still in SerpApi's cache, which is free. */
 export const BUSY_PAUSE_MINUTES = 45;
@@ -112,12 +114,26 @@ export async function askPick(food, products, { apiKey, models, fetch = globalTh
 }
 
 /**
+ * Today's price of a saved product, { name, size }, from a search for it, or
+ * null when that very product isn't there. One saved by the pound is priced by
+ * the pound again.
+ */
+export function priceNow(saved, products) {
+  const same = products.find((p) => p.name.toLowerCase() === saved.name.toLowerCase());
+  if (!same) return null;
+  return saved.size === "per lb" ? perUnit(same.unit_price)?.price ?? null : same.price;
+}
+
+/**
  * Look up the next food that has no looked-up price, if this month's searches
- * allow it. What it needs (see index.ts):
+ * allow it; with none waiting, refresh the oldest price that is due. What it
+ * needs (see index.ts):
  *   db.claim()            → { book, store_id, ingredient_key, lines, product_name, product_size } or null
  *   db.save(food, price), db.none(food, note)
  *   db.giveBack(food)     — it didn't use up a try
  *   db.pause(minutes)     — every book
+ *   db.claimRefresh()     → { store_id, name, size } or null; a miss isn't tried again for 10 days
+ *   db.saveRefresh(product, price), db.pauseRefresh(minutes)
  *   left()                → searches left this month
  *   search(query, store)  → products; throws a WalmartError
  *   pick(food, products)  → Gemini's answer; throws a PickError
@@ -130,7 +146,7 @@ export async function lookNext(db, { left, search, pick }) {
     return { status: "low", left: remaining };
   }
   const food = await db.claim();
-  if (!food) return { status: "idle" };
+  if (!food) return refreshNext(db, { remaining, search });
   const what = { food: food.ingredient_key };
   const query = food.product_name ? [food.product_name, food.product_size].filter(Boolean).join(" ") : food.ingredient_key;
 
@@ -165,4 +181,24 @@ export async function lookNext(db, { left, search, pick }) {
   }
   await db.save(food, price);
   return { status: "found", ...what, ...price };
+}
+
+async function refreshNext(db, { remaining, search }) {
+  if (remaining <= REFRESH_FLOOR) {
+    await db.pauseRefresh(LOW_PAUSE_MINUTES);
+    return { status: "low for refreshing", left: remaining };
+  }
+  const product = await db.claimRefresh();
+  if (!product) return { status: "idle" };
+  let products;
+  try {
+    products = await search(product.name, product.store_id);
+  } catch (e) {
+    await db.pause(e?.kind === "store" ? LOW_PAUSE_MINUTES : ERROR_PAUSE_MINUTES);
+    return { status: "refresh failed", name: product.name, error: String(e?.message ?? e) };
+  }
+  const price = priceNow(product, products);
+  if (price == null) return { status: "not refreshed", name: product.name };
+  await db.saveRefresh(product, price);
+  return { status: "refreshed", name: product.name, price };
 }
