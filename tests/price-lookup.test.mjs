@@ -96,6 +96,8 @@ test('a pick becomes a price only with a size the product name gives', () => {
   assert.deepEqual(pricedPick({ pick: 3, by_weight: true, size: null }, PRODUCTS), { name: PRODUCTS[2].name, size: 'per lb', price: 2.67 });
   assert.deepEqual(pricedPick({ pick: 4, by_weight: false, size: 'each' }, PRODUCTS), { name: PRODUCTS[3].name, size: 'each', price: 1.12 });
   assert.equal(pricedPick({ pick: 4, size: '1 ct' }, PRODUCTS).size, '1 ct');
+  const tub = [{ name: 'Vanilla Protein Powder - 20 Servings', price: 47.97, unit_price: null }];
+  assert.equal(pricedPick({ pick: 1, size: '20 Servings' }, tub).size, '20 ct');
   for (const no of [
     { pick: null }, { pick: 0, size: '1 lb' }, { pick: 9, size: '1 lb' }, { pick: '2', size: '15.5 oz' }, null,
     { pick: 2, size: '15 oz' }, { pick: 2, size: null }, { pick: 4, by_weight: true },

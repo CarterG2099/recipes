@@ -60,7 +60,9 @@ export function pricedPick(answer, products) {
     const unit = perUnit(product.unit_price);
     return unit && { name: product.name, ...unit };
   }
-  const size = String(answer.size ?? "").trim();
+  // The measures can't read "20 servings", and would cost one scoop as the whole
+  // tub; a count they can.
+  const size = String(answer.size ?? "").trim().replace(/\bservings?\b/i, "ct");
   const inName = new Set(product.name.match(/\d+(?:\.\d+)?/g) ?? []);
   if (!size || !(size.match(/\d+(?:\.\d+)?/g) ?? []).every((n) => n === "1" || inName.has(n))) return null;
   return { name: product.name, size, price: product.price };
