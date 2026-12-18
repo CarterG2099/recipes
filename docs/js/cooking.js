@@ -52,16 +52,68 @@ const UNITS = {
 const FL_OZ_ML = 29.5735;
 const QUARTER_CUP_ML = 236.588 / 4;
 
+// What a cup of a food weighs, in grams, for showing a cup of something dry by
+// weight, as its bag is labeled; null for liquids, which are labeled in fl oz.
+// Weights from USDA and the usual baking charts.
+const CUP_OF = [
+  [/\bwater\b/, null], [/\b(?:butter)?milk\b/, null], [/\b(?:heavy |whipping )?cream\b/, null], [/\bhalf[- ]and[- ]half\b/, null],
+  [/\bbroth\b/, null], [/\bstock\b/, null], [/\boils?\b/, null], [/\bvinegar\b/, null], [/\bjuice\b/, null],
+  [/\bwine\b/, null], [/\bbeer\b/, null], [/\bsyrup\b/, null], [/\bmolasses\b/, null], [/\bextract\b/, null],
+  [/\bcoffee\b/, null], [/\btea\b/, null], [/\b(?:soy sauce|tamari)\b/, null], [/\bkefir\b/, null],
+  [/\b(?:rolled |old[- ]fashioned |quick )?oats\b|\boatmeal\b/, 90], [/\boat flour\b/, 92], [/\balmond flour\b/, 96],
+  [/\bwhole wheat flour\b/, 120], [/\bflour\b/, 125], [/\bsugar\b/, 200], [/\bbrown sugar\b/, 213],
+  [/\b(?:powdered|confectioners'?) sugar\b/, 120], [/\bcoconut sugar\b/, 160], [/\bcocoa(?: powder)?\b/, 85],
+  [/\bcornmeal\b/, 140], [/\bcornstarch\b/, 128], [/\brice\b/, 185], [/\bquinoa\b/, 170], [/\blentils\b/, 190],
+  [/\bcouscous\b/, 175], [/\b(?:pasta|macaroni|penne|rotini|elbows)\b/, 100], [/\bbread ?crumbs\b/, 110], [/\bpanko\b/, 50],
+  [/\b(?:chocolate |butterscotch |peanut butter )?chips\b/, 170], [/\bnuts\b|\bpecans\b/, 100], [/\bwalnuts\b/, 117],
+  [/\balmonds\b/, 143], [/\bcashews\b/, 130], [/\bpeanuts\b/, 146], [/\bpistachios\b/, 123], [/\bhazelnuts\b/, 135],
+  [/\bseeds\b|\bpepitas\b/, 130], [/\bsunflower seeds\b/, 140], [/\bchia(?: seeds)?\b/, 160], [/\bhemp hearts\b/, 160],
+  [/\bcoconut(?: flakes)?\b/, 85], [/\braisins\b/, 150], [/\b(?:dried fruit|cranberries|dates|apricots)\b/, 140],
+  [/\bcheese\b/, 113], [/\bparmesan\b/, 100], [/\bfeta\b/, 150], [/\bcottage cheese\b/, 225], [/\bricotta\b/, 246],
+  [/\bcream cheese\b/, 232], [/\byogh?urt\b/, 245], [/\bsour cream\b/, 230], [/\b(?:peanut|almond|nut) butter\b/, 256],
+  [/\bbutter\b/, 227], [/\bhoney\b/, 340], [/\b(?:blue|straw|rasp|black)?berries\b/, 145], [/\bpeas\b/, 145],
+  [/\bcorn\b/, 150], [/\bspinach\b/, 30], [/\bkale\b/, 67], [/\b(?:beans|chickpeas)\b/, 172], [/\bgranola\b/, 120],
+  [/\bmarshmallows\b/, 50],
+];
+
+/**
+ * What the amount just before `rest` is of, as { grams } for a cup of it or
+ * { liquid: true }, or null when unknown. The food is the last one named
+ * before a comma, bracket, "or" or "and", as in "almond milk" or "rolled oats";
+ * where two end together, the longer ("peanut butter" over "butter").
+ */
+function cupOf(rest) {
+  const phrase = rest.toLowerCase().split(/[,(;]|\bor\b|\band\b/)[0];
+  let best = null;
+  for (const [re, grams] of CUP_OF) {
+    const m = phrase.match(re);
+    if (!m) continue;
+    const start = m.index, end = m.index + m[0].length;
+    if (!best || end > best.end || (end === best.end && start < best.start)) best = { start, end, grams };
+  }
+  if (best) return best.grams == null ? { liquid: true } : { grams: best.grams };
+  return null;
+}
+
 /**
  * 'oz' (Ounces) is US amounts as the store labels them: liquids in fl oz like
- * a broth carton, weights in oz like a can or bag. Spoonfuls (under ¼ cup) stay
- * as written, since "½ fl oz" reads worse than "1 tbsp". Returns null when the
- * line's own unit should be kept (just scaled).
+ * a broth carton, dry foods and weights in oz like a bag or can. A cup of
+ * something dry becomes its weight when the food's weight is known (oats,
+ * flour, chopped onion); when it isn't, the cups stay, as "fl oz" would be
+ * wrong for it. Spoonfuls (under ¼ cup) stay as written, since "½ fl oz"
+ * reads worse than "1 tbsp". `line` is the ingredient line and `rest` what
+ * follows the amount. Returns null when the line's own unit should be kept
+ * (just scaled).
  */
-function convertToOunces(amount, info) {
+function convertToOunces(amount, info, line, rest) {
   const b = amount * info.base;
-  if (info.cat === 'vol') return b >= QUARTER_CUP_ML - 0.01 ? { amount: b / FL_OZ_ML, unit: 'fl oz', frac: true } : null;
-  return info.base === UNITS.oz.base ? null : { amount: b / 28.3495, unit: 'oz', frac: true };
+  if (info.cat !== 'vol') return info.base === UNITS.oz.base ? null : { amount: b / 28.3495, unit: 'oz', frac: true };
+  if (b < QUARTER_CUP_ML - 0.01) return null;
+  const food = cupOf(rest) ?? produceCup(line);
+  if (food?.liquid) return { amount: b / FL_OZ_ML, unit: 'fl oz', frac: true };
+  if (!food) return null;
+  const oz = (b / UNITS.cup.base) * food.grams / 28.3495;
+  return { amount: oz >= 4 ? Math.round(oz) : Math.round(oz * 4) / 4, unit: 'oz', frac: true };
 }
 
 function convertUnit(amount, info, target) {
@@ -110,10 +162,11 @@ export function transform(line, f, system) {
     const s1 = a1 * f, s2 = a2 != null ? a2 * f : null;
     const info = unitInfo(word);
     if (info && system === 'oz' && !dual) {
-      const c1 = convertToOunces(s1, info);
+      const rest = line.slice(offset + full.length);
+      const c1 = convertToOunces(s1, info, line, rest);
       if (c1) {
         let amt = fmtAmt(c1.amount, c1.frac);
-        if (s2 != null) amt += '–' + fmtAmt(convertToOunces(s2, info).amount, true);
+        if (s2 != null) amt += '–' + fmtAmt(convertToOunces(s2, info, line, rest).amount, true);
         return `${amt} ${c1.unit}`;
       }
       if (info.sys === 'metric') {                   // small metric volumes: show as US spoons
@@ -226,6 +279,14 @@ const CUP_GRAMS = {
 const WHOLE_NAMES = { celery: ['celery rib', 'celery ribs'], 'green onion': ['green onion', 'green onions'] };
 // Lines that name the produce but aren't it.
 const NOT_WHOLE = /\b(?:juice|zest|powder|flakes?|dried|paste|sauce|salsa|soup|broth|stock|chips?|canned|cans?|jarred|frozen)\b/i;
+
+/** { grams } for a cup of the one produce a line names, chopped, or null. */
+function produceCup(line) {
+  if (NOT_WHOLE.test(line)) return null;
+  const plants = plantsInLine(line);
+  const grams = plants.length === 1 ? CUP_GRAMS[plants[0].plant] : null;
+  return grams ? { grams } : null;
+}
 
 const plural = (w) => (/(?:sh|ch|tomato|potato|mango)$/.test(w) ? `${w}es` : `${w}s`);
 

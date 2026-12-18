@@ -83,7 +83,7 @@ test('recipe page: tapping a chopped onion\'s amount shows about how many onions
   await expect(onion).not.toContainText('medium');
 
   await onion.locator('.ing-amount').click();
-  await expect(onion).toHaveText(/^\s*4 fl oz yellow onion, finely chopped \(~½ medium onion\)/);
+  await expect(onion).toHaveText(/^\s*2 ¾ oz yellow onion, finely chopped \(~½ medium onion\)/);
   await onion.locator('.ing-amount').click();
   await expect(onion).toHaveText(/^\s*120 ml yellow onion, finely chopped \(~½ medium onion\)/);
 });
