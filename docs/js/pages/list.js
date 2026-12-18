@@ -44,6 +44,8 @@ window.listPage = function listPage() {
     newStore: '',
     addingStore: false,
     addTo: null,        // the store whose add box is open
+    managing: false,    // the Stores sheet: order, rename, remove
+    renames: {},        // store name -> what's typed in its rename box
     addText: '',
     allRecipes: [],     // for "Add a recipe"
     picking: false,
@@ -73,7 +75,7 @@ window.listPage = function listPage() {
         supabase.from('shopping_list_recipes').select('id, recipe_id, times').order('id'),
         supabase.from('shopping_list_items').select('id, item, name, checked').order('id'),
         supabase.from('prices').select('id, name, size, price, seen_on, store, ingredient_key'),
-        supabase.from('shopping_stores').select('name').order('id'),
+        supabase.from('shopping_stores').select('name, position').order('position').order('id'),
         supabase.from('shopping_foods').select('food, store, usually_have'),
       ]);
       const failed = r.error || i.error || p.error || st.error || f.error;
@@ -172,7 +174,7 @@ window.listPage = function listPage() {
       this.addingStore = false;
       if (!this.stores.includes(name)) {
         this.stores.push(name);
-        const { error } = await supabase.from('shopping_stores').insert({ name });
+        const { error } = await supabase.from('shopping_stores').insert({ name, position: this.stores.length - 1 });
         if (error) { this.stores = this.stores.filter((x) => x !== name); this.fail(error); return; }
       }
       if (line) await this.setStore(line, name);
@@ -186,6 +188,37 @@ window.listPage = function listPage() {
         supabase.from('shopping_foods').update({ store: null }).eq('store', name),
       ]);
       if (a.error || b.error) { Object.assign(this, before); this.fail(a.error || b.error); }
+    },
+    openStores() {
+      this.renames = Object.fromEntries(this.stores.map((s) => [s, s]));
+      this.managing = true;
+    },
+    // Moves a store one place up (-1) or down (1), saving every store's place.
+    async moveStore(name, by) {
+      const from = this.stores.indexOf(name);
+      const to = from + by;
+      if (from < 0 || to < 0 || to >= this.stores.length) return;
+      const before = this.stores;
+      const order = [...before];
+      [order[from], order[to]] = [order[to], order[from]];
+      this.stores = order;
+      const results = await Promise.all(order.map((n, i) => supabase.from('shopping_stores').update({ position: i }).eq('name', n)));
+      const failed = results.find((r) => r.error);
+      if (failed) { this.stores = before; this.fail(failed.error); }
+    },
+    async renameStore(name) {
+      const to = String(this.renames[name] ?? '').trim();
+      if (!to || to === name) { this.renames[name] = name; return; }
+      if (this.stores.includes(to)) { this.renames[name] = name; this.fail({ message: `There's already a store called ${to}.` }); return; }
+      const before = { stores: this.stores, foods: this.foods.map((x) => ({ ...x })), addTo: this.addTo };
+      this.stores = this.stores.map((s) => (s === name ? to : s));
+      for (const x of this.foods) if (x.store === name) x.store = to;
+      if (this.addTo === name) this.addTo = to;
+      const { [name]: _, ...rest } = this.renames;
+      this.renames = { ...rest, [to]: to };
+      const a = await supabase.from('shopping_stores').update({ name: to }).eq('name', name);
+      const b = a.error ? {} : await supabase.from('shopping_foods').update({ store: to }).eq('store', name);
+      if (a.error || b.error) { Object.assign(this, before); this.renames = Object.fromEntries(this.stores.map((s) => [s, s])); this.fail(a.error || b.error); }
     },
     openAdd(store) { this.addTo = store; this.addText = ''; },
     async takeOff(line) {
