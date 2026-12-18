@@ -79,11 +79,41 @@ test('transform: "1 ½ cups" with a space scales as one and a half', () => {
 test('transform: Ounces shows liquids in fl oz and weights in oz, like store labels', () => {
   assert.equal(transform('3 cups chicken broth', 1, 'oz'), '24 fl oz chicken broth');
   assert.equal(transform('3 cups chicken broth', 2, 'oz'), '48 fl oz chicken broth');
-  assert.equal(transform('1/4 cup honey', 1, 'oz'), '2 fl oz honey');
+  assert.equal(transform('1/4 cup maple syrup', 1, 'oz'), '2 fl oz maple syrup');
   assert.equal(transform('1/2 lb shredded cheese', 1, 'oz'), '8 oz shredded cheese');
   assert.equal(transform('3 lb chicken breast', 1, 'oz'), '48 oz chicken breast');
   assert.equal(transform('500 ml stock', 1, 'oz'), '16 ⅞ fl oz stock');
   assert.equal(transform('450 g pasta', 1, 'oz'), '15 ⅞ oz pasta');
+});
+
+test('transform: Ounces shows a cup of something dry by its weight, as its bag is labeled', () => {
+  assert.equal(transform('4 cups old-fashioned rolled oats (use certified gluten-free oats)', 1, 'oz'), '13 oz old-fashioned rolled oats (use certified gluten-free oats)');
+  assert.equal(transform('4 cups rolled oats', 2, 'oz'), '25 oz rolled oats', 'scaled with the recipe');
+  assert.equal(transform('2 cups flour', 1, 'oz'), '9 oz flour');
+  assert.equal(transform('1 cup brown sugar', 1, 'oz'), '8 oz brown sugar', 'the longer name wins (white sugar is 7)');
+  assert.equal(transform('1 cup peanut butter', 1, 'oz'), '9 oz peanut butter');
+  assert.equal(transform('½ cup butter, melted', 1, 'oz'), '4 oz butter, melted');
+  assert.equal(transform('1/4 cup honey', 1, 'oz'), '3 oz honey');
+  assert.equal(transform('⅔ cup dried fruit, chopped if large', 1, 'oz'), '3 ¼ oz dried fruit, chopped if large');
+  assert.equal(transform('½ cup chocolate chips or coconut flakes', 1, 'oz'), '3 oz chocolate chips or coconut flakes', 'the first one named');
+  assert.equal(transform('1 ½ cup raw nuts and/or seeds (I used 1 cup pecans and ½ cup pepitas)', 1, 'oz'),
+    '5 oz raw nuts and/or seeds (I used 3 ½ oz pecans and 2 ¼ oz pepitas)', 'each amount by what follows it');
+  assert.equal(transform('1-2 cups shredded cheese', 1, 'oz'), '4–8 oz shredded cheese');
+});
+
+test('transform: Ounces keeps liquids in fl oz, even named after something dry', () => {
+  assert.equal(transform('½ cup melted coconut oil or olive oil', 1, 'oz'), '4 fl oz melted coconut oil or olive oil');
+  assert.equal(transform('½ cup maple syrup or honey', 1, 'oz'), '4 fl oz maple syrup or honey');
+  assert.equal(transform('1 cup almond milk', 1, 'oz'), '8 fl oz almond milk');
+  assert.equal(transform('1 cup rice vinegar', 1, 'oz'), '8 fl oz rice vinegar');
+  assert.equal(transform('1 cup buttermilk', 1, 'oz'), '8 fl oz buttermilk');
+  assert.equal(transform('1 cup heavy cream', 1, 'oz'), '8 fl oz heavy cream');
+});
+
+test("transform: Ounces keeps the cups of something it can't weigh, rather than call it fl oz", () => {
+  assert.equal(transform('1 cup ketchup', 1, 'oz'), '1 cup ketchup');
+  assert.equal(transform('2 cups ketchup', 2, 'oz'), '4 cups ketchup');
+  assert.equal(transform('1 cup cream cheese', 1, 'oz'), '8 oz cream cheese');
 });
 
 test('transform: Ounces keeps spoonfuls, oz amounts and counts as written (just scaled)', () => {
@@ -121,27 +151,27 @@ test('transform: no produce weight for amounts given, containers, cloves, or non
 test('transform: measured produce gets about how many whole ones in Ounces and Metric, not in US', () => {
   const onion = '½ cup yellow onion, finely chopped';
   assert.equal(transform(onion, 1, 'us'), onion);
-  assert.equal(transform(onion, 1, 'oz'), '4 fl oz yellow onion, finely chopped (~½ medium onion)');
+  assert.equal(transform(onion, 1, 'oz'), '2 ¾ oz yellow onion, finely chopped (~½ medium onion)');
   assert.equal(transform(onion, 1, 'metric'), '120 ml yellow onion, finely chopped (~½ medium onion)');
   assert.equal(transform(onion, 3, 'metric'), '355 ml yellow onion, finely chopped (~1 ½ medium onions)', 'scaled with the recipe');
-  assert.equal(transform('1 cup diced green bell pepper', 1, 'oz'), '8 fl oz diced green bell pepper (~1 medium bell pepper)');
-  assert.equal(transform('2 cups shredded carrots', 1, 'oz'), '16 fl oz shredded carrots (~4 ¼ medium carrots)');
-  assert.equal(transform('2 cups diced tomato', 1, 'oz'), '16 fl oz diced tomato (~3 medium tomatoes)');
+  assert.equal(transform('1 cup diced green bell pepper', 1, 'oz'), '5 oz diced green bell pepper (~1 medium bell pepper)');
+  assert.equal(transform('2 cups shredded carrots', 1, 'oz'), '9 oz shredded carrots (~4 ¼ medium carrots)');
+  assert.equal(transform('2 cups diced tomato', 1, 'oz'), '13 oz diced tomato (~3 medium tomatoes)');
   assert.equal(transform('1 lb yellow onions', 1, 'oz'), '16 oz yellow onions (~3 medium onions)', 'a weight too');
   assert.equal(transform('1 lb yellow onions', 3, 'metric'), '1.36 kg yellow onions (~9 medium or 7 large onions)', 'large too when it comes out about whole');
-  assert.equal(transform('3 cups chopped onion', 1, 'oz'), '24 fl oz chopped onion (~3 ¼ medium or 2 ½ large onions)');
-  assert.equal(transform('1 cup chopped celery', 1, 'oz'), '8 fl oz chopped celery (~2 ½ celery ribs)', 'celery in ribs');
-  assert.equal(transform('½ cup sliced green onions', 1, 'oz'), '4 fl oz sliced green onions (~3 ¼ green onions)');
+  assert.equal(transform('3 cups chopped onion', 1, 'oz'), '17 oz chopped onion (~3 ¼ medium or 2 ½ large onions)');
+  assert.equal(transform('1 cup chopped celery', 1, 'oz'), '3 ½ oz chopped celery (~2 ½ celery ribs)', 'celery in ribs');
+  assert.equal(transform('½ cup sliced green onions', 1, 'oz'), '1 ¾ oz sliced green onions (~3 ¼ green onions)');
 });
 
 test('transform: no whole count for juice, zest, powders, cans, a spoonful, or produce it can\'t count', () => {
   assert.equal(transform('2 tbsp fresh lemon juice, divided', 1, 'metric'), '30 ml fresh lemon juice, divided');
   assert.equal(transform('1 tsp lemon zest', 1, 'metric'), '5 ml lemon zest');
   assert.equal(transform('1 tsp onion powder', 1, 'metric'), '5 ml onion powder');
-  assert.equal(transform('1 cup frozen diced onion', 1, 'oz'), '8 fl oz frozen diced onion');
-  assert.equal(transform('2 cups canned diced tomatoes', 1, 'oz'), '16 fl oz canned diced tomatoes');
+  assert.equal(transform('1 cup frozen diced onion', 1, 'oz'), '1 cup frozen diced onion');
+  assert.equal(transform('2 cups canned diced tomatoes', 1, 'oz'), '2 cups canned diced tomatoes');
   assert.equal(transform('1 tbsp minced onion', 1, 'metric'), '15 ml minced onion', 'under a quarter of one');
-  assert.equal(transform('1 cup diced onion and celery', 1, 'oz'), '8 fl oz diced onion and celery', 'two kinds');
+  assert.equal(transform('1 cup diced onion and celery', 1, 'oz'), '1 cup diced onion and celery', 'two kinds');
   assert.equal(transform('8 oz mushrooms', 1, 'metric'), '225 g mushrooms');
 });
 
