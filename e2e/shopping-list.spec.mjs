@@ -79,7 +79,7 @@ test('list: something added by hand goes under Other and can be taken off', asyn
 test('list: a staple you are out of moves onto the list', async ({ page }) => {
   await setUp(page, { recipes: [DIP], list: { recipes: [{ id: 1, recipe_id: 40, times: 1 }] } });
   await page.goto(`${ORIGIN}/list.html`);
-  await page.getByRole('button', { name: /You probably have these/ }).click();
+  await page.getByRole('button', { name: /^You probably have these/ }).click();
   await page.locator('.list-staples').getByRole('button', { name: 'chili powder' }).click();
   await expect(line(page, 'chili powder')).toContainText('1 tbsp');
   await expect(page.locator('.list-pantry')).toBeHidden();

@@ -284,7 +284,12 @@ export async function setUp(page, {
     }
     if (pathname === '/rest/v1/prices') {
       const id = Number((searchParams.get('id') || '').replace('eq.', ''));
-      if (req.method() === 'GET') return json(route, [...db.prices].sort((a, b) => a.name.localeCompare(b.name)));
+      if (req.method() === 'GET') {
+        // Only the columns asked for, as PostgREST does, so a page that forgets one sees it missing.
+        const cols = (searchParams.get('select') || '*').split(',').map((c) => c.trim());
+        const pick = (r) => (cols.includes('*') ? r : Object.fromEntries(cols.filter((c) => c in r).map((c) => [c, r[c]])));
+        return json(route, [...db.prices].sort((a, b) => a.name.localeCompare(b.name)).map(pick));
+      }
       if (req.method() === 'POST') {
         const rows = [].concat(req.postDataJSON()).map((r) => ({ id: db.nextId++, ...r }));
         calls.priceWrites.push({ insert: rows });

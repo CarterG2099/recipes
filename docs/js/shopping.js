@@ -122,7 +122,10 @@ export const lineId = (key, kind, unit) => `${key}|${kind === 'count' ? `count:$
  *   prices   the household's price rows (as costs.js reads them)
  *   m        Plates' measures.js, or null when it didn't load (no counts then)
  *   state    { checked: Set of line ids, out: Set of staple keys,
- *              have: Set of food keys the household usually has, kept with the staples }
+ *              have: Set of food keys the household usually has, kept with the staples,
+ *              storeOf: Map of food key to the store it's bought at }
+ *          A line at a store is priced from that store's prices when there is
+ *          one, else from any; otherStore then names where its price is from.
  *
  * Returns { lines, pantry }:
  *   lines  [{ id, key, name, aisle, amount, recipes, checked, buy, cost }]
@@ -166,8 +169,11 @@ export function buildList(entries, prices, m, state = {}, learned = []) {
     }
   }
 
+  const storeOf = state.storeOf ?? new Map();
   const priced = [...lines.values()].map((line) => {
-    const price = matchPrice(line.key, prices);
+    const want = storeOf.get(line.key);
+    const price = (want && matchPrice(line.key, (prices || []).filter((p) => sameStore(p.store, want)))) || matchPrice(line.key, prices);
+    const otherStore = want && price && !sameStore(price.store, want) ? String(price.store ?? '') : '';
     let buy = '';
     let cost = null;
     if (price && m) {
@@ -183,7 +189,7 @@ export function buildList(entries, prices, m, state = {}, learned = []) {
     return {
       id: line.id, key: line.key, name: many ? pluralName(line.name) : line.name, aisle: aisleOf(line.key),
       amount: line.pack ? packText(line.pack, line.packs) : amountText(line.kind, line.value, line.unit), recipes: line.recipes,
-      checked: checked.has(line.id), buy, cost, price: price ?? null,
+      checked: checked.has(line.id), buy, cost, price: price ?? null, otherStore,
     };
   });
 
@@ -206,6 +212,15 @@ export function byAisle(lines) {
         .sort((a, b) => Number(a.checked) - Number(b.checked) || a.name.localeCompare(b.name)),
     }))
     .filter((g) => g.lines.length);
+}
+
+/**
+ * Whether a price's store is the list's store: by first word, ignoring case,
+ * so a "WinCo Foods" receipt counts for a store named "WinCo".
+ */
+export function sameStore(a, b) {
+  const first = (x) => String(x ?? '').trim().toLowerCase().split(/[^a-z0-9]+/)[0] || '';
+  return Boolean(first(a)) && first(a) === first(b);
 }
 
 /** The food a line's store is remembered by: its key, or 'extra:<name>' for one added by hand. */

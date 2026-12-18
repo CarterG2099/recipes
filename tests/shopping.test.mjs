@@ -212,3 +212,30 @@ test('byStore: no-store lines first, then each store in order, empty ones too, e
   const all = new Map(lines.map((l) => [foodOf(l), 'Walmart']));
   assert.deepEqual(byStore(lines, ['Walmart'], all).map((s) => s.store), ['Walmart']);
 });
+
+import { sameStore } from '../docs/js/shopping.js';
+
+test('sameStore: first word, any case; nothing matches a blank', () => {
+  assert.equal(sameStore('WinCo Foods', 'winco'), true);
+  assert.equal(sameStore('Costco Wholesale', 'Costco'), true);
+  assert.equal(sameStore('Walmart', 'Costco'), false);
+  assert.equal(sameStore(null, 'Costco'), false);
+  assert.equal(sameStore('', ''), false);
+});
+
+test('buildList: a line at a store takes that store\'s price, else any, naming where it is from', () => {
+  const jack = buildList([{ recipe: DIP, times: 1 }], [], m).lines.find((l) => /jack/.test(l.key)).key;
+  const prices = [
+    { id: 1, name: 'Great Value Shredded Monterey Jack Cheese', size: '8 oz', price: 2.24, store: 'Walmart', seen_on: '2026-12-10', ingredient_key: null },
+    { id: 2, name: 'Kirkland Shredded Monterey Jack Cheese', size: '8 oz', price: 1.50, store: 'Costco Wholesale', seen_on: '2026-11-01', ingredient_key: null },
+  ];
+  const at = (store) => byKey(buildList([{ recipe: DIP, times: 1 }], prices, m, { storeOf: new Map([[jack, store]]) }), jack)[0];
+  assert.equal(at('Costco').cost, 1.5);
+  assert.equal(at('Costco').otherStore, '');
+  assert.equal(at('Walmart').cost, 2.24);
+  // No Smith's price: the best match from any store, said so.
+  assert.equal(at("Smith's").otherStore, 'Costco Wholesale');
+  // No store: whichever matches best, as before, with nothing to say.
+  const loose = byKey(buildList([{ recipe: DIP, times: 1 }], prices, m), jack)[0];
+  assert.equal(loose.otherStore, '');
+});
