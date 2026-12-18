@@ -376,6 +376,11 @@ export async function setUp(page, {
         return json(route, recipes.filter((r) => ids.includes(String(r.id))));
       }
       if (id) return json(route, recipes.find((r) => `eq.${r.id}` === id) ?? null);
+      // The Add page's "Waiting for you": your own that still need review.
+      if (searchParams.get('needs_review') === 'eq.true') {
+        const by = (searchParams.get('created_by') || '').replace(/^eq\./, '');
+        return json(route, recipes.filter((r) => r.needs_review && (!by || r.created_by === by)));
+      }
       return json(route, recipes);
     }
     return json(route, {});

@@ -60,7 +60,7 @@ test('bottom menu: each link goes to its page', async ({ page }) => {
   await menu(page).getByRole('link', { name: 'Cookbooks' }).click();
   await expect(page).toHaveURL(`${ORIGIN}/cookbooks.html`);
   await menu(page).getByRole('link', { name: 'Add' }).click();
-  await expect(page).toHaveURL(`${ORIGIN}/edit.html`);
+  await expect(page).toHaveURL(`${ORIGIN}/bulk.html`);
   await menu(page).getByRole('link', { name: 'Recipes' }).click();
   await expect(page).toHaveURL(`${ORIGIN}/`);
 });

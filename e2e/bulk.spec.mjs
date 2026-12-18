@@ -17,7 +17,7 @@ const addButton = (page) => page.getByRole('button', { name: /^Add \d+ recipes?$
 
 async function open(page) {
   await page.goto(`${ORIGIN}/bulk.html`);
-  await expect(page.getByRole('heading', { name: 'Add several recipes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add recipes' })).toBeVisible();
 }
 
 test('bulk: the new-recipe screen links to bulk add', async ({ page }) => {
@@ -25,7 +25,7 @@ test('bulk: the new-recipe screen links to bulk add', async ({ page }) => {
   await page.goto(`${ORIGIN}/edit.html`);
   await page.getByRole('link', { name: /Add several at once/ }).click();
   await expect(page).toHaveURL(`${ORIGIN}/bulk.html`);
-  await expect(page.getByRole('heading', { name: 'Add several recipes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Add recipes' })).toBeVisible();
 });
 
 test('bulk: pasted links become one recipe each, then all are read and saved as needing review', async ({ page }) => {
