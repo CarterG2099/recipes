@@ -98,6 +98,8 @@ export async function setUp(page, {
     cookbooks: cookbooks.map((b) => ({ ...b })), bookFiles: { ...bookFiles }, chunks: chunks.map((c) => ({ ...c })),
     chunkError,
     listRecipes: (list.recipes || []).map((r) => ({ ...r })), listItems: (list.items || []).map((i) => ({ checked: false, name: null, ...i })),
+    listStores: (list.stores || []).map((name, i) => ({ id: 500 + i, name })),
+    listFoods: (list.foods || []).map((f) => ({ store: null, usually_have: false, ...f })),
   };
   const user = { id: 'u1', email: EMAIL, aud: 'authenticated', role: 'authenticated' };
   const session = {
@@ -323,19 +325,24 @@ export async function setUp(page, {
       calls.uploads.push(pathname);
       return json(route, { Key: pathname.replace('/storage/v1/object/', '') });
     }
-    if (pathname === '/rest/v1/shopping_list_recipes' || pathname === '/rest/v1/shopping_list_items') {
-      const recipesTable = pathname.endsWith('recipes');
-      const key = recipesTable ? 'recipe_id' : 'item';
-      const rows = recipesTable ? 'listRecipes' : 'listItems';
+    const LIST_TABLES = {
+      '/rest/v1/shopping_list_recipes': ['recipes', 'recipe_id', 'listRecipes'],
+      '/rest/v1/shopping_list_items': ['items', 'item', 'listItems'],
+      '/rest/v1/shopping_stores': ['stores', 'name', 'listStores'],
+      '/rest/v1/shopping_foods': ['foods', 'food', 'listFoods'],
+    };
+    if (LIST_TABLES[pathname]) {
+      const [table, key, rows] = LIST_TABLES[pathname];
+      const recipesTable = table === 'recipes';
       const where = Object.fromEntries([...searchParams].filter(([k]) => !['select', 'on_conflict', 'order'].includes(k)));
       const matches = (r) => Object.entries(where).every(([k, v]) => {
         const [op, val] = [v.slice(0, v.indexOf('.')), v.slice(v.indexOf('.') + 1)];
         if (op === 'eq') return String(r[k]) === val;
         if (op === 'neq') return String(r[k]) !== val;
         if (op === 'gt') return Number(r[k]) > Number(val);
+        if (op === 'like') return new RegExp(`^${val.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/[%*]/g, '.*')}$`).test(String(r[k]));
         return true;
       });
-      const table = recipesTable ? 'recipes' : 'items';
       if (req.method() === 'GET') return json(route, db[rows].filter(matches));
       if (req.method() === 'POST') {
         const body = [].concat(req.postDataJSON());
@@ -343,6 +350,8 @@ export async function setUp(page, {
           calls.listWrites.push({ table, upsert: row });
           const had = db[rows].find((r) => String(r[key]) === String(row[key]));
           if (had) Object.assign(had, row);
+          else if (table === 'foods') db[rows].push({ store: null, usually_have: false, ...row });
+          else if (table === 'stores') db[rows].push({ id: db.nextId++, ...row });
           else db[rows].push({ id: db.nextId++, checked: false, name: null, times: 1, ...row });
         }
         return json(route, null, 201);

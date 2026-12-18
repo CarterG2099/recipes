@@ -887,3 +887,42 @@ as $$
 $$;
 revoke all on function public.my_price_lookup() from public, anon;
 grant execute on function public.my_price_lookup() to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Stores on the shopping list. A household names its stores (Walmart,
+-- Costco), and each food remembers which one it's bought at and whether
+-- they usually have it, so the next list sorts itself. `food` is the line's
+-- food key (measures.js ingredientKey), or 'extra:<name>' for one added by
+-- hand. These outlive "Start a new list"; shopping_list_items does not.
+create table if not exists public.shopping_stores (
+    id       bigint generated always as identity primary key,
+    book     text not null default public.my_price_book(),
+    name     text not null check (btrim(name) <> ''),
+    added_at timestamptz not null default now(),
+    unique (book, name)
+);
+alter table public.shopping_stores enable row level security;
+
+create table if not exists public.shopping_foods (
+    id           bigint generated always as identity primary key,
+    book         text not null default public.my_price_book(),
+    food         text not null check (btrim(food) <> ''),
+    store        text,
+    usually_have boolean not null default false,
+    updated_at   timestamptz not null default now(),
+    unique (book, food)
+);
+drop trigger if exists shopping_foods_set_updated_at on public.shopping_foods;
+create trigger shopping_foods_set_updated_at before update on public.shopping_foods
+    for each row execute function public.set_updated_at();
+alter table public.shopping_foods enable row level security;
+
+drop policy if exists shopping_stores_book on public.shopping_stores;
+create policy shopping_stores_book on public.shopping_stores for all to authenticated
+    using (public.is_editor() and book = public.my_price_book())
+    with check (public.is_editor() and book = public.my_price_book());
+drop policy if exists shopping_foods_book on public.shopping_foods;
+create policy shopping_foods_book on public.shopping_foods for all to authenticated
+    using (public.is_editor() and book = public.my_price_book())
+    with check (public.is_editor() and book = public.my_price_book());
+revoke all on public.shopping_stores, public.shopping_foods from anon;

@@ -182,3 +182,33 @@ test('stepTimes: half a batch at a time, between ½ and 20', () => {
   assert.equal(stepTimes(20, 0.5), 20);
   assert.equal(stepTimes(1.25, 0.5), 2);
 });
+
+import { byStore, foodOf } from '../docs/js/shopping.js';
+
+test('buildList: a food the household usually has goes with the staples, until they say they\'re out', () => {
+  const salsa = m.ingredientKey('chunky salsa');
+  const have = buildList([{ recipe: DIP, times: 1 }], [], m, { have: new Set([salsa]) });
+  assert.ok(!have.lines.some((l) => l.key === salsa));
+  assert.ok(have.pantry.some((p) => p.key === salsa));
+  const out = buildList([{ recipe: DIP, times: 1 }], [], m, { have: new Set([salsa]), out: new Set([salsa]) });
+  assert.ok(out.lines.some((l) => l.key === salsa));
+});
+
+test('byStore: no-store lines first, then each store in order, empty ones too, each by aisle', () => {
+  const list = buildList([{ recipe: CHILI, times: 1 }], [], m);
+  const extra = { id: 'extra:paper towels', key: 'extra:paper towels', name: 'paper towels', aisle: OTHER, checked: false, extra: true };
+  const lines = [...list.lines, extra];
+  const chicken = list.lines.find((l) => /chicken/.test(l.key));
+  const storeOf = new Map([[chicken.key, 'Costco'], ['extra:paper towels', 'Costco'], [m.ingredientKey('onion'), 'Gone']]);
+  const out = byStore(lines, ['Walmart', 'Costco'], storeOf);
+  assert.deepEqual(out.map((s) => s.store), [null, 'Walmart', 'Costco']);
+  assert.deepEqual(out[2].lines.map((l) => l.name).sort(), [chicken.name, 'paper towels'].sort());
+  assert.deepEqual(out[2].groups.map((g) => g.name), ['Meat & seafood', OTHER]);
+  assert.equal(out[1].lines.length, 0);
+  // A store that was removed puts its foods back with no store.
+  assert.ok(out[0].lines.some((l) => l.key === m.ingredientKey('onion')));
+  assert.equal(out[0].lines.length, lines.length - 2);
+  // With everything at a store, there's no no-store section.
+  const all = new Map(lines.map((l) => [foodOf(l), 'Walmart']));
+  assert.deepEqual(byStore(lines, ['Walmart'], all).map((s) => s.store), ['Walmart']);
+});

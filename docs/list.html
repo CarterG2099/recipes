@@ -74,26 +74,60 @@
 
     <p class="list-empty" x-show="!loading && empty" x-cloak>Nothing on the list yet. Tap “Add to list” on a recipe, or add one above.</p>
 
-    <template x-for="g in groups" :key="g.name">
-      <section class="list-aisle" :aria-label="g.name">
-        <h2 class="list-aisle-name" x-text="g.name"></h2>
-        <ul class="list-lines">
-          <template x-for="line in g.lines" :key="line.id">
-            <li class="list-line" :class="{ done: line.checked }">
-              <label class="list-check">
-                <input type="checkbox" :checked="line.checked" @change="toggle(line)">
-                <span class="list-what">
-                  <span class="list-name"><strong x-show="line.amount" x-text="line.amount"></strong> <span x-text="line.name"></span></span>
-                  <span class="list-note" x-text="lineNote(line)"></span>
-                </span>
-              </label>
-              <span class="list-price" x-show="!line.extra" :class="{ missing: line.cost == null }" x-text="line.cost == null ? 'No price' : fmtMoney(line.cost)"></span>
-              <button type="button" class="list-remove" x-show="line.extra" @click="removeExtra(line)" :aria-label="'Take ' + line.name + ' off the list'">✕</button>
-            </li>
-          </template>
-        </ul>
+    <template x-for="sec in sections" :key="sec.key">
+      <section class="list-store" :class="{ loose: !sec.store, plain: !hasStores }" :aria-label="sec.name">
+        <div class="list-store-head" x-show="hasStores">
+          <h2 class="list-store-name" x-text="sec.name"></h2>
+          <span class="list-store-note" x-text="sec.note"></span>
+          <button type="button" class="list-store-remove" x-show="sec.store && !sec.lines.length" @click="removeStore(sec.store)" :aria-label="'Remove ' + sec.store">Remove</button>
+        </div>
+        <p class="list-note" x-show="sec.store && !sec.lines.length">Nothing here yet.</p>
+        <template x-for="g in sec.groups" :key="g.name">
+          <div class="list-aisle" :aria-label="g.name">
+            <h3 class="list-aisle-name" x-text="g.name"></h3>
+            <ul class="list-lines">
+              <template x-for="line in g.lines" :key="line.id">
+                <li class="list-line" :class="{ done: line.checked }">
+                  <label class="list-check">
+                    <input type="checkbox" :checked="line.checked" @change="toggle(line)">
+                    <span class="list-what">
+                      <span class="list-name"><strong x-show="line.amount" x-text="line.amount"></strong> <span x-text="line.name"></span></span>
+                      <span class="list-note" x-text="lineNote(line)"></span>
+                    </span>
+                  </label>
+                  <span class="list-price" x-show="!line.extra" :class="{ missing: line.cost == null }" x-text="line.cost == null ? 'No price' : fmtMoney(line.cost)"></span>
+                  <button type="button" class="list-more" @click="menuFor = line; addingStore = false" :aria-label="'More for ' + line.name">⋯</button>
+                  <div class="list-pick-store" x-show="!sec.store && hasStores" role="group" :aria-label="'Where to get ' + line.name">
+                    <template x-for="st in stores" :key="st">
+                      <button type="button" @click="setStore(line, st)" :aria-label="'Get ' + line.name + ' at ' + st" x-text="st"></button>
+                    </template>
+                  </div>
+                </li>
+              </template>
+            </ul>
+          </div>
+        </template>
+        <template x-if="sec.store">
+          <div class="list-store-add">
+            <button type="button" class="list-add-here" x-show="addTo !== sec.store" @click="openAdd(sec.store)" x-text="'+ Add to ' + sec.store"></button>
+            <form class="list-extra" x-show="addTo === sec.store" @submit.prevent="addExtra(sec.store)">
+              <input class="input" x-model="addText" :placeholder="'Add something to ' + sec.store" :aria-label="'Add something to ' + sec.store">
+              <button type="submit" class="btn-soft btn-soft--sm" :disabled="!addText.trim()">Add</button>
+            </form>
+          </div>
+        </template>
       </section>
     </template>
+
+    <div class="list-new-store" x-show="!loading" x-cloak>
+      <button type="button" class="list-add-recipe" x-show="!addingStore || menuFor" @click="addingStore = true; menuFor = null" x-text="hasStores ? '+ New store' : '+ Split the list by store'"></button>
+      <form class="list-extra" x-show="addingStore && !menuFor" @submit.prevent="addStore()">
+        <input class="input" x-model="newStore" placeholder="Walmart, Costco…" aria-label="Store name">
+        <button type="submit" class="btn-soft btn-soft--sm" :disabled="!newStore.trim()">Add store</button>
+      </form>
+    </div>
+
+    <p class="list-note list-off" x-show="offNote" x-cloak><span x-text="offNote"></span> · <button type="button" class="link-btn" @click="putBack()">Put back</button></p>
 
     <section class="list-pantry" x-show="pantry.length" x-cloak>
       <button type="button" class="list-pantry-toggle" @click="pantryOpen = !pantryOpen" :aria-expanded="pantryOpen">
@@ -109,6 +143,37 @@
         </div>
       </div>
     </section>
+
+    <!-- One line's choices, from its ⋯ -->
+    <div class="settings list-menu" x-show="menuFor" x-cloak @keydown.escape.window="menuFor = null">
+      <div class="settings-catch" @click="menuFor = null"></div>
+      <section class="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="line-menu-title">
+        <div class="settings-head">
+          <h2 id="line-menu-title" x-text="menuFor?.name"></h2>
+          <button type="button" class="settings-done" @click="menuFor = null">Done</button>
+        </div>
+        <div class="settings-part" role="group" aria-labelledby="line-store-title">
+          <p class="settings-label" id="line-store-title">Get it at</p>
+          <div class="list-menu-stores">
+            <template x-for="st in stores" :key="st">
+              <button type="button" :aria-pressed="menuFor && storeOf(menuFor) === st ? 'true' : 'false'" @click="setStore(menuFor, st)" x-text="st"></button>
+            </template>
+            <button type="button" x-show="hasStores" :aria-pressed="menuFor && !stores.includes(storeOf(menuFor)) ? 'true' : 'false'" @click="setStore(menuFor, null)">No store</button>
+            <button type="button" class="list-menu-new" x-show="!addingStore" @click="addingStore = true">+ New store</button>
+          </div>
+          <form class="list-extra" x-show="addingStore" @submit.prevent="addStore()">
+            <input class="input" x-model="newStore" placeholder="Walmart, Costco…" aria-label="New store name">
+            <button type="submit" class="btn-soft btn-soft--sm" :disabled="!newStore.trim()">Add store</button>
+          </form>
+          <p class="settings-help">Remembered, so it goes there on the next list too.</p>
+        </div>
+        <button type="button" class="list-menu-action" x-show="menuFor && !menuFor.extra" @click="toggleHave(menuFor)">
+          <span x-text="menuFor && usuallyHave(menuFor) ? 'I don\'t usually have this' : 'I usually have this'"></span>
+          <small x-text="menuFor && usuallyHave(menuFor) ? 'Lists it with the rest of what you need from now on' : 'Moves it to “You probably have these” from now on'"></small>
+        </button>
+        <button type="button" class="list-menu-action danger" @click="takeOff(menuFor)">Take off this list</button>
+      </section>
+    </div>
   </main>
 
   <div class="toast" x-data x-cloak x-show="$store.ui.toast" x-transition>
