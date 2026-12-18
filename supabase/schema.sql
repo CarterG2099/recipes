@@ -855,3 +855,35 @@ create policy shopping_list_items_book on public.shopping_list_items for all to 
     using (public.is_editor() and book = public.my_price_book())
     with check (public.is_editor() and book = public.my_price_book());
 revoke all on public.shopping_list_recipes, public.shopping_list_items from anon;
+
+-- ---------------------------------------------------------------------------
+-- What the Prices page and Settings say about looking prices up: the store a
+-- book shops at (its name, filled in by hand like store_id) and how many
+-- SerpApi searches are left this month, which price-lookup saves each run.
+-- Both server only; my_price_lookup() hands an editor their own book's.
+alter table public.price_lookup_books add column if not exists store_name text;
+
+create table if not exists public.price_lookup_status (
+    id            boolean primary key default true check (id),
+    searches_left int,
+    checked_at    timestamptz
+);
+alter table public.price_lookup_status enable row level security;
+
+create or replace function public.my_price_lookup()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'store', b.store_name,
+    'searches_left', s.searches_left,
+    'checked_at', s.checked_at)
+  from public.price_lookup_books b
+  left join public.price_lookup_status s on s.id
+  where public.is_editor() and b.book = public.my_price_book();
+$$;
+revoke all on function public.my_price_lookup() from public, anon;
+grant execute on function public.my_price_lookup() to authenticated;

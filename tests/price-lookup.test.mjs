@@ -268,3 +268,16 @@ test('trouble waits: a day for the wrong store, less for the rest, saving nothin
   assert.equal((await odd.go()).status, 'failed');
   assert.deepEqual(odd.did, [['claim']], 'counts as a try, so it ends after three');
 });
+
+import { savingLeft } from '../supabase/functions/price-lookup/lookup.js';
+
+test('savingLeft: saves the count and passes it on; a failed save still passes it on', async () => {
+  const saved = [];
+  assert.equal(await savingLeft(async () => 214, async (n) => { saved.push(n); })(), 214);
+  assert.deepEqual(saved, [214]);
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    assert.equal(await savingLeft(async () => 7, async () => { throw new Error('down'); })(), 7);
+  } finally { console.warn = warn; }
+});

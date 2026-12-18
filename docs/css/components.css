@@ -908,3 +908,4 @@ body.cam-open { overflow: hidden; }
 .settings-person small { color: var(--color-text-muted); font-size: var(--text-xs); }
 .settings-link { align-self: flex-start; font-weight: 600; }
 .settings-signout { align-self: stretch; min-height: 44px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-raised); font: inherit; color: var(--color-text); cursor: pointer; }
+.settings-store { margin: 0; font-weight: 600; }
