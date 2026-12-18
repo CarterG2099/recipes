@@ -529,7 +529,7 @@ window.recipePage = function recipePage() {
       if (!this.id) { this.error = 'No recipe specified.'; this.loading = false; return; }
       // The copy saved on this phone shows at once; the network's replaces it.
       const saved = savedRecipe(this.id);
-      if (saved) { this.recipe = saved; this.loading = false; }
+      if (saved) { this.recipe = saved; this.loading = false; rememberView(saved.id); }
       const { data, error } = await supabase.from('recipes').select('*').eq('id', this.id).maybeSingle();
       if (error) {
         if (!saved) this.error = isOffline(error) ? "You're offline, and this recipe isn't saved on this phone yet." : "Couldn't load this recipe.";
@@ -542,7 +542,7 @@ window.recipePage = function recipePage() {
         this.recipe = data;
       }
       this.loading = false;
-      if (this.recipe) rememberView(this.recipe.id);
+      if (this.recipe && !saved) rememberView(this.recipe.id);
       this._loadAddedBy();
       this._loadCosts();
       this._loadList();

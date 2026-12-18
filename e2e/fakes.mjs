@@ -85,6 +85,7 @@ export async function setUp(page, {
   prices = [], receipt = null, editors = [], signedOut = false, household = [], updated = null,
   priceBook = 'own', measures = true, learned = [], cookbooks = [], bookFiles = {}, chunks = [], chunkError = null,
   uploadFails = () => false, list = { recipes: [], items: [] }, plates = { member: false, runs: [] },
+  lookup = null,
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
@@ -157,6 +158,7 @@ export async function setUp(page, {
       return json(route, reply);
     }
     if (pathname === '/rest/v1/rpc/my_household') return json(route, household);
+    if (pathname === '/rest/v1/rpc/my_price_lookup') return json(route, lookup);
     if (pathname === '/functions/v1/lookup-usda' && req.postDataJSON()?.mode === 'reference') {
       if (learned === 'fail') return json(route, { error: 'down' }, 502);
       return json(route, { nutrition: [], measures: learned, products: [] });

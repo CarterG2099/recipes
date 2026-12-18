@@ -202,3 +202,19 @@ async function refreshNext(db, { remaining, search }) {
   await db.saveRefresh(product, price);
   return { status: "refreshed", name: product.name, price };
 }
+
+/**
+ * left() that also saves the count, for the Prices page's "searches left this
+ * month". A save that fails is logged and doesn't stop the lookup.
+ */
+export function savingLeft(left, save) {
+  return async () => {
+    const n = await left();
+    try {
+      await save(n);
+    } catch (e) {
+      console.warn("price-lookup: couldn't save searches left", String(e?.message ?? e));
+    }
+    return n;
+  };
+}

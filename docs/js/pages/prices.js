@@ -33,6 +33,7 @@ window.pricesPage = function pricesPage() {
     notice: '',
     editing: null,       // { id, name, size, price } while a row is being edited
     adding: { name: '', size: '', price: '' },
+    lookup: null,          // my_price_lookup(): { store, searches_left, checked_at }
     loading: true,
     recipes: [],         // the household's own recipes, for "Needed by your recipes"
     measuresReady: false,
@@ -44,8 +45,23 @@ window.pricesPage = function pricesPage() {
       if (!session) { window.location.href = '/'; return; }
       const { data: editor } = await supabase.rpc('is_editor');
       if (!editor) { window.location.href = '/'; return; }
-      await Promise.all([this.load(), this._loadRecipes()]);
+      await Promise.all([this.load(), this._loadRecipes(), this._loadLookup()]);
       this.loading = false;
+    },
+
+    // Where prices are looked up, and how many SerpApi searches the month has
+    // left, as price-lookup last saw it.
+    async _loadLookup() {
+      const { data } = await supabase.rpc('my_price_lookup');
+      this.lookup = data || null;
+    },
+    get lookupNote() {
+      const l = this.lookup;
+      if (!l?.store || l.searches_left == null) return '';
+      const checked = new Date(l.checked_at);
+      const today = new Date().toDateString() === checked.toDateString();
+      const when = today ? '' : ` (as of ${checked.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`;
+      return `Walmart prices look themselves up at ${l.store}. ${l.searches_left} lookups left this month${when}.`;
     },
 
     // ── needed by your recipes ──

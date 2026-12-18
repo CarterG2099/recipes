@@ -7,7 +7,7 @@
 // signed-in editor behind the call.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { searchesLeft, searchWalmart } from "../recipes-mcp/walmart.js";
-import { askPick, lookNext, PICK_DEADLINE_MS } from "./lookup.js";
+import { askPick, lookNext, PICK_DEADLINE_MS, savingLeft } from "./lookup.js";
 
 const MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-flash-latest";
 const MODELS = [...new Set([MODEL, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash-lite"])];
@@ -51,7 +51,9 @@ Deno.serve(async (req) => {
 
   try {
     const result = await lookNext(db, {
-      left: () => searchesLeft({ apiKey: serpKey }),
+      left: savingLeft(() => searchesLeft({ apiKey: serpKey }), async (n: number) =>
+        check(await supabase.from("price_lookup_status")
+          .upsert({ id: true, searches_left: n, checked_at: new Date().toISOString() }, { onConflict: "id" }))),
       search: (query: string, store: string) => searchWalmart(query, store, { apiKey: serpKey }),
       pick: (food: Row, products: Row[]) =>
         askPick(food, products, { apiKey: geminiKey, models: MODELS, deadline: AbortSignal.timeout(PICK_DEADLINE_MS) }),

@@ -109,6 +109,7 @@ export function registerSettingsStore() {
     units: UNIT_CHOICES.some((u) => u.value === saved) ? saved : 'us',
     unitChoices: UNIT_CHOICES,
     people: null,          // allowed_emails rows once loaded, for admins
+    lookup: null,          // { store, searches_left, checked_at } once loaded, for editors
     get unitHelp() { return UNIT_CHOICES.find((u) => u.value === this.units).help; },
     setUnits(u) {
       this.units = u;
@@ -116,6 +117,10 @@ export function registerSettingsStore() {
     },
     async show() {
       this.open = true;
+      if (Alpine.store('auth').isEditor && !this.lookup) {
+        const { data } = await supabase.rpc('my_price_lookup');
+        this.lookup = data || {};
+      }
       if (Alpine.store('auth').isAdmin && !this.people) {
         const { data } = await supabase.from('allowed_emails').select('email, is_admin, display_name').order('email');
         this.people = data || [];
