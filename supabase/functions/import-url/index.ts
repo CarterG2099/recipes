@@ -1,12 +1,16 @@
 // import-url — fetches a recipe page server-side (browsers can't, due to CORS)
-// and extracts a draft from its schema.org/Recipe JSON-LD. Returns the draft for
+// and extracts a draft from its schema.org/Recipe JSON-LD. When the site refuses,
+// it tries the Internet Archive's copy, then Gemini reading the page (page.js). Returns the draft for
 // the edit form to pre-fill; it never writes to the database.
 //
 // Restricted to allowlisted editors: we call is_editor() with the caller's JWT
 // so this can't be abused as an open URL-fetch proxy.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { decodeEntities } from "./entities.js";
-import { fetchPage } from "./page.js";
+import { archivedPage, fetchPage, geminiReadsPage } from "./page.js";
+
+const MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-flash-latest";
+const MODELS = [...new Set([MODEL, "gemini-2.5-flash", "gemini-2.5-flash-lite"])];
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -85,12 +89,19 @@ Deno.serve(async (req) => {
     return json({ error: "URL must be an http(s) link" }, 400);
   }
 
+  const host = new URL(url).hostname;
   let html = "";
+  let refused = false;
   try {
     html = await fetchPage(url);
   } catch (e) {
-    console.error("import-url", new URL(url).hostname, String((e as Error).message));
-    return json({ error: "Could not fetch that URL" }, 502);
+    refused = true;
+    console.error("import-url", host, String((e as Error).message));
+    try {
+      html = await archivedPage(url);
+    } catch (e2) {
+      console.error("import-url", host, "archive:", String((e2 as Error).message));
+    }
   }
 
   const blocks = [
@@ -147,10 +158,18 @@ Deno.serve(async (req) => {
     draft.servings = y != null ? String(asArray(y)[0]).trim() : null;
   }
 
-  if (
-    !(draft.ingredients as string[]).length &&
-    !(draft.instructions as string[]).length
-  ) {
+  const empty = () => !(draft.ingredients as string[]).length && !(draft.instructions as string[]).length;
+  if (refused && empty()) {
+    const apiKey = Deno.env.get("GEMINI_API_KEY");
+    const read = apiKey ? await geminiReadsPage(url, { apiKey, models: MODELS }) : null;
+    console.error("import-url", host, read ? "read by Gemini" : "Gemini couldn't read it");
+    if (!read) return json({ error: "Could not fetch that URL" }, 502);
+    Object.assign(draft, read);
+  } else if (refused) {
+    console.error("import-url", host, "read from the archive");
+  }
+
+  if (empty()) {
     draft.warning =
       "Couldn't find a structured recipe on that page. You may need to enter the details manually.";
   }
