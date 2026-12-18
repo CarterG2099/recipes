@@ -27,8 +27,7 @@
   <header class="app-header" x-data>
     <a href="/" class="app-logo"><span class="logo-mark">🥗</span> Mom's Kitchen</a>
     <div class="header-actions">
-      <a href="/admin.html" class="btn btn-ghost btn-sm" x-cloak x-show="$store.auth.isAdmin">Admin</a>
-      <button class="btn btn-ghost btn-sm" x-cloak x-show="$store.auth.isEditor" @click="$store.auth.logout()">Sign out</button>
+      <button type="button" class="header-gear" x-cloak x-show="$store.auth.isEditor" @click="$store.settings.show()" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       <button class="btn btn-ghost btn-sm" x-cloak x-show="$store.auth.ready && !$store.auth.isLoggedIn" @click="$store.auth.signIn()">Sign in</button>
     </div>
   </header>
@@ -365,6 +364,37 @@
   <div class="toast" x-data x-cloak x-show="$store.ui.toast" x-transition>
     <span class="toast-msg" x-text="$store.ui.toast?.msg"></span>
     <button class="toast-close" @click="$store.ui.dismissToast()">✕</button>
+  </div>
+
+  <!-- Settings, from the gear in the header -->
+  <div class="settings" x-data x-cloak x-show="$store.settings.open" @keydown.escape.window="$store.settings.open = false">
+    <div class="settings-catch" @click="$store.settings.open = false"></div>
+    <section class="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="settings-head">
+        <h2 id="settings-title">Settings</h2>
+        <button type="button" class="settings-done" @click="$store.settings.open = false">Done</button>
+      </div>
+      <div class="settings-part" role="group" aria-labelledby="units-title">
+        <p class="settings-label" id="units-title">Show amounts in</p>
+        <div class="settings-seg">
+          <template x-for="u in $store.settings.unitChoices" :key="u.value">
+            <button type="button" :aria-pressed="$store.settings.units === u.value ? 'true' : 'false'" @click="$store.settings.setUnits(u.value)" x-text="u.label"></button>
+          </template>
+        </div>
+        <p class="settings-help" x-text="`${$store.settings.unitHelp} You can still tap one amount on a recipe to switch just that line.`"></p>
+      </div>
+      <div class="settings-part" x-show="$store.auth.isAdmin">
+        <p class="settings-label">People</p>
+        <ul class="settings-people">
+          <template x-for="p in ($store.settings.people || [])" :key="p.email">
+            <li><span class="settings-initial" aria-hidden="true" x-text="$store.settings.personName(p).charAt(0).toUpperCase()"></span>
+              <span class="settings-person"><span x-text="$store.settings.personName(p)"></span><small x-text="p.is_admin ? 'Admin' : 'Can edit'"></small></span></li>
+          </template>
+        </ul>
+        <a class="settings-link" href="/admin.html">Add or change people</a>
+      </div>
+      <button type="button" class="settings-signout" @click="$store.auth.logout()">Sign out</button>
+    </section>
   </div>
 
   <script type="module" src="/js/app.js"></script>

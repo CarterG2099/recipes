@@ -91,7 +91,42 @@ export function registerUiStore() {
   });
 }
 
+/** Unit choices the Settings sheet offers, and what each means. */
+export const UNIT_CHOICES = [
+  { value: 'us', label: 'US', help: 'Cups, spoons, pounds and ounces, as most recipes are written.' },
+  { value: 'oz', label: 'Ounces', help: 'Liquids in fl oz and weights in oz, like store labels.' },
+  { value: 'metric', label: 'Metric', help: 'Grams and millilitres.' },
+];
+
+/**
+ * Settings: how amounts show (kept on this device) and, for admins, who can
+ * edit. The sheet opens from the gear in the header on every page.
+ */
+export function registerSettingsStore() {
+  const saved = localStorage.getItem('units');
+  Alpine.store('settings', {
+    open: false,
+    units: UNIT_CHOICES.some((u) => u.value === saved) ? saved : 'us',
+    unitChoices: UNIT_CHOICES,
+    people: null,          // allowed_emails rows once loaded, for admins
+    get unitHelp() { return UNIT_CHOICES.find((u) => u.value === this.units).help; },
+    setUnits(u) {
+      this.units = u;
+      localStorage.setItem('units', u);
+    },
+    async show() {
+      this.open = true;
+      if (Alpine.store('auth').isAdmin && !this.people) {
+        const { data } = await supabase.from('allowed_emails').select('email, is_admin, display_name').order('email');
+        this.people = data || [];
+      }
+    },
+    personName(p) { return (p.display_name || '').trim() || p.email; },
+  });
+}
+
 export function registerAllStores() {
   registerAuthStore();
   registerUiStore();
+  registerSettingsStore();
 }

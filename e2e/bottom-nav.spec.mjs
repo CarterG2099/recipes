@@ -71,7 +71,7 @@ test('bottom menu: the header no longer repeats Add, Cookbooks and Prices', asyn
   await expect(menu(page)).toBeVisible();
   const header = page.locator('.app-header');
   await expect(header.getByRole('link', { name: /Add recipe|Cookbooks|Prices/ })).toHaveCount(0);
-  await expect(header.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(header.getByRole('button', { name: 'Settings' })).toBeVisible();
 });
 
 test('bottom menu: the last thing on a page can be scrolled clear of the menu', async ({ page }) => {

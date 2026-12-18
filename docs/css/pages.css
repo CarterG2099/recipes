@@ -844,3 +844,5 @@ p.fold-head { cursor: default; font-size: var(--text-sm); line-height: 1.5; }
 .bulk-item.is-failed { flex-wrap: wrap; }
 .bulk-item.is-failed .bulk-main { flex-basis: 0; min-width: 60%; }
 .bulk-item.is-failed .bulk-actions { flex-basis: 100%; justify-content: flex-end; flex-wrap: wrap; }
+/* The people table scrolls on its own on a phone, so the page stays phone-width. */
+.table-scroll { max-width: 100%; overflow-x: auto; }
