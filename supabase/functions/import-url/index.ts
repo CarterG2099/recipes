@@ -6,6 +6,7 @@
 // so this can't be abused as an open URL-fetch proxy.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { decodeEntities } from "./entities.js";
+import { fetchPage } from "./page.js";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -86,13 +87,9 @@ Deno.serve(async (req) => {
 
   let html = "";
   try {
-    const resp = await fetch(url, {
-      headers: { "User-Agent": "Mozilla/5.0 (recipes.cartergividen.com importer)" },
-      redirect: "follow",
-    });
-    if (!resp.ok) throw new Error();
-    html = await resp.text();
-  } catch {
+    html = await fetchPage(url);
+  } catch (e) {
+    console.error("import-url", new URL(url).hostname, String((e as Error).message));
     return json({ error: "Could not fetch that URL" }, 502);
   }
 
