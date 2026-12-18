@@ -12,13 +12,14 @@ const RECIPE = {
   instructions: ['Stir together.', 'Cook on high for 2 hours.'],
 };
 const menu = (page) => page.getByRole('navigation', { name: 'Main' });
-const LABELS = ['Recipes', 'Add', 'Cookbooks', 'Prices'];
+const LABELS = ['Recipes', 'Add', 'List', 'Cookbooks', 'Prices'];
 
 const PAGES = [
   ['/', 'Recipes'],
   ['/recipe.html?id=40', 'Recipes'],
   ['/edit.html', 'Add'],
   ['/bulk.html', 'Add'],
+  ['/list.html', 'List'],
   ['/cookbooks.html', 'Cookbooks'],
   ['/prices.html', 'Prices'],
 ];
@@ -52,6 +53,8 @@ test('bottom menu: visitors who are not signed in see no menu', async ({ page })
 test('bottom menu: each link goes to its page', async ({ page }) => {
   await setUp(page, { recipes: [RECIPE] });
   await page.goto(`${ORIGIN}/`);
+  await menu(page).getByRole('link', { name: 'List' }).click();
+  await expect(page).toHaveURL(`${ORIGIN}/list.html`);
   await menu(page).getByRole('link', { name: 'Prices' }).click();
   await expect(page).toHaveURL(`${ORIGIN}/prices.html`);
   await menu(page).getByRole('link', { name: 'Cookbooks' }).click();

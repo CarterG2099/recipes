@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://plates.cartergividen.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'
+">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Shopping list — Mom's Kitchen</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥗</text></svg>">
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#5E9C76">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Mom's Kitchen">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/tokens.css">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/components.css">
+  <link rel="stylesheet" href="/css/pages.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.107.0/dist/umd/supabase.js" integrity="sha384-CQbEv3UOeYwlaBLdPF5KqEagCP39Q1KpvJC6Gwa3UGjZAwMvpA+0TFxSSnrgb4MX" crossorigin="anonymous"></script>
+</head>
+<body class="has-bottom-nav" data-page="list">
+
+  <header class="app-header" x-data>
+    <a href="/" class="app-logo"><span class="logo-mark">🥗</span> Mom's Kitchen</a>
+    <div class="header-actions">
+      <a href="/admin.html" class="btn btn-ghost btn-sm" x-cloak x-show="$store.auth.isAdmin">Admin</a>
+      <button class="btn btn-ghost btn-sm" @click="$store.auth.logout()">Sign out</button>
+    </div>
+  </header>
+
+  <main class="page-content list-page" x-data="listPage()">
+    <div class="list-top">
+      <div>
+        <h1 class="list-headline" x-text="headline">Shopping list</h1>
+        <p class="list-subline" x-text="subline"></p>
+      </div>
+      <button type="button" class="btn-soft btn-soft--sm" x-show="!empty" x-cloak @click="startOver()">Start a new list</button>
+    </div>
+
+    <p class="form-error" x-show="error" x-cloak x-text="error"></p>
+    <p class="list-loading" x-show="loading">Loading the list…</p>
+
+    <section class="list-recipes" x-show="!loading" x-cloak aria-label="Recipes on the list">
+      <h2 class="list-label">Recipes on the list</h2>
+      <template x-for="row in onList" :key="row.id">
+        <div class="list-recipe">
+          <a class="list-recipe-title" :href="'/recipe.html?id=' + row.recipe_id" x-text="row.recipe.title"></a>
+          <div class="list-batch" role="group" :aria-label="'Batches of ' + row.recipe.title">
+            <button type="button" class="list-step" @click="setTimes(row, -0.5)" :aria-label="'Fewer batches of ' + row.recipe.title">−</button>
+            <span class="list-times" x-text="batchText(Number(row.times))"></span>
+            <button type="button" class="list-step" @click="setTimes(row, 0.5)" :aria-label="'More batches of ' + row.recipe.title">+</button>
+          </div>
+          <button type="button" class="list-remove" @click="removeRecipe(row)" :aria-label="'Take ' + row.recipe.title + ' off the list'">✕</button>
+        </div>
+      </template>
+      <button type="button" class="list-add-recipe" x-show="!picking" @click="openPicker()">+ Add a recipe</button>
+      <div class="list-picker" x-show="picking" x-cloak>
+        <input class="input" type="search" x-model="pick" placeholder="Find a recipe…" aria-label="Find a recipe to add">
+        <template x-for="r in pickable" :key="r.id">
+          <button type="button" class="list-pick" @click="addRecipe(r)" x-text="r.title"></button>
+        </template>
+        <button type="button" class="btn-soft btn-soft--sm" @click="picking = false; pick = ''">Done</button>
+      </div>
+    </section>
+
+    <form class="list-extra" x-show="!loading" x-cloak @submit.prevent="addExtra()">
+      <input class="input" x-model="extra" placeholder="Add something else (paper towels…)" aria-label="Add something else to the list">
+      <button type="submit" class="btn-soft btn-soft--sm" :disabled="!extra.trim()">Add</button>
+    </form>
+
+    <p class="list-empty" x-show="!loading && empty" x-cloak>Nothing on the list yet. Tap “Add to list” on a recipe, or add one above.</p>
+
+    <template x-for="g in groups" :key="g.name">
+      <section class="list-aisle" :aria-label="g.name">
+        <h2 class="list-aisle-name" x-text="g.name"></h2>
+        <ul class="list-lines">
+          <template x-for="line in g.lines" :key="line.id">
+            <li class="list-line" :class="{ done: line.checked }">
+              <label class="list-check">
+                <input type="checkbox" :checked="line.checked" @change="toggle(line)">
+                <span class="list-what">
+                  <span class="list-name"><strong x-show="line.amount" x-text="line.amount"></strong> <span x-text="line.name"></span></span>
+                  <span class="list-note" x-text="lineNote(line)"></span>
+                </span>
+              </label>
+              <span class="list-price" x-show="!line.extra" :class="{ missing: line.cost == null }" x-text="line.cost == null ? 'No price' : fmtMoney(line.cost)"></span>
+              <button type="button" class="list-remove" x-show="line.extra" @click="removeExtra(line)" :aria-label="'Take ' + line.name + ' off the list'">✕</button>
+            </li>
+          </template>
+        </ul>
+      </section>
+    </template>
+
+    <section class="list-pantry" x-show="pantry.length" x-cloak>
+      <button type="button" class="list-pantry-toggle" @click="pantryOpen = !pantryOpen" :aria-expanded="pantryOpen">
+        <span x-text="'You probably have these (' + pantry.length + ')'"></span>
+        <span x-text="pantryOpen ? 'Hide' : 'Show'"></span>
+      </button>
+      <div x-show="pantryOpen" x-cloak>
+        <p class="list-note">Tap one you're out of to put it on the list.</p>
+        <div class="list-staples">
+          <template x-for="s in pantry" :key="s.id">
+            <button type="button" class="tag-chip" @click="outOf(s)" :title="s.recipes.join(' + ')" x-text="s.name"></button>
+          </template>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" x-data x-cloak x-show="$store.ui.toast" x-transition>
+    <span class="toast-msg" x-text="$store.ui.toast?.msg"></span>
+    <button class="toast-close" @click="$store.ui.dismissToast()">✕</button>
+  </div>
+
+  <script type="module" src="/js/app.js"></script>
+  <!-- The main menu, on every page for editors; visitors only browse. -->
+  <nav class="bottom-nav" aria-label="Main" x-data x-cloak x-show="$store.auth.isEditor">
+    <a href="/" class="bottom-nav-item" data-nav="recipes"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v2a7 7 0 0 1-7 7h-2a7 7 0 0 1-7-7zM2 11h2M20 11h2M9 4.5c-.6.8.6 1.7 0 2.5M14 4.5c-.6.8.6 1.7 0 2.5"/></svg><span>Recipes</span></a>
+    <a href="/edit.html" class="bottom-nav-item" data-nav="add"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Add</span></a>
+    <a href="/list.html" class="bottom-nav-item" data-nav="list" aria-current="page"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2.2l2.3 11.1a1.2 1.2 0 0 0 1.2.9h8.9a1.2 1.2 0 0 0 1.2-.9L20.6 8H6"/><circle cx="9.5" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>List</span></a>
+    <a href="/cookbooks.html" class="bottom-nav-item" data-nav="cookbooks"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2zM22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z"/></svg><span>Cookbooks</span></a>
+    <a href="/prices.html" class="bottom-nav-item" data-nav="prices"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><path d="M7 7h.01"/></svg><span>Prices</span></a>
+  </nav>
+</body>
+</html>
