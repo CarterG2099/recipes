@@ -15,6 +15,7 @@ import { invokeFunction } from '../reading.js';
 import { MEASURES_URL, costLines, lineText, costSummary } from '../costs.js';
 import { fmtMoney, filterPrices } from '../prices.js';
 import { headingOf } from '../ingredients.js';
+import { rememberView } from '../recent.js';
 
 /** What calculateNutrition needs to reach the server and wait for it. */
 const calcDeps = {
@@ -468,6 +469,7 @@ window.recipePage = function recipePage() {
         this.recipe = data;
       }
       this.loading = false;
+      if (this.recipe) rememberView(this.recipe.id);
       this._loadAddedBy();
       this._loadCosts();
       // Calculate was pressed before the page last closed: wait for its numbers.

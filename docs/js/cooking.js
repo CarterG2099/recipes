@@ -567,8 +567,9 @@ export function filterRecipes(all, {
   totalTime = '', prepTime = '', minProtein = 0, calories = '', minPlants = 0, hidePotential = false,
 } = {}) {
   // Multi-term AND search: every term must appear somewhere (title, description,
-  // ingredients, or tags), in any order. "flour sugar" finds recipes containing
-  // both. "-mushroom" leaves out recipes with mushroom in their ingredients.
+  // ingredients, tags or steps), in any order. "flour sugar" finds recipes
+  // containing both, best matches first (see searchScore). "-mushroom" leaves
+  // out recipes with mushroom in their ingredients.
   const { include, exclude } = parseSearch(search);
   const showPotential = !hidePotential || activeTags.some((t) => t.toLowerCase() === 'potential');
   let list = filterByOwner(all, owner, mine).filter((r) => {
@@ -586,8 +587,7 @@ export function filterRecipes(all, {
       if (exclude.some((t) => ingredients.includes(t))) return false;
     }
     if (!include.length) return true;
-    const hay = [r.title || '', r.description || '', ...(r.ingredients || []), ...(r.tags || [])].join(' ').toLowerCase();
-    return include.every((t) => hay.includes(t));
+    return searchScore(r, include) > 0;
   });
   if (sort === 'az') list = [...list].sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
   else if (sort === 'newest') list = [...list].reverse();
@@ -595,5 +595,35 @@ export function filterRecipes(all, {
     // Highest share first; recipes without nutrition keep their order at the end.
     list = [...list].sort((a, b) => (proteinPct(b) ?? -1) - (proteinPct(a) ?? -1));
   }
+  // Searching, the best matches come first; the chosen order settles ties.
+  if (include.length) {
+    const score = new Map(list.map((r) => [r, searchScore(r, include)]));
+    list = [...list].sort((a, b) => score.get(b) - score.get(a));
+  }
   return list;
+}
+
+/**
+ * How well a recipe matches every search term, 0 when one is missing. A term
+ * counts where it is found best: the title, then the ingredients (or tags or
+ * description), then the steps; so a recipe named for the search comes before
+ * one that only uses it. A title that starts with the search, or has it as a
+ * whole word, comes first of all.
+ */
+export function searchScore(r, terms) {
+  const lower = (v) => (Array.isArray(v) ? v.join(' \n ') : String(v ?? '')).toLowerCase();
+  const title = lower(r.title);
+  const middle = [lower(r.ingredients), lower(r.tags), lower(r.description)].join(' \n ');
+  const steps = lower(r.instructions);
+  let score = 0;
+  for (const t of terms) {
+    if (title.includes(t)) score += 1000;
+    else if (middle.includes(t)) score += 100;
+    else if (steps.includes(t)) score += 10;
+    else return 0;
+  }
+  const phrase = terms.join(' ');
+  if (title.startsWith(phrase)) score += 2;
+  else if (new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(title)) score += 1;
+  return score;
 }

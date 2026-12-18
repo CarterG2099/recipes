@@ -590,3 +590,75 @@ test('splitAmount: the leading amount with its unit, and the rest', () => {
   assert.deepEqual(splitAmount('2 cans diced tomatoes (14.5 oz each)'), ['2 cans', ' diced tomatoes (14.5 oz each)']);
   assert.equal(splitAmount('Salt to taste'), null);
 });
+
+// ---- search ranking ----------------------------------------------------------
+
+import { searchScore } from '../docs/js/cooking.js';
+
+const R = (id, title, ingredients = [], instructions = [], extra = {}) => ({ id, title, ingredients, instructions, tags: [], ...extra });
+const RANKED = [
+  R(1, 'Beef Stew', ['1 lb beef'], ['Add a splash of lemon at the end.']),
+  R(2, 'Garlic Chicken', ['2 tbsp lemon juice', '1 lb chicken']),
+  R(3, 'Lemon Bars', ['1 cup sugar'], ['Bake.']),
+  R(4, 'Chicken Soup', ['1 lb chicken', '4 cups broth']),
+  R(5, 'Salad', ['lettuce'], [], { tags: ['lemony'] }),
+];
+const found = (search, sort = 'oldest') => filterRecipes(RANKED, { search, sort }).map((r) => r.id);
+
+test('search: title matches first, then ingredients (and tags), then steps', () => {
+  assert.deepEqual(found('lemon'), [3, 2, 5, 1]);
+  assert.deepEqual(found('lemon', 'newest'), [3, 5, 2, 1], 'the chosen order settles ties');
+});
+
+test('search: steps are searched too, and every word must be somewhere', () => {
+  assert.deepEqual(found('splash'), [1]);
+  assert.deepEqual(found('chicken lemon'), [2]);
+  assert.deepEqual(found('chicken broth'), [4]);
+  assert.deepEqual(found('nothing-like-this'), []);
+});
+
+test('search: more of the words in the title ranks higher', () => {
+  const list = [R(1, 'Chicken Bake', ['soup']), R(2, 'Chicken Soup', [])];
+  assert.deepEqual(filterRecipes(list, { search: 'chicken soup' }).map((r) => r.id), [2, 1]);
+});
+
+test('search: a title that starts with the search, or has it as a word, comes first among title matches', () => {
+  const list = [R(1, 'Pineapple Pie', []), R(2, 'Apple Pie', []), R(3, 'Easy Apple Crisp', [])];
+  assert.deepEqual(filterRecipes(list, { search: 'apple' }).map((r) => r.id), [2, 3, 1]);
+  assert.ok(searchScore(list[1], ['apple']) > searchScore(list[2], ['apple']));
+  assert.ok(searchScore(list[2], ['apple']) > searchScore(list[0], ['apple']));
+  assert.equal(searchScore(list[0], ['banana']), 0);
+  assert.equal(searchScore(R(9, 'Odd (1+1) Dish'), ['(1+1)']) > 0, true, 'search text is not a pattern');
+});
+
+test('search: leaving something out still works alongside the ranking', () => {
+  assert.deepEqual(found('lemon -chicken'), [3, 5, 1]);
+});
+
+// ---- recently viewed -------------------------------------------------------------
+
+import { rememberView, recentRecipes } from '../docs/js/recent.js';
+
+const memory = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), m }; };
+
+test('recently viewed: newest first, no repeats, only recipes that still exist', () => {
+  const store = memory();
+  const list = [1, 2, 3, 4, 5].map((id) => ({ id, title: `R${id}` }));
+  assert.deepEqual(recentRecipes(list, 3, store), []);
+  for (const id of [1, 2, 3, 2, 4]) rememberView(id, store);
+  assert.deepEqual(recentRecipes(list, 3, store).map((r) => r.id), [4, 2, 3]);
+  rememberView('3', store);
+  assert.deepEqual(recentRecipes(list, 3, store).map((r) => r.id), [3, 4, 2], 'an id from the address bar is the same recipe');
+  assert.deepEqual(recentRecipes(list.filter((r) => r.id !== 4), 3, store).map((r) => r.id), [3, 2, 1], 'a deleted one leaves no gap');
+});
+
+test('recently viewed: keeps 10 and shrugs off a broken store', () => {
+  const store = memory();
+  for (let id = 1; id <= 15; id++) rememberView(id, store);
+  assert.equal(JSON.parse(store.getItem('recentRecipes')).length, 10);
+  store.setItem('recentRecipes', 'not json');
+  assert.deepEqual(recentRecipes([{ id: 1 }], 3, store), []);
+  rememberView(1, store);
+  assert.deepEqual(recentRecipes([{ id: 1 }], 3, store).map((r) => r.id), [1]);
+  assert.doesNotThrow(() => rememberView(2, { getItem: () => null, setItem: () => { throw new Error('full'); } }));
+});
