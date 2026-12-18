@@ -9,7 +9,7 @@ import { supabase } from '../supabase.js';
 import { savedRecipes, saveRecipes, isOffline, calculating } from '../offline.js';
 import {
   filterRecipes, filterByOwner, collectTags, TOTAL_TIME_CHOICES, PREP_TIME_CHOICES, PROTEIN_CHOICES,
-  CALORIE_CHOICES, PLANT_CHOICES, isPotential, fmtMinutes,
+  CALORIE_CHOICES, PLANT_CHOICES, SORT_CHOICES, isPotential, fmtMinutes, searchHint, canMake, commonFoods,
 } from '../cooking.js';
 import { macroSplit, hasNutrition, calculateNutrition, waitForSaved, CALC_COLUMNS } from '../nutrition.js';
 import { plantCount, PLANT_KINDS } from '../plants.js';
@@ -54,6 +54,10 @@ window.browsePage = function browsePage() {
     proteinChoices: PROTEIN_CHOICES,
     calorieChoices: CALORIE_CHOICES,
     plantChoices: PLANT_CHOICES,
+    sortChoices: SORT_CHOICES,
+    haveOpen: false,      // "What can I make?"
+    have: [],             // foods picked or typed there
+    haveText: '',
     loading: true,
     error: null,
 
@@ -132,7 +136,7 @@ window.browsePage = function browsePage() {
      * tap away.
      */
     get recent() {
-      if (this.search.trim() || this.activeTags.length || this.favoritesOnly || this.reviewOnly || this.activeFilterCount) return [];
+      if (this.narrowed || this.haveOpen) return [];
       return recentRecipes(this.all, 3);
     },
 
@@ -157,11 +161,71 @@ window.browsePage = function browsePage() {
       return Boolean(Alpine.store('auth').isEditor) && (this.reviewCount > 0 || this.reviewOnly);
     },
 
-    /** How many of the panel's filters are on, for the Filters button. */
+    /** How many of the panel's filters are on, for the Filters button; a sort other than the usual counts too. */
     get activeFilterCount() {
-      return [this.totalFilter, this.prepFilter, this.minProtein, this.calorieFilter, this.minPlants].filter(Boolean).length;
+      return [this.totalFilter, this.prepFilter, this.minProtein, this.calorieFilter, this.minPlants, this.sort !== 'oldest']
+        .filter(Boolean).length;
+    },
+    /** Only one panel open at a time under the chips. */
+    openPanel(name) {
+      const was = { filters: this.filtersOpen, tags: this.tagsOpen, have: this.haveOpen }[name];
+      this.filtersOpen = false; this.tagsOpen = false; this.haveOpen = false;
+      if (name === 'filters') this.filtersOpen = !was;
+      if (name === 'tags') this.tagsOpen = !was;
+      if (name === 'have') this.haveOpen = !was;
+    },
+
+    // ── search feedback ──
+    hint(r) { return searchHint(r, this.search); },
+    /** Searching, tagging or filtering: the count shows, and an empty list says why. */
+    get narrowed() {
+      return Boolean(this.search.trim() || this.activeTags.length || this.favoritesOnly || this.reviewOnly
+        || [this.totalFilter, this.prepFilter, this.minProtein, this.calorieFilter, this.minPlants].some(Boolean));
+    },
+    get resultCount() {
+      const n = this.filtered.length;
+      return `${n === 1 ? '1 recipe' : `${n} recipes`}${this.search.trim() ? ' · best matches first' : ''}`;
+    },
+    get emptyTitle() {
+      return this.search.trim() ? `Nothing matches “${this.search.trim()}”` : 'No recipes fit';
+    },
+    get emptyNote() {
+      const others = this.activeTags.length || this.favoritesOnly || this.reviewOnly
+        || [this.totalFilter, this.prepFilter, this.minProtein, this.calorieFilter, this.minPlants].some(Boolean);
+      if (this.search.trim()) return `Searched titles, ingredients and steps${others ? ', with your tags and filters on.' : '.'}`;
+      return 'No recipe fits every tag and filter you picked.';
+    },
+    clearAll() {
+      this.search = '';
+      this.activeTags = [];
+      this.favoritesOnly = false;
+      this.reviewOnly = false;
+      this.totalFilter = ''; this.prepFilter = ''; this.minProtein = 0; this.calorieFilter = ''; this.minPlants = 0;
+    },
+    get canLookInOthers() { return Boolean(Alpine.store('auth').user?.email) && this.owner === 'mine'; },
+
+    // ── what can I make ──
+    get haveChoices() {
+      const { owner, mine } = this.ownerFilter;
+      const offered = commonFoods(filterByOwner(this.all, owner, mine));
+      return [...new Set([...offered, ...this.have])];
+    },
+    toggleHave(food) {
+      const i = this.have.indexOf(food);
+      if (i >= 0) this.have.splice(i, 1);
+      else this.have.push(food);
+    },
+    addHave() {
+      const f = this.haveText.trim().toLowerCase();
+      if (f && !this.have.includes(f)) this.have.push(f);
+      this.haveText = '';
+    },
+    get haveResults() {
+      const { owner, mine } = this.ownerFilter;
+      return canMake(filterByOwner(this.all, owner, mine).filter((r) => !isPotential(r)), this.have).slice(0, 6);
     },
     clearFilters() {
+      this.sort = 'oldest';
       this.totalFilter = '';
       this.prepFilter = '';
       this.minProtein = 0;

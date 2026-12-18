@@ -627,3 +627,90 @@ export function searchScore(r, terms) {
   else if (new RegExp(`\\b${phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(title)) score += 1;
   return score;
 }
+
+/** Sort orders, as the Filters panel offers them. */
+export const SORT_CHOICES = [
+  { value: 'oldest', label: 'Oldest first' },
+  { value: 'newest', label: 'Newest first' },
+  { value: 'az', label: 'A–Z' },
+  { value: 'protein', label: 'Most protein %' },
+];
+
+/**
+ * Where a search found a recipe, for the line under its title:
+ *   { label: 'Title match' }
+ *   { label: 'In ingredients:', text: the first ingredient line with the word }
+ *   { label: 'Tagged:', text }, { label: 'In the description:', text }
+ *   { label: 'In the steps:', text: a few words either side, "…cook on high for 2 hours…" }
+ * For the first word not in the title; null with nothing searched.
+ */
+export function searchHint(r, search) {
+  const { include } = parseSearch(search);
+  if (!include.length) return null;
+  const title = String(r.title ?? '').toLowerCase();
+  const t = include.find((w) => !title.includes(w));
+  if (!t) return { label: 'Title match', text: '' };
+  const has = (s) => String(s ?? '').toLowerCase().includes(t);
+  const line = (r.ingredients || []).find(has);
+  if (line) return { label: 'In ingredients:', text: String(line).trim() };
+  const tag = (r.tags || []).find(has);
+  if (tag) return { label: 'Tagged:', text: tag };
+  if (has(r.description)) return { label: 'In the description:', text: snippet(r.description, t) };
+  const step = (r.instructions || []).find(has);
+  if (step) return { label: 'In the steps:', text: snippet(step, t) };
+  return null;
+}
+
+/** A few words either side of `word` in `text`, with "…" where it was cut. */
+function snippet(text, word) {
+  const s = String(text).replace(/\s+/g, ' ').trim();
+  const at = s.toLowerCase().indexOf(word);
+  const from = Math.max(0, s.lastIndexOf(' ', Math.max(0, at - 24)) + 1);
+  let to = s.indexOf(' ', Math.min(s.length, at + word.length + 24));
+  if (to < 0) to = s.length;
+  return `${from > 0 ? '…' : ''}${s.slice(from, to)}${to < s.length ? '…' : ''}`;
+}
+
+/** The foods a recipe needs that aren't staples, from ingredient_items, each once. */
+export function mainFoods(r) {
+  const seen = new Set();
+  for (const item of r?.ingredient_items || []) {
+    const name = String(item?.name ?? '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (name && !item.staple) seen.add(name);
+  }
+  return [...seen];
+}
+
+/** Does something you have cover this food? "chicken" covers "boneless chicken breast". */
+const covers = (have, food) => have.some((h) => food.includes(h) || h.includes(food));
+
+/**
+ * "What can I make?": recipes ranked by how few of their main foods you're
+ * missing, then by how many of yours they use. Only recipes that use at least
+ * one thing you have. [{ recipe, missing: [food], have: n }]
+ */
+export function canMake(recipes, have) {
+  const mine = (have || []).map((h) => String(h).toLowerCase().trim()).filter(Boolean);
+  if (!mine.length) return [];
+  return (recipes || [])
+    .map((recipe) => {
+      const foods = mainFoods(recipe);
+      const missing = foods.filter((f) => !covers(mine, f));
+      return { recipe, missing, have: foods.length - missing.length };
+    })
+    .filter((x) => x.have > 0)
+    .sort((a, b) => a.missing.length - b.missing.length || b.have - a.have);
+}
+
+/**
+ * Foods to offer as chips in "What can I make?": the main foods your recipes
+ * use most, shortened to the word people would tap ("boneless skinless chicken
+ * breast" counts as "chicken breast"), most used first.
+ */
+export function commonFoods(recipes, n = 16) {
+  const counts = new Map();
+  for (const r of recipes || []) {
+    for (const f of new Set(mainFoods(r).map((x) => x.split(' ').slice(-2).join(' ')))) counts.set(f, (counts.get(f) || 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n).map(([f]) => f);
+}

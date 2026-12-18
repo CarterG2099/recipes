@@ -56,12 +56,10 @@ body { background: var(--color-bg); }
 .browse-toolbar .browse-sort { flex: 0 0 auto; width: auto; border-radius: var(--radius-pill); }
 .tag-filter-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-6); }
 .tag-drawer { margin-top: calc(-1 * var(--space-4)); padding-top: var(--space-2); border-top: 1px dashed var(--color-border); }
-.filters-btn {
-  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 0 var(--space-4);
-  border: 1px solid var(--color-border); border-radius: var(--radius-pill); background: var(--color-control);
-  color: var(--color-text); font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer;
-}
-.filters-btn.active { border-color: var(--color-primary); background: #e3f0e7; color: #2f5a40; }
+.chip-row { margin-bottom: var(--space-4); }
+.chip-row .tag-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; }
+.chip-row .filters-btn, .chip-row .have-btn { background: var(--color-control); color: var(--color-text); border-color: var(--color-border); font-weight: 600; }
+.chip-row .filters-btn.active, .chip-row .have-btn.active { border-color: var(--color-primary); background: #e3f0e7; color: #2f5a40; }
 .filters-panel {
   display: flex; flex-direction: column; gap: var(--space-3); margin-bottom: var(--space-4);
   padding: var(--space-4); border-radius: var(--radius-xl); background: var(--color-surface-raised); box-shadow: var(--shadow-md);
@@ -73,7 +71,6 @@ body { background: var(--color-bg); }
 @media (max-width: 560px) {
   .browse-toolbar { flex-wrap: wrap; }
   .browse-toolbar .input { flex-basis: 100%; }
-  .browse-toolbar .browse-sort, .filters-btn { flex: 1 1 0; min-height: 44px; }
 }
 .tag-chip {
   border: 1px solid transparent; background: var(--color-accent-soft); color: #9a6b18;
@@ -732,3 +729,29 @@ body { background: var(--color-bg); }
 .list-staples { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .list-toggle.is-on { background: #e3efe7; border-color: #b9d3c2; color: var(--color-primary-hover); }
 .list-see { align-self: center; font-size: var(--text-sm); font-weight: 600; }
+
+/* Search feedback and "What can I make?" on the recipe list */
+.result-count { font-size: var(--text-sm); color: var(--color-text-muted); margin: 0 0 var(--space-2); }
+.row-hint { margin: 2px 0 4px; font-size: var(--text-sm); color: var(--color-text-muted); line-height: 1.4; }
+.row-hint strong { color: #9a6b18; font-weight: 700; }
+.row-hint strong.hint-title { color: var(--color-primary-hover); }
+.no-match { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); border: 1px dashed var(--color-border); border-radius: var(--radius-lg, 16px); }
+.no-match-title { font-family: var(--font-display); font-weight: 700; font-size: var(--text-lg); margin: 0; color: var(--color-text); }
+.no-match-note { margin: 0; }
+.no-match-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: center; margin-top: var(--space-2); }
+.have-panel {
+  display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-4);
+  padding: var(--space-4); border-radius: var(--radius-xl); background: var(--color-surface-raised); box-shadow: var(--shadow-md);
+}
+.have-title { margin: 0; font-family: var(--font-display); font-weight: 700; }
+.have-note { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); }
+.have-add { display: flex; gap: var(--space-2); }
+.have-add .input { flex: 1; }
+.have-results { list-style: none; margin: var(--space-2) 0 0; padding: 0; border-top: 1px solid var(--color-border); }
+.have-result { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); color: inherit; text-decoration: none; }
+.have-result:hover { text-decoration: none; background: var(--color-hover); }
+.have-name { font-weight: 600; }
+.have-missing { grid-column: 1; font-size: .8rem; color: var(--color-text-muted); }
+.have-badge { grid-column: 2; grid-row: 1 / span 2; align-self: center; font-size: .75rem; font-weight: 700; padding: 3px 9px; border-radius: var(--radius-pill); background: var(--color-control); color: var(--color-text-muted); white-space: nowrap; }
+.have-badge.ready { background: #e3efe7; color: var(--color-primary-hover); }
+.have-none { padding: var(--space-2) 0; font-size: var(--text-sm); color: var(--color-text-muted); }

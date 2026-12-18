@@ -28,7 +28,8 @@ test('search narrows then restores the list', async ({ page }) => {
 test('A–Z sort orders the titles', async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('.recipe-row').first()).toBeVisible();
-  await page.selectOption('.browse-sort', 'az');
+  await page.getByRole('button', { name: /Filters/ }).click();
+  await page.getByRole('group', { name: 'Sort by' }).getByRole('button', { name: 'A–Z' }).click();
   const titles = (await page.locator('.recipe-row .row-title').allTextContents()).map((t) => t.trim());
   expect(titles).toEqual([...titles].sort((a, b) => a.localeCompare(b)));
 });
