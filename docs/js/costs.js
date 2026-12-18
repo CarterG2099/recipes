@@ -127,3 +127,33 @@ export function costSummary(lines, servings, scale = 1) {
     unpriced: lines.filter((l) => l.kind === 'unknown').length,
   };
 }
+
+/** "today", "yesterday", "3 days ago", "2 weeks ago", "4 months ago"; '' without a date. */
+export function priceAge(date, today = new Date()) {
+  if (!date) return '';
+  const day = (d) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const [y, m, d] = String(date).slice(0, 10).split('-').map(Number);
+  const days = Math.round((day(today) - Date.UTC(y, m - 1, d)) / 86_400_000);
+  if (!(days >= 0)) return '';
+  if (days === 0) return 'today';
+  if (days === 1) return 'yesterday';
+  if (days < 14) return `${days} days ago`;
+  if (days < 60) return `${Math.round(days / 7)} weeks ago`;
+  return `${Math.round(days / 30)} months ago`;
+}
+
+/**
+ * Where a line's price came from and how old it is, for the tag under its cost:
+ *   { kind: 'store', text: 'Walmart · 2 days ago' }  looked up at the store
+ *   { kind: 'estimate', text: 'Estimate' }           a typical price, not a real one
+ *   { kind: 'mine', text: 'WinCo Foods · 3 weeks ago' }  typed in or from a receipt
+ * A store lookup counts from the last time it was checked. Null with no price.
+ */
+export function priceSource(price, today = new Date()) {
+  if (!price) return null;
+  if (String(price.store ?? '').toLowerCase() === 'estimate') return { kind: 'estimate', text: 'Estimate' };
+  const looked = price.source === 'serpapi';
+  const age = priceAge(looked ? (price.checked_on ?? price.seen_on) : price.seen_on, today);
+  const where = String(price.store ?? '').trim();
+  return { kind: looked ? 'store' : 'mine', text: [where, age].filter(Boolean).join(' · ') };
+}

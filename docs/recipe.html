@@ -78,24 +78,56 @@
         <button type="button" class="badge ct-add" x-cloak x-show="canEdit" @click="openTagPicker(recipe)" aria-label="Add a tag">+</button>
       </div>
 
-      <div class="recipe-facts" x-show="hasNutrition || canCalc || calculatingNutrition || recipe?.notes" x-cloak>
-       <div class="recipe-nutrition" x-show="hasNutrition || canCalc || calculatingNutrition">
-        <template x-if="macros">
-          <div>
-            <div class="macro-line">
-              <strong x-text="`${macros.calories} cal`"></strong>
-              <span class="macro macro-p"><i aria-hidden="true"></i><span x-text="`${macros.protein.g}g protein ${macros.protein.pct}%`"></span></span>
-              <span class="macro macro-c"><i aria-hidden="true"></i><span x-text="`${macros.carbs.g}g carbs ${macros.carbs.pct}%`"></span></span>
-              <span class="macro macro-f"><i aria-hidden="true"></i><span x-text="`${macros.fat.g}g fat ${macros.fat.pct}%`"></span></span>
-            </div>
-            <div class="macro-bar" role="img" :aria-label="`Protein ${macros.protein.pct}%, carbs ${macros.carbs.pct}%, fat ${macros.fat.pct}% of calories`">
-              <span class="macro-p" :style="`width:${macros.protein.pct}%`"></span><span class="macro-c" :style="`width:${macros.carbs.pct}%`"></span><span class="macro-f" :style="`width:${macros.fat.pct}%`"></span>
-            </div>
+      <div class="cook-actions">
+        <button class="btn-cook" x-show="(recipe?.instructions || []).length" @click="enterCook()">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+          Start cooking
+        </button>
+        <button class="list-toggle" x-cloak x-show="$store.auth.isEditor && listRow !== undefined" @click="toggleList()"
+          :aria-pressed="listRow ? 'true' : 'false'" :class="{ 'is-on': listRow }" x-text="listLabel"></button>
+      </div>
+      <a class="list-see" href="/list.html" x-cloak x-show="listRow">See the list</a>
+
+      <div class="fold-cards" x-show="showCosts || hasNutrition || canCalc || calculatingNutrition" x-cloak>
+        <section class="fold-card cost-card" x-show="showCosts">
+          <template x-if="costHead">
+            <button type="button" class="fold-head" @click="costOpen = !costOpen" :aria-expanded="costOpen ? 'true' : 'false'" aria-controls="cost-more">
+              <span class="fold-text cost-total"><strong class="fold-title" x-text="costHead.title"></strong><span class="fold-note" x-text="costHead.note"></span></span>
+              <span class="fold-arrow" aria-hidden="true" x-text="costOpen ? '▴' : '▾'"></span>
+            </button>
+          </template>
+          <template x-if="!costHead">
+            <p class="fold-head cost-total cost-muted">No prices for these yet. <a href="/prices.html">Add them on the Prices page</a> to see what this costs.</p>
+          </template>
+          <div class="fold-body" id="cost-more" x-show="costOpen && costHead">
+            <p>Each price shows where it's from and how old it is. Tap one to pick a different price.</p>
+            <p class="src-legend"><span class="price-src store">Walmart lookup</span><span class="price-src mine">Your price</span><span class="price-src estimate">Estimate</span></p>
           </div>
-        </template>
-        <p class="nutrition-plain" x-show="hasNutrition && !macros"><strong x-text="nutritionLine"></strong></p>
-        <p class="facts-small" x-show="hasNutrition" x-text="nutritionNote"></p>
-        <div class="row-calc" x-show="!hasNutrition">
+        </section>
+        <section class="fold-card recipe-nutrition" x-show="hasNutrition || canCalc || calculatingNutrition">
+          <template x-if="hasNutrition">
+            <button type="button" class="fold-head" @click="nutritionOpen = !nutritionOpen" :aria-expanded="nutritionOpen ? 'true' : 'false'" aria-controls="nutrition-more">
+              <span class="fold-text"><strong class="fold-title" x-text="nutritionHead"></strong><span class="fold-note" x-text="nutritionNote"></span></span>
+              <span class="fold-arrow" aria-hidden="true" x-text="nutritionOpen ? '▴' : '▾'"></span>
+            </button>
+          </template>
+          <div class="fold-body" id="nutrition-more" x-show="nutritionOpen && hasNutrition">
+            <template x-if="macros">
+              <div>
+                <div class="macro-line">
+                  <strong x-text="`${macros.calories} cal`"></strong>
+                  <span class="macro macro-p"><i aria-hidden="true"></i><span x-text="`${macros.protein.g}g protein ${macros.protein.pct}%`"></span></span>
+                  <span class="macro macro-c"><i aria-hidden="true"></i><span x-text="`${macros.carbs.g}g carbs ${macros.carbs.pct}%`"></span></span>
+                  <span class="macro macro-f"><i aria-hidden="true"></i><span x-text="`${macros.fat.g}g fat ${macros.fat.pct}%`"></span></span>
+                </div>
+                <div class="macro-bar" role="img" :aria-label="`Protein ${macros.protein.pct}%, carbs ${macros.carbs.pct}%, fat ${macros.fat.pct}% of calories`">
+                  <span class="macro-p" :style="`width:${macros.protein.pct}%`"></span><span class="macro-c" :style="`width:${macros.carbs.pct}%`"></span><span class="macro-f" :style="`width:${macros.fat.pct}%`"></span>
+                </div>
+              </div>
+            </template>
+            <p class="facts-small" x-show="recipe?.sodium_mg" x-text="`Sodium ${Math.round(recipe?.sodium_mg)} mg a serving`"></p>
+          </div>
+          <div class="row-calc fold-head" x-show="!hasNutrition">
           <button type="button" class="calc-btn" @click="calcNutrition()" :disabled="calculatingNutrition">
             <span x-show="!calculatingNutrition">🧮 Calculate nutrition</span>
             <span x-show="calculatingNutrition"><span class="spinner" style="width:12px;height:12px;border-width:2px;"></span> Calculating…</span>
@@ -103,39 +135,28 @@
           <span class="calc-note" x-show="calculatingNutrition">You can leave — it saves when it's done.</span>
           <span class="calc-error" x-show="calcError" x-text="calcError"></span>
         </div>
-       </div>
-       <p class="recipe-note" x-show="recipe?.notes" x-text="recipe?.notes"></p>
+        </section>
       </div>
-
-      <div class="cook-actions">
-        <button class="btn btn-primary btn-sm" x-show="(recipe?.instructions || []).length" @click="enterCook()">👩‍🍳 Cook mode</button>
-        <button class="btn btn-ghost btn-sm list-toggle" x-cloak x-show="$store.auth.isEditor && listRow !== undefined" @click="toggleList()"
-          :aria-pressed="listRow ? 'true' : 'false'" :class="{ 'is-on': listRow }" x-text="listLabel"></button>
-        <a class="list-see" href="/list.html" x-cloak x-show="listRow">See the list</a>
-        <button class="btn btn-ghost btn-sm" x-cloak x-show="platesMember && !platesRun" @click="startPlates()"
-          title="Save what goes in to Plates as you cook">📒 Cook for Plates</button>
-        <button class="btn btn-primary btn-sm" x-cloak x-show="platesRun" @click="stopPlates()"
-          title="Stop saving here; Plates keeps what's saved">📒 Saving to Plates · Stop</button>
-      </div>
+      <p class="recipe-note" x-show="recipe?.notes" x-text="recipe?.notes"></p>
 
       <div class="recipe-columns">
         <section>
-          <h2 class="recipe-section-title">Ingredients</h2>
-          <div class="ingredient-controls">
-            <div class="scale-control">
-              <span class="scale-label-text">Batch</span>
-              <button class="btn btn-ghost btn-icon" @click="decScale()" :disabled="scale <= 0.5" aria-label="Less">−</button>
-              <span class="scale-value" x-text="scaleLabel"></span>
-              <button class="btn btn-ghost btn-icon" @click="incScale()" aria-label="More">+</button>
-              <span class="scale-serves" x-show="recipe?.servings" x-text="`Serves ${scaledServings}`"></span>
+          <div class="ing-head">
+            <h2 class="recipe-section-title">Ingredients</h2>
+            <div class="scale-control" role="group" aria-label="Batch size">
+              <button class="scale-btn" @click="decScale()" :disabled="scale <= 0.5" aria-label="Less">−</button>
+              <span class="scale-text"><span><span class="scale-value" x-text="scaleLabel"></span> batch</span>
+                <span class="scale-serves" x-show="recipe?.servings" x-text="`Serves ${scaledServings}`"></span></span>
+              <button class="scale-btn" @click="incScale()" aria-label="More">+</button>
             </div>
+          </div>
+          <div class="ingredient-controls">
             <div class="unit-toggle">
               <button class="btn btn-sm" :class="system === 'us' ? 'btn-primary' : 'btn-ghost'" @click="setSystem('us')">US</button>
               <button class="btn btn-sm" :class="system === 'oz' ? 'btn-primary' : 'btn-ghost'" @click="setSystem('oz')" title="Liquids in fl oz and weights in oz, like store labels">Ounces</button>
               <button class="btn btn-sm" :class="system === 'metric' ? 'btn-primary' : 'btn-ghost'" @click="setSystem('metric')">Metric</button>
             </div>
           </div>
-          <p class="plates-hint" x-cloak x-show="platesRun">Tick each line as it goes in. Used a different amount or skipped one? Tap ✎.</p>
           <ul class="ingredient-list checkable">
             <template x-for="(ing, i) in converted" :key="i">
               <li :class="{ checked: checkedIng[i], 'ing-heading': heading(i) != null }" @click="toggleIng(i)"
@@ -143,62 +164,15 @@
                 <span><button type="button" class="ing-amount" x-show="lineParts(i).amount" @click.stop="cycleLine(i)"
                         :aria-label="`Switch units for ${ing}`" title="Tap to switch units" x-text="lineParts(i).amount"></button><span x-text="heading(i) ?? lineParts(i).rest"></span></span>
                 <span class="plates-tag" x-show="platesTag(i)" x-text="platesTag(i)"></span>
-                <button type="button" class="unit-swap" x-show="platesTrackable(i)" @click.stop="editPlatesLine(i)"
-                        :aria-label="`Change what you used of ${ing}`" title="Used a different amount, or skipped it">✎</button>
-                <button type="button" class="ing-cost" x-show="showCosts && lineCost(i).kind !== 'skip'" :class="lineCost(i).kind"
+                <span class="ing-price" x-show="showCosts && lineCost(i).kind !== 'skip'">
+                  <button type="button" class="ing-cost" :class="lineCost(i).kind"
                         @click.stop="openCostPicker(i)" :aria-label="`Price for ${ing}: ${lineCost(i).text === '—' ? 'none' : lineCost(i).text}`"
                         :title="lineCost(i).estimate ? 'Estimated from the package size and the food\'s weight' : (costs?.own ? 'Tap to choose the price' : '')" x-text="lineCost(i).text"></button>
-                <template x-if="platesEdit?.i === i">
-                  <div class="plates-edit" @click.stop>
-                    <div class="plates-edit-amount">
-                      <input class="input" type="text" inputmode="decimal" x-model="platesEdit.qty" aria-label="How much you used">
-                      <select class="input" x-model="platesEdit.unit" aria-label="Unit">
-                        <template x-for="u in platesEdit.units" :key="u"><option :value="u" :selected="u === platesEdit.unit" x-text="u"></option></template>
-                      </select>
-                      <button type="button" class="btn btn-primary btn-sm" @click="savePlatesLine('changed')">Used this much</button>
-                    </div>
-                    <div class="plates-edit-actions">
-                      <button type="button" class="btn btn-ghost btn-sm" @click="savePlatesLine('skipped')">Skipped it</button>
-                      <button type="button" class="btn btn-ghost btn-sm" @click="savePlatesLine('as written')">As written</button>
-                      <button type="button" class="btn btn-ghost btn-sm" @click="platesEdit = null">Cancel</button>
-                    </div>
-                  </div>
-                </template>
+                  <span class="price-src" x-show="lineCost(i).src?.text" :class="lineCost(i).src?.kind" x-text="lineCost(i).src?.text"></span>
+                </span>
               </li>
             </template>
           </ul>
-          <div class="cost-total" x-show="showCosts" x-cloak>
-            <template x-if="costSummary">
-              <p><strong x-text="`Total ${costSummary.total}`"></strong><span x-text="costSummary.perServing ? ` · ${costSummary.perServing} a serving` : ''"></span><span class="cost-muted" x-text="costSummary.unpriced ? ` · ${costSummary.unpriced} not priced` : ''"></span></p>
-            </template>
-            <template x-if="!costSummary">
-              <p class="cost-muted">No prices for these yet. <a href="/prices.html">Add them on the Prices page</a> to see what this costs.</p>
-            </template>
-          </div>
-          <div class="plates-extras" x-cloak x-show="platesRun">
-            <ul class="ingredient-list">
-              <template x-for="x in (platesRun?.extras || [])" :key="x.id">
-                <li><span x-text="`Added: ${x.qty} ${x.unit} ${x.name}`"></span>
-                  <button type="button" class="unit-swap" @click="removePlatesExtra(x.id)" :aria-label="`Remove ${x.name}`">✕</button></li>
-              </template>
-            </ul>
-            <template x-if="platesExtra">
-              <div class="plates-edit">
-                <input class="input" type="text" x-model="platesExtra.name" placeholder="What you added" aria-label="Ingredient">
-                <div class="plates-edit-amount">
-                  <input class="input" type="text" inputmode="decimal" x-model="platesExtra.qty" placeholder="Amount" aria-label="Amount">
-                  <select class="input" x-model="platesExtra.unit" aria-label="Unit">
-                    <template x-for="u in platesUnits" :key="u"><option :value="u" :selected="u === platesExtra.unit" x-text="u"></option></template>
-                  </select>
-                </div>
-                <div class="plates-edit-actions">
-                  <button type="button" class="btn btn-primary btn-sm" @click="savePlatesExtra()">Add</button>
-                  <button type="button" class="btn btn-ghost btn-sm" @click="platesExtra = null">Cancel</button>
-                </div>
-              </div>
-            </template>
-            <button type="button" class="btn btn-ghost btn-sm" x-show="!platesExtra" @click="newPlatesExtra()">+ Add an ingredient</button>
-          </div>
         </section>
         <section>
           <h2 class="recipe-section-title">Instructions</h2>
@@ -288,7 +262,8 @@
       <div class="cook-nav">
         <button class="btn btn-ghost" @click="cookPrev()" :disabled="cookStep === 0">← Prev</button>
         <button class="btn btn-ghost" @click="cookIngOpen = !cookIngOpen">🧺 Ingredients</button>
-        <button class="btn btn-primary" @click="cookNext()" :disabled="cookStep >= convertedSteps.length - 1">Next →</button>
+        <button class="btn btn-primary" x-show="!onLastStep" @click="cookNext()">Next →</button>
+        <button class="btn btn-primary" x-show="onLastStep" @click="finishCook()" x-text="platesMember ? 'Finish · What went in?' : 'Finish'"></button>
       </div>
 
       <!-- Ingredients bottom sheet -->
@@ -303,6 +278,59 @@
             <li :class="{ checked: checkedIng[i], 'ing-heading': heading(i) != null }" @click="toggleIng(i)" x-text="heading(i) ?? ing"></li>
           </template>
         </ul>
+      </div>
+    </div>
+
+    <!-- What went in? After cooking, for Plates members -->
+    <div class="went-in" x-show="wentIn" x-cloak role="dialog" aria-modal="true" aria-labelledby="went-in-title" @keydown.escape.window="wentIn = null">
+      <div class="went-in-top">
+        <h2 id="went-in-title">What went in?</h2>
+        <button type="button" class="btn btn-ghost btn-sm" @click="wentIn = null" x-text="wentIn?.sent ? 'Close' : 'Not now'"></button>
+      </div>
+      <template x-if="wentIn && !wentIn.sent">
+        <div class="went-in-body">
+          <p class="went-in-note" x-text="`Anything different from the recipe this time (${scaleLabel} batch)? Plates uses it for this batch's calories. You weigh the pot and log what you eat in Plates, as now.`"></p>
+          <template x-for="l in wentIn.lines" :key="l.i">
+            <div class="went-line" :class="{ skipped: l.status === 'skipped' }">
+              <p class="went-name" x-text="l.text"></p>
+              <div class="went-choice" role="group" :aria-label="l.text">
+                <template x-for="c in [['as written', 'As written'], ['changed', 'Different'], ['skipped', 'Skipped']]" :key="c[0]">
+                  <button type="button" :aria-pressed="l.status === c[0] ? 'true' : 'false'" @click="l.status = c[0]" x-text="c[1]"></button>
+                </template>
+              </div>
+              <div class="went-used" x-show="l.status === 'changed'">
+                <span>Used</span>
+                <input class="input" type="text" inputmode="decimal" x-model="l.qty" :aria-label="`How much ${l.text} you used`">
+                <select class="input" x-model="l.unit" aria-label="Unit">
+                  <template x-for="u in l.units" :key="u"><option :value="u" :selected="u === l.unit" x-text="u"></option></template>
+                </select>
+              </div>
+            </div>
+          </template>
+          <div class="went-extras">
+            <template x-for="(x, n) in wentIn.extras" :key="n">
+              <p class="went-extra"><span x-text="`Added: ${x.qty} ${x.unit} ${x.name}`"></span>
+                <button type="button" class="btn btn-ghost btn-sm" @click="wentIn.extras.splice(n, 1)" :aria-label="`Remove ${x.name}`">✕</button></p>
+            </template>
+            <form class="went-add" @submit.prevent="addWentExtra()">
+              <input class="input" x-model="wentIn.draft.name" placeholder="Something not in the recipe" aria-label="Something not in the recipe">
+              <input class="input" type="text" inputmode="decimal" x-model="wentIn.draft.qty" placeholder="Amount" aria-label="Amount">
+              <select class="input" x-model="wentIn.draft.unit" aria-label="Unit of what you added">
+                <template x-for="u in platesUnits" :key="u"><option :value="u" :selected="u === wentIn.draft.unit" x-text="u"></option></template>
+              </select>
+              <button type="submit" class="btn btn-ghost btn-sm">Add</button>
+            </form>
+          </div>
+        </div>
+      </template>
+      <div class="went-in-foot" x-show="wentIn && !wentIn.sent">
+        <button type="button" class="btn-cook" @click="sendWentIn()">Send to Plates</button>
+      </div>
+      <div class="went-in-done" x-show="wentIn?.sent">
+        <div class="went-check" aria-hidden="true">✓</div>
+        <p class="went-done-title">Sent to Plates</p>
+        <p x-text="wentInNote"></p>
+        <a class="btn-cook" href="https://plates.cartergividen.com/">Open Plates</a>
       </div>
     </div>
 

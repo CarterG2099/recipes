@@ -234,75 +234,75 @@ test('the page: not a member, nothing about Plates, and ticking saves nothing', 
   assert.deepEqual(saves(), []);
 });
 
-test('the page: a member starts a cook, and ticks, the batch size, amounts and additions save as they happen', async () => {
-  const { page, saves } = await recipePage(MEMBER);
-  assert.equal(page.platesMember, true);
-  assert.equal(page.platesRun, null, 'nothing is saved until the cook is started');
+test('the page: not a member, finishing cook mode just ends it', async () => {
+  const { page } = await recipePage({ 'plates.rpc.is_member': { data: false, error: null } });
+  page.cookMode = true;
+  page.finishCook();
+  assert.equal(page.cookMode, false);
+  assert.equal(page.wentIn, null);
+});
 
-  page.toggleIng(1);
-  page.toggleIng(0);
-  await page.startPlates();
-  let saved = saves().at(-1);
-  assert.equal(saved.recipe_id, 38);
-  assert.equal(saved.times, 1);
-  assert.deepEqual(saved.lines, [{ i: 1, done: true, status: 'as written' }], 'a line ticked first counts; the heading never does');
-
-  page.toggleIng(4);
-  await page._platesSaving;
-  assert.deepEqual(saves().at(-1).lines.find((l) => l.i === 4), { i: 4, done: true }, 'a tick after starting saves');
-  page.toggleIng(4);
-  await page._platesSaving;
-  assert.deepEqual(saves().at(-1).lines.find((l) => l.i === 4), { i: 4, done: false }, 'and so does untick');
-
+test('the page: after cooking, What went in? sends one cook: each line as written, different or skipped, the batch, and additions', async () => {
+  const { page, saves, toasts } = await recipePage(MEMBER);
+  assert.equal(page.platesRun, null, 'nothing is saved before cooking');
   page.incScale();
   await page._platesSaving;
-  assert.equal(saves().at(-1).times, 1.5, 'Batch × is how many times it was made');
+  assert.deepEqual(saves(), [], 'changing the batch before a cook saves nothing');
+  page.cookMode = true;
+  page.finishCook();
+  assert.equal(page.cookMode, false);
+  const w = page.wentIn;
+  assert.deepEqual(w.lines.map((l) => [l.i, l.status]), [[1, 'as written'], [2, 'as written'], [3, 'as written'], [4, 'as written']], 'every ingredient, not the heading');
+  const beans = w.lines.find((l) => l.i === 2);
+  assert.deepEqual([beans.qty, beans.unit], ['45', 'oz'], 'a different amount starts from what the batch asks for');
+  assert.deepEqual(beans.units, plates.UNITS);
 
-  page.toggleIng(0);
-  await page._platesSaving;
-  assert.ok(!saves().at(-1).lines.some((l) => l.i === 0), 'ticking a heading saves nothing for it');
+  beans.status = 'changed';
+  beans.qty = '';
+  await page.sendWentIn();
+  assert.deepEqual(saves(), [], 'an empty amount is not sent');
+  assert.equal(toasts.length, 1);
+  assert.equal(w.sent, false);
+  beans.qty = '30';
+  w.lines.find((l) => l.i === 3).status = 'skipped';
 
-  page.editPlatesLine(2);
-  assert.deepEqual([page.platesEdit.qty, page.platesEdit.unit], [45, 'oz'], 'starts from the amount asked for');
-  assert.deepEqual(page.platesEdit.units, plates.UNITS);
-  page.platesEdit.qty = '';
-  await page.savePlatesLine('changed');
-  assert.ok(page.platesEdit, 'an empty amount is not saved');
-  page.platesEdit.qty = '30';
-  await page.savePlatesLine('changed');
-  assert.equal(page.platesEdit, null);
-  assert.equal(page.checkedIng[2], true, 'saving an amount ticks the line');
-  assert.deepEqual(saves().at(-1).lines.find((l) => l.i === 2), { i: 2, status: 'changed', qty: 30, unit: 'oz', done: true });
+  w.draft = { name: 'cumin', qty: '', unit: 'tsp' };
+  page.addWentExtra();
+  assert.deepEqual(page.wentIn.extras, [], 'an addition needs an amount');
+  page.wentIn.draft.qty = '2';
+  page.addWentExtra();
+  assert.deepEqual(page.wentIn.extras.map((x) => [x.name, x.qty, x.unit]), [['cumin', 2, 'tsp']]);
+  assert.deepEqual(page.wentIn.draft, { name: '', qty: '', unit: 'tsp' });
+
+  await page.sendWentIn();
+  const saved = saves().at(-1);
+  assert.equal(saves().length, 1);
+  assert.equal(saved.recipe_id, 38);
+  assert.equal(saved.times, 1.5, 'Batch × is how many times it was made');
+  assert.deepEqual(saved.lines, [
+    { i: 1, status: 'as written', qty: null, unit: null, done: true },
+    { i: 2, status: 'changed', qty: 30, unit: 'oz', done: true },
+    { i: 3, status: 'skipped', qty: null, unit: null, done: true },
+    { i: 4, status: 'as written', qty: null, unit: null, done: true },
+  ]);
+  assert.deepEqual(saved.extras.map((x) => [x.name, x.qty, x.unit]), [['cumin', 2, 'tsp']]);
+  assert.equal(page.wentIn.sent, true);
+  assert.match(page.wentInNote, /1 ½× batch, 2 changes from the recipe/);
+  assert.deepEqual(page.checkedIng, { 1: true, 2: true, 3: true, 4: true });
   assert.equal(page.platesTag(2), 'used 30 oz');
-
-  page.editPlatesLine(2);
-  assert.deepEqual([page.platesEdit.qty, page.platesEdit.unit], [30, 'oz'], 'reopens on what was used');
-  page.editPlatesLine(3);
-  assert.deepEqual(page.platesEdit.units, plates.UNITS);
-  await page.savePlatesLine('skipped');
   assert.equal(page.platesTag(3), 'skipped');
 
-  page.newPlatesExtra();
-  page.platesExtra.name = 'cumin';
-  await page.savePlatesExtra();
-  assert.ok(page.platesExtra, 'needs an amount');
-  page.platesExtra.qty = '2';
-  page.platesExtra.unit = 'tsp';
-  await page.savePlatesExtra();
-  assert.equal(page.platesExtra, null);
-  const extra = saves().at(-1).extras[0];
-  assert.deepEqual([extra.name, extra.qty, extra.unit], ['cumin', 2, 'tsp']);
-  await page.removePlatesExtra(extra.id);
-  assert.deepEqual(saves().at(-1).extras, []);
-
-  const id = saves()[0].id;
-  assert.ok(saves().every((s) => s.id === id), 'one cook, one row');
-
-  page.stopPlates();
-  const count = saves().length;
-  page.toggleIng(4);
-  await page._platesSaving;
-  assert.equal(saves().length, count, 'after stopping, ticks stay on the page');
+  // Opened again, it starts from what was sent, and sends the same cook.
+  page.openWentIn();
+  const again = page.wentIn.lines.find((l) => l.i === 2);
+  assert.deepEqual([again.status, again.qty, again.unit], ['changed', '30', 'oz']);
+  assert.equal(page.wentIn.lines.find((l) => l.i === 3).status, 'skipped');
+  assert.equal(page.wentIn.extras.length, 1);
+  page.wentIn.lines.find((l) => l.i === 3).status = 'as written';
+  await page.sendWentIn();
+  assert.equal(saves().length, 2);
+  assert.equal(saves()[1].id, saves()[0].id, 'one cook, one row');
+  assert.equal(saves()[1].lines.find((l) => l.i === 3).status, 'as written');
 });
 
 test('the page: an open cook is picked up, with its ticks and batch size', async () => {
@@ -316,22 +316,25 @@ test('the page: an open cook is picked up, with its ticks and batch size', async
 
 test('the page: quick ticks save one after another, so the last one lands last', async () => {
   const log = [];
+  let n = 0;
   const slow = (q) => {
     if (q.steps[0][0] !== 'upsert') return { data: [], error: null };
-    const n = q.steps[0][1].lines.length;
-    log.push(`start ${n}`);
-    return new Promise((done) => setTimeout(() => { log.push(`end ${n}`); done({ error: null }); }, n === 0 ? 20 : 1));
+    const k = ++n;
+    log.push(`start ${k}`);
+    return new Promise((done) => setTimeout(() => { log.push(`end ${k}`); done({ error: null }); }, k === 1 ? 20 : 1));
   };
   const { page } = await recipePage({ ...MEMBER, 'plates.cook_runs': slow });
-  page.startPlates();
+  page.openWentIn();
+  page.sendWentIn();
   page.toggleIng(1);
   await page._platesSaving;
-  assert.deepEqual(log, ['start 0', 'end 0', 'start 1', 'end 1']);
+  assert.deepEqual(log, ['start 1', 'end 1', 'start 2', 'end 2']);
 });
 
 test('the page: a save that fails says so', async () => {
   const { page, toasts } = await recipePage({ ...MEMBER, 'plates.cook_runs': (q) => (q.steps[0][0] === 'upsert' ? { error: new Error('offline') } : { data: [], error: null }) });
-  await page.startPlates();
+  page.openWentIn();
+  await page.sendWentIn();
   page.toggleIng(1);
   await page._platesSaving;
   assert.deepEqual(toasts, ["Could not save to Plates: offline. It's kept on this phone and will try again."], 'said once, not per tick');
@@ -342,7 +345,8 @@ const upsertFails = (q) => (q.steps[0][0] === 'upsert' ? { error: FAILED } : { d
 
 test('the page: ticks with no signal wait on the phone and go to Plates when the signal is back', async () => {
   const { page, toasts, kept, online, sb } = await recipePage({ ...MEMBER, 'plates.cook_runs': upsertFails });
-  await page.startPlates();
+  page.openWentIn();
+  await page.sendWentIn();
   page.toggleIng(1);
   page.toggleIng(3);
   await page._platesSaving;
@@ -350,14 +354,14 @@ test('the page: ticks with no signal wait on the phone and go to Plates when the
   const waiting = Object.values(JSON.parse(kept.get('plates:cooks')));
   assert.equal(waiting.length, 1);
   assert.equal(waiting[0].pending, true);
-  assert.deepEqual(waiting[0].run.lines.map((l) => l.i), [1, 3], 'the latest copy is what waits');
+  assert.deepEqual(waiting[0].run.lines.filter((l) => l.done).map((l) => l.i), [2, 4], 'the latest copy is what waits: 1 and 3 unticked since');
 
   current = fakeSupabase({ ...MEMBER, 'plates.cook_runs': { error: null } });
   assert.equal(online.length, 1);
   online[0]();
   await page._platesSaving;
   const sent = current.calls.filter((c) => c.steps[0]?.[0] === 'upsert').map((c) => c.steps[0][1]);
-  assert.deepEqual(sent.map((r) => r.lines.map((l) => l.i)), [[1, 3]]);
+  assert.deepEqual(sent.map((r) => r.lines.filter((l) => l.done).map((l) => l.i)), [[2, 4]]);
   assert.equal(Object.values(JSON.parse(kept.get('plates:cooks')))[0].pending, false);
   void sb;
 });
@@ -365,7 +369,8 @@ test('the page: ticks with no signal wait on the phone and go to Plates when the
 test('the page: after the signal comes back, losing it again says so again', async () => {
   let up = false;
   const { page, toasts } = await recipePage({ ...MEMBER, 'plates.cook_runs': (q) => (q.steps[0][0] === 'upsert' ? { error: up ? null : FAILED } : { data: [], error: null }) });
-  await page.startPlates();
+  page.openWentIn();
+  await page.sendWentIn();
   up = true;
   page.toggleIng(1);
   await page._platesSaving;
@@ -418,17 +423,15 @@ test('the page: once Plates has weighed the batch, the copies kept here are let 
   assert.deepEqual(JSON.parse(kept.get('plates:cooks')), {});
 });
 
-test('the page markup: shown only to members, an editor per line, and added ingredients', async () => {
+test('the page markup: What went in? at the end of cook mode, for members', async () => {
   const html = await readFile(new URL('../docs/recipe.html', import.meta.url), 'utf8');
-  assert.match(html, /x-show="platesMember && !platesRun" @click="startPlates\(\)"/);
-  assert.match(html, /x-show="platesRun" @click="stopPlates\(\)"/);
-  assert.match(html, /x-show="platesTrackable\(i\)" @click\.stop="editPlatesLine\(i\)"/);
-  assert.match(html, /<template x-if="platesEdit\?\.i === i">\s*<div class="plates-edit" @click\.stop>/);
-  assert.match(html, /@click="savePlatesLine\('changed'\)"[\s\S]*?@click="savePlatesLine\('skipped'\)"[\s\S]*?@click="savePlatesLine\('as written'\)"/);
-  assert.match(html, /:selected="u === platesEdit\.unit"/, 'a select filled by x-for shows the chosen unit');
-  assert.match(html, /@click="newPlatesExtra\(\)"[\s\S]*?/);
-  assert.match(html, /@click="savePlatesExtra\(\)"/);
-  assert.match(html, /@click="removePlatesExtra\(x\.id\)"/);
+  assert.match(html, /x-show="onLastStep" @click="finishCook\(\)" x-text="platesMember \? 'Finish · What went in\?' : 'Finish'"/);
+  assert.match(html, /<div class="went-in" x-show="wentIn"/);
+  assert.match(html, /\['as written', 'As written'\], \['changed', 'Different'\], \['skipped', 'Skipped'\]/);
+  assert.match(html, /:selected="u === l\.unit"/, 'a select filled by x-for shows the chosen unit');
+  assert.match(html, /@submit\.prevent="addWentExtra\(\)"/);
+  assert.match(html, /@click="sendWentIn\(\)">Send to Plates</);
+  assert.doesNotMatch(html, /startPlates|editPlatesLine|plates-hint/, 'nothing to fill in while cooking any more');
   const sw = await readFile(new URL('../docs/sw.js', import.meta.url), 'utf8');
   assert.match(sw, /'\/js\/plates-cook\.js'/);
 });

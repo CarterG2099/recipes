@@ -398,7 +398,8 @@ as $$
     'own', public.price_book_of(r.created_by) = public.my_price_book(),
     'prices', coalesce((
       select jsonb_agg(jsonb_build_object('id', p.id, 'name', p.name, 'size', p.size, 'price', p.price,
-                                          'seen_on', p.seen_on, 'ingredient_key', p.ingredient_key)
+                                          'seen_on', p.seen_on, 'ingredient_key', p.ingredient_key,
+                                          'store', p.store, 'source', p.source, 'checked_on', p.checked_on)
                        order by p.name)
         from public.prices p where p.book = public.price_book_of(r.created_by)), '[]'::jsonb))
   from public.recipes r

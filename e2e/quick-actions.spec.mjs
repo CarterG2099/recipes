@@ -194,7 +194,7 @@ test('recipe page: no Calculate when it has nutrition, has no ingredients, or is
   // Each waits for something drawn only once the recipe and sign-in are in,
   // so the button's absence is checked on the finished page.
   const cases = [
-    [51, page.getByText('400 cal', { exact: true })],
+    [51, page.getByRole('button', { name: /400 cal · / })],
     [52, page.getByRole('link', { name: 'Edit', exact: true })],
     [53, page.getByRole('button', { name: /Copy to mine/ })],
   ];

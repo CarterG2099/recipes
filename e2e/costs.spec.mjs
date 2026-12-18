@@ -38,13 +38,13 @@ test('recipe: each ingredient\'s cost at the far right, staples left out, and a 
   const row = await rows(page).nth(0).boundingBox();
   const box = await cost(page, 0).boundingBox();
   expect(box.x + box.width).toBeGreaterThan(row.x + row.width - 2);
-  await expect(page.locator('.cost-total')).toHaveText('Total ~$7.16 · ~$1.19 a serving · 1 not priced');
+  await expect(page.locator('.cost-total')).toHaveText('~$7.16 a batch · ~$1.19 a serving1 not priced yet · tap a price to change it');
 
   // Twice the batch, twice the cost; per serving stays the same.
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await expect(cost(page, 0)).toHaveText('$12.00');
-  await expect(page.locator('.cost-total')).toHaveText('Total ~$14.31 · ~$1.19 a serving · 1 not priced');
+  await expect(page.locator('.cost-total')).toHaveText('~$14.31 a batch · ~$1.19 a serving1 not priced yet · tap a price to change it');
   // Tapping a cost doesn't tick the line off.
   await expect(rows(page).nth(0)).not.toHaveClass(/checked/);
 });
@@ -69,7 +69,7 @@ test('recipe: tapping a cost links that food to the price you choose, and it is 
   ]);
   // A cup of corn (150 g) of a 12 oz bag.
   await expect(cost(page, 3)).toHaveText('~$0.55');
-  await expect(page.locator('.cost-total')).toHaveText('Total ~$7.71 · ~$1.28 a serving');
+  await expect(page.locator('.cost-total')).toHaveText('~$7.71 a batch · ~$1.28 a servingEvery ingredient priced');
 });
 
 test('recipe: two quick picks save one after the other, and the last one stands', async ({ page }) => {

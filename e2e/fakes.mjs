@@ -77,18 +77,20 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *   list       — the shopping list to start with: { recipes: [{ id, recipe_id, times }],
  *                items: [{ item, name, checked }] }; kept in memory and changed by the
  *                page's writes (calls.listWrites has each one)
+ *   plates     — { member, runs }: whether plates.is_member() says yes, and the open
+ *                cooks plates.cook_runs has; saves land in calls.cookWrites
  */
 export async function setUp(page, {
   draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED], admin = true, estimate = null,
   prices = [], receipt = null, editors = [], signedOut = false, household = [], updated = null,
   priceBook = 'own', measures = true, learned = [], cookbooks = [], bookFiles = {}, chunks = [], chunkError = null,
-  uploadFails = () => false, list = { recipes: [], items: [] },
+  uploadFails = () => false, list = { recipes: [], items: [] }, plates = { member: false, runs: [] },
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
     receiptReads: [], priceWrites: [], receiptWrites: [], nameLookups: [], editorWrites: [], recipeReads: [],
     bookUploads: [], bookDownloads: [], bookRemovals: [], cookbookWrites: [], chunkInserts: [], bookReads: [],
-    listWrites: [],
+    listWrites: [], cookWrites: [],
   };
   const db = {
     prices: prices.map((p) => ({ ...p })), receipts: [], nextId: 1000,
@@ -137,6 +139,14 @@ export async function setUp(page, {
     const { pathname, searchParams } = new URL(req.url());
 
     if (pathname === '/rest/v1/rpc/is_editor') return json(route, true);
+    if (req.headers()['accept-profile'] === 'plates' || req.headers()['content-profile'] === 'plates') {
+      if (pathname === '/rest/v1/rpc/is_member') return json(route, !!plates.member);
+      if (pathname === '/rest/v1/cook_runs' && req.method() === 'GET') return json(route, plates.runs || []);
+      if (pathname === '/rest/v1/cook_runs' && req.method() === 'POST') {
+        calls.cookWrites.push(req.postDataJSON());
+        return json(route, null, 201);
+      }
+    }
     if (pathname === '/rest/v1/rpc/is_admin') return json(route, admin);
     if (pathname === '/functions/v1/estimate-nutrition') {
       const body = req.postDataJSON();

@@ -178,3 +178,28 @@ test('itemCost: fractions, multipacks, pounds and ounces, hyphens and doz in a s
   near(itemCost(item(3, 'lb', 'potato'), { name: 'Potatoes', size: '3-lb bag', price: 2.5 }, m).cost, 2.5);
   near(itemCost(item(3, null, 'egg'), { name: 'Eggs', size: '1 doz', price: 2.4 }, m).cost, 0.6);
 });
+
+import { priceAge, priceSource } from '../docs/js/costs.js';
+
+test('priceAge: days, then weeks, then months', () => {
+  const today = new Date(2026, 11, 18);
+  assert.equal(priceAge('2026-12-18', today), 'today');
+  assert.equal(priceAge('2026-12-17', today), 'yesterday');
+  assert.equal(priceAge('2026-12-16', today), '2 days ago');
+  assert.equal(priceAge('2026-12-04', today), '2 weeks ago');
+  assert.equal(priceAge('2026-09-18', today), '3 months ago');
+  assert.equal(priceAge(null, today), '');
+  assert.equal(priceAge('2026-12-20', today), '');
+});
+
+test('priceSource: store lookups, estimates, and your own prices', () => {
+  const today = new Date(2026, 11, 18);
+  assert.deepEqual(priceSource({ store: 'Walmart', source: 'serpapi', seen_on: '2026-11-01', checked_on: '2026-12-16' }, today),
+    { kind: 'store', text: 'Walmart · 2 days ago' });
+  assert.deepEqual(priceSource({ store: 'Estimate', seen_on: '2026-12-01' }, today), { kind: 'estimate', text: 'Estimate' });
+  assert.deepEqual(priceSource({ store: 'WinCo Foods', source: null, seen_on: '2026-12-04', checked_on: '2026-12-17' }, today),
+    { kind: 'mine', text: 'WinCo Foods · 2 weeks ago' });
+  // Before the store is known (an older recipe_prices()), just the age.
+  assert.deepEqual(priceSource({ seen_on: '2026-12-17' }, today), { kind: 'mine', text: 'yesterday' });
+  assert.equal(priceSource(null, today), null);
+});

@@ -20,7 +20,7 @@ test('search narrows then restores the list', async ({ page }) => {
   const before = await page.locator('.recipe-row').count();
   await page.fill('input[type=search]', 'zzz-not-a-real-recipe');
   await expect(page.locator('.recipe-row')).toHaveCount(0);
-  await expect(page.getByText('No recipes')).toBeVisible();
+  await expect(page.getByText('Nothing matches “zzz-not-a-real-recipe”')).toBeVisible();
   await page.fill('input[type=search]', '');
   await expect(page.locator('.recipe-row')).toHaveCount(before);
 });
@@ -49,7 +49,7 @@ test('recipe: scale, US/Metric convert, and cook mode', async ({ page }) => {
   await expect(page.locator('.ingredient-list.checkable')).toContainText(/\b(ml|g|L|kg)\b/);
 
   // Cook mode: open, ingredients sheet, step navigation, close.
-  await page.getByRole('button', { name: /Cook mode/ }).click();
+  await page.getByRole('button', { name: /Start cooking/ }).click();
   await expect(page.locator('.cook-overlay')).toBeVisible();
   await expect(page.locator('.cook-step')).toBeVisible();
   await page.getByRole('button', { name: /Ingredients/ }).click();

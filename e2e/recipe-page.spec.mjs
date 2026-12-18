@@ -20,18 +20,23 @@ test('recipe page: times over an hour read in hours', async ({ page }) => {
   await expect(page.locator('.recipe-meta > span:visible')).toHaveText(['Hands-on 20 min', 'Cook 6½ hr', 'Total 6 hr 50 min']);
 });
 
-test('recipe page: nutrition and the note share one panel, with the macro bar', async ({ page }) => {
-  await setUp(page, { recipes: [CHILI] });
+test('recipe page: nutrition is a card that folds out to the macros, and the note sits below', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...CHILI, sodium_mg: 812 }] });
   await page.goto(`${ORIGIN}/recipe.html?id=31`);
-  const facts = page.locator('.recipe-facts');
-  await expect(facts).toHaveCount(1);
-  await expect(facts.locator('.macro-line')).toHaveText(/448 cal\s+64g protein 57%\s+29g carbs 26%\s+7g fat 14%/);
-  const widths = await facts.locator('.macro-bar > span').evaluateAll((s) => s.map((x) => x.style.width));
+  const head = page.getByRole('button', { name: /448 cal · 64 g protein a serving/ });
+  await expect(head).toContainText('per serving, 6 servings · entered by hand');
+  await expect(head).toHaveAttribute('aria-expanded', 'false');
+  const card = page.locator('.recipe-nutrition');
+  await expect(card.locator('.macro-line')).toBeHidden();
+  await head.click();
+  await expect(head).toHaveAttribute('aria-expanded', 'true');
+  await expect(card.locator('.macro-line')).toHaveText(/448 cal\s+64g protein 57%\s+29g carbs 26%\s+7g fat 14%/);
+  const widths = await card.locator('.macro-bar > span').evaluateAll((s) => s.map((x) => x.style.width));
   expect(widths).toEqual(['57%', '26%', '14%']);
-  await expect(facts).toContainText('per serving, 6 servings · entered by hand');
-  await expect(facts.locator('.recipe-note')).toHaveText('Freezes up to 3 months.');
-  await expect(facts).not.toContainText('Nutrition');
-  await expect(facts).not.toContainText('Notes');
+  await expect(card).toContainText('Sodium 812 mg a serving');
+  await head.click();
+  await expect(card.locator('.macro-line')).toBeHidden();
+  await expect(page.locator('.recipe-note')).toHaveText('Freezes up to 3 months.');
 });
 
 test('recipe page: a note with no nutrition still shows, alone', async ({ page }) => {
@@ -104,7 +109,7 @@ test('recipe page: no Keep screen on button; Cook mode keeps the screen on until
   await expect(page.locator('.recipe-detail h1')).toHaveText('White Chicken Chili');
   await expect(page.getByRole('button', { name: /Keep screen on|Screen staying on/ })).toHaveCount(0);
 
-  await page.getByRole('button', { name: /Cook mode/ }).click();
+  await page.getByRole('button', { name: /Start cooking/ }).click();
   await expect.poll(() => page.evaluate(() => window.__wake)).toEqual(['on']);
   await page.getByRole('button', { name: /Done/ }).click();
   await expect.poll(() => page.evaluate(() => window.__wake)).toEqual(['on', 'off']);
@@ -144,7 +149,7 @@ test('recipe page: ingredient sections show as headings, not lines to tick off, 
   await expect(rows.nth(3).locator('> span:first-child')).toHaveText('Creamy Pesto Sauce');
 
   // The same in Cook mode's ingredient list.
-  await page.getByRole('button', { name: /Cook mode/ }).click();
+  await page.getByRole('button', { name: /Start cooking/ }).click();
   await page.getByRole('button', { name: /Ingredients/ }).click();
   const sheet = page.locator('.cook-sheet li');
   await expect(sheet.nth(3)).toHaveText('Creamy Pesto Sauce');
@@ -183,7 +188,7 @@ test('recipe page: a Plates tick that an edit has moved onto a heading is droppe
     : r.fulfill({ status: 200, headers: { ...cors, 'content-type': 'application/json' }, body: JSON.stringify(r.request().method() === 'GET' ? [run] : null) })));
   await page.goto(`${ORIGIN}/recipe.html?id=32`);
   const rows = page.locator('.ingredient-list.checkable li');
-  await expect(page.locator('.plates-hint')).toBeVisible();
+  await expect(rows.nth(2)).toBeVisible();
   await expect(rows.nth(1)).toHaveClass(/checked/);
   await expect(rows.nth(0)).not.toHaveClass(/checked/);
 });
