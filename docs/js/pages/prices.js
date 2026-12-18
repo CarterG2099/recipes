@@ -31,21 +31,22 @@ window.pricesPage = function pricesPage() {
     savingId: null,
     error: '',
     notice: '',
-    editing: null,       // { id, name, size, price } while a row is being edited
-    adding: { name: '', size: '', price: '' },
+    editing: null,       // { id, name, size, price, store } while a row is being edited
+    adding: { name: '', size: '', price: '', store: 'Walmart' },
+    listStores: [],      // the shopping list's store names, offered in the Store boxes
     lookup: null,          // my_price_lookup(): { store, searches_left, checked_at }
     loading: true,
     recipes: [],         // the household's own recipes, for "Needed by your recipes"
     measuresReady: false,
     allNeeded: false,    // showing every needed food, not just the first few
-    pricing: null,       // { key, name, size, price } while adding a needed food's price
+    pricing: null,       // { key, name, size, price, store } while adding a needed food's price
 
     async init() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { window.location.href = '/'; return; }
       const { data: editor } = await supabase.rpc('is_editor');
       if (!editor) { window.location.href = '/'; return; }
-      await Promise.all([this.load(), this._loadRecipes(), this._loadLookup()]);
+      await Promise.all([this.load(), this._loadRecipes(), this._loadLookup(), this._loadStores()]);
       this.loading = false;
     },
 
@@ -63,6 +64,17 @@ window.pricesPage = function pricesPage() {
       const when = today ? '' : ` (as of ${checked.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`;
       return `Walmart prices look themselves up at ${l.store}. ${l.searches_left} lookups left this month${when}.`;
     },
+
+    async _loadStores() {
+      const { data } = await supabase.from('shopping_stores').select('name').order('id');
+      this.listStores = (data || []).map((x) => x.name);
+    },
+    /** Stores to pick from: Walmart, the shopping list's, and any a price already has. */
+    get storeChoices() {
+      const seen = this.prices.map((p) => String(p.store ?? '').trim()).filter((x) => x && x.toLowerCase() !== 'estimate');
+      return [...new Set(['Walmart', ...this.listStores, ...seen])];
+    },
+    storeFor(x) { return String(x ?? '').trim() || 'Walmart'; },
 
     // ── needed by your recipes ──
     // Your household's recipes (not the ones marked potential), and which of
@@ -89,14 +101,14 @@ window.pricesPage = function pricesPage() {
       const [a, b, ...rest] = n.recipes;
       return [a, b].filter(Boolean).join(', ') + (rest.length ? ` and ${rest.length} more` : '');
     },
-    startPricing(n) { this.pricing = { key: n.key, name: n.key.charAt(0).toUpperCase() + n.key.slice(1), size: '', price: '' }; },
+    startPricing(n) { this.pricing = { key: n.key, name: n.key.charAt(0).toUpperCase() + n.key.slice(1), size: '', price: '', store: 'Walmart' }; },
     /** Saved linked to the food, so the recipes are costed from it whatever its name. */
     async savePricing() {
       const a = this.pricing;
       const price = Number(a.price);
       if (!a.name.trim() || a.price === '' || !(price >= 0)) { this.error = 'A price needs a name and an amount.'; return; }
       const { error } = await supabase.from('prices')
-        .insert({ name: a.name.trim(), size: a.size.trim() || null, price, seen_on: today(), ingredient_key: a.key });
+        .insert({ name: a.name.trim(), size: a.size.trim() || null, price, store: this.storeFor(a.store), seen_on: today(), ingredient_key: a.key });
       if (error) {
         this.error = /duplicate/i.test(error.message) ? 'That item and size is already on your list.' : "Couldn't add it: " + error.message;
         return;
@@ -222,13 +234,13 @@ window.pricesPage = function pricesPage() {
     },
 
     // ── editing the list by hand ──
-    startEdit(p) { this.editing = { id: p.id, name: p.name, size: p.size ?? '', price: p.price }; },
+    startEdit(p) { this.editing = { id: p.id, name: p.name, size: p.size ?? '', price: p.price, store: p.store ?? 'Walmart' }; },
     async saveEdit() {
       const e = this.editing;
       const price = Number(e.price);
       if (!e.name.trim() || !(price >= 0)) { this.error = 'A price needs a name and an amount.'; return; }
       const { error } = await supabase.from('prices')
-        .update({ name: e.name.trim(), size: e.size.trim() || null, price }).eq('id', e.id);
+        .update({ name: e.name.trim(), size: e.size.trim() || null, price, store: this.storeFor(e.store) }).eq('id', e.id);
       if (error) { this.error = "Couldn't save: " + error.message; return; }
       this.editing = null;
       await this.load();
@@ -243,12 +255,12 @@ window.pricesPage = function pricesPage() {
       const a = this.adding;
       const price = Number(a.price);
       if (!a.name.trim() || a.price === '' || !(price >= 0)) { this.error = 'A price needs a name and an amount.'; return; }
-      const { error } = await supabase.from('prices').insert({ name: a.name.trim(), size: a.size.trim() || null, price, seen_on: today() });
+      const { error } = await supabase.from('prices').insert({ name: a.name.trim(), size: a.size.trim() || null, price, store: this.storeFor(a.store), seen_on: today() });
       if (error) {
         this.error = /duplicate/i.test(error.message) ? 'That item and size is already on your list.' : "Couldn't add it: " + error.message;
         return;
       }
-      this.adding = { name: '', size: '', price: '' };
+      this.adding = { name: '', size: '', price: '', store: a.store };
       this.error = '';
       await this.load();
     },
