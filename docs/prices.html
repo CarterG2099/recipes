@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://plates.cartergividen.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Prices — Mom's Kitchen</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥗</text></svg>">
@@ -39,6 +39,39 @@
       </div>
       <h1 class="wizard-title">💲 Prices</h1>
       <p class="wizard-sub">What you pay for your groceries, kept up to date from your receipts. Shared with your household.</p>
+
+      <!-- Foods your recipes use with no price yet -->
+      <section class="needed" x-show="measuresReady" x-cloak aria-labelledby="needed-title">
+        <div class="needed-head">
+          <h2 id="needed-title">Needed by your recipes</h2>
+          <span class="needed-count" x-show="needed.length" x-text="`${needed.length} without a price`"></span>
+        </div>
+        <ul class="needed-list" x-show="needed.length">
+          <template x-for="n in neededShown" :key="n.key">
+            <li class="needed-row">
+              <div class="needed-main">
+                <div class="needed-text">
+                  <span class="needed-name" x-text="n.key"></span>
+                  <span class="needed-why" x-text="neededWhy(n)"></span>
+                </div>
+                <button type="button" class="btn-add-price" x-show="pricing?.key !== n.key" @click="startPricing(n)" :aria-label="`Add a price for ${n.key}`">Add price</button>
+              </div>
+              <template x-if="pricing?.key === n.key">
+                <form class="price-edit" @submit.prevent="savePricing()">
+                  <input class="input" x-model="pricing.name" aria-label="Name on the label">
+                  <input class="input" x-model="pricing.size" placeholder="Size, e.g. 16 oz" aria-label="Size">
+                  <input class="input" type="number" step="0.01" min="0" x-model="pricing.price" placeholder="$" aria-label="Price">
+                  <button type="button" class="btn-soft btn-soft--sm" @click="pricing = null">Cancel</button>
+                  <button type="submit" class="btn-soft btn-soft--sm">Save</button>
+                </form>
+              </template>
+            </li>
+          </template>
+        </ul>
+        <button type="button" class="needed-more" x-show="needed.length > 5" @click="allNeeded = !allNeeded"
+          x-text="allNeeded ? 'Show fewer' : `Show all ${needed.length}`"></button>
+        <p class="needed-done" x-show="!needed.length">Every ingredient in your recipes has a price.</p>
+      </section>
 
       <!-- Add a receipt -->
       <div class="form-card">
@@ -123,9 +156,12 @@
                 <div class="price-view">
                   <span class="receipt-item">
                     <span class="receipt-name" x-text="p.name"></span>
-                    <span class="receipt-size" x-text="[p.size, 'seen ' + seenLabel(p.seen_on)].filter(Boolean).join(' · ')"></span>
+                    <span class="receipt-size" x-text="p.size" x-show="p.size"></span>
                   </span>
-                  <strong class="price-amount" x-text="fmtMoney(p.price)"></strong>
+                  <span class="price-col">
+                    <strong class="price-amount" x-text="fmtMoney(p.price)"></strong>
+                    <span class="price-src" :class="source(p).kind" x-show="source(p).text" x-text="source(p).text"></span>
+                  </span>
                   <button type="button" class="row-remove" @click="startEdit(p)" :aria-label="`Edit ${p.name}`">✏️</button>
                   <button type="button" class="row-remove" @click="remove(p)" :aria-label="`Remove ${p.name}`">✕</button>
                 </div>

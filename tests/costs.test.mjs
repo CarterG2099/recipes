@@ -203,3 +203,24 @@ test('priceSource: store lookups, estimates, and your own prices', () => {
   assert.deepEqual(priceSource({ seen_on: '2026-12-17' }, today), { kind: 'mine', text: 'yesterday' });
   assert.equal(priceSource(null, today), null);
 });
+
+import { neededPrices } from '../docs/js/costs.js';
+import { storedItem } from '../docs/js/ingredients.js';
+
+test('neededPrices: foods with no price at all, in the most recipes first, staples left out', () => {
+  const R = (title, lines) => ({ title, ingredient_items: lines.map(storedItem) });
+  const recipes = [
+    R('Lemon Bars', ['2 lemons', '1 cup flour', '1 tsp salt']),
+    R('Garlic Chicken', ['2 lemons', '2 lb chicken breast', '4 cloves garlic']),
+    R('Soup', ['1 lb chicken breast', '2 carrots', '2 carrots, sliced', '2 cups spinach']),
+  ];
+  const prices = [{ id: 1, name: 'Chicken Breast', size: '1 lb', price: 3.5, seen_on: '2026-12-01', ingredient_key: null },
+    { id: 2, name: 'Garlic', size: 'weird size', price: 0.5, seen_on: '2026-12-01', ingredient_key: null },
+    // Priced, though a bag can't be compared with cups: it isn't needed.
+    { id: 3, name: 'Spinach', size: '1 bag', price: 2, seen_on: '2026-12-01', ingredient_key: null }];
+  assert.deepEqual(neededPrices(recipes, prices, m), [
+    { key: 'lemon', recipes: ['Lemon Bars', 'Garlic Chicken'] },
+    { key: 'carrot', recipes: ['Soup'] },
+    { key: 'flour', recipes: ['Lemon Bars'] },
+  ]);
+});
