@@ -121,7 +121,8 @@ export const lineId = (key, kind, unit) => `${key}|${kind === 'count' ? `count:$
  *   entries  [{ recipe, times }]      recipe has id, title, ingredient_items
  *   prices   the household's price rows (as costs.js reads them)
  *   m        Plates' measures.js, or null when it didn't load (no counts then)
- *   state    { checked: Set of line ids, out: Set of staple keys }
+ *   state    { checked: Set of line ids, out: Set of staple keys,
+ *              have: Set of food keys the household usually has, kept with the staples }
  *
  * Returns { lines, pantry }:
  *   lines  [{ id, key, name, aisle, amount, recipes, checked, buy, cost }]
@@ -132,6 +133,7 @@ export const lineId = (key, kind, unit) => `${key}|${kind === 'count' ? `count:$
 export function buildList(entries, prices, m, state = {}, learned = []) {
   const checked = state.checked ?? new Set();
   const out = state.out ?? new Set();
+  const have = state.have ?? new Set();
   const lines = new Map();
   const pantry = new Map();
 
@@ -142,7 +144,7 @@ export function buildList(entries, prices, m, state = {}, learned = []) {
       if (!name) continue;
       const key = m ? m.ingredientKey(name) : name.toLowerCase().replace(/\s+/g, ' ');
       const title = recipe.title ?? '';
-      if (item.staple && !out.has(key)) {
+      if ((item.staple || have.has(key)) && !out.has(key)) {
         const p = pantry.get(key) ?? { id: `pantry:${key}`, key, name, recipes: [] };
         if (title && !p.recipes.includes(title)) p.recipes.push(title);
         pantry.set(key, p);
@@ -204,6 +206,33 @@ export function byAisle(lines) {
         .sort((a, b) => Number(a.checked) - Number(b.checked) || a.name.localeCompare(b.name)),
     }))
     .filter((g) => g.lines.length);
+}
+
+/** The food a line's store is remembered by: its key, or 'extra:<name>' for one added by hand. */
+export const foodOf = (line) => (line.extra ? line.id : line.key);
+
+/**
+ * Lines split by the store they're bought at, each store's in aisle order.
+ * The ones with no store (or a store since removed) come first, when there are
+ * any; every store is shown, empty or not, so things can be added to it.
+ *   stores   the household's store names, in order
+ *   storeOf  Map of food (foodOf) to store name
+ * → [{ store: name or null, groups: byAisle(...), lines }]
+ */
+export function byStore(lines, stores, storeOf) {
+  const known = new Set(stores);
+  const at = (l) => {
+    const s = storeOf.get(foodOf(l));
+    return known.has(s) ? s : null;
+  };
+  const loose = lines.filter((l) => at(l) == null);
+  return [
+    ...(loose.length ? [{ store: null, groups: byAisle(loose), lines: loose }] : []),
+    ...stores.map((store) => {
+      const mine = lines.filter((l) => at(l) === store);
+      return { store, groups: byAisle(mine), lines: mine };
+    }),
+  ];
 }
 
 /** The estimate at the top: what the priced lines still to get cost, and how many have no price. */

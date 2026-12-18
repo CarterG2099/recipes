@@ -5,13 +5,18 @@
  * things added by hand and staples you're out of are kept in
  * shopping_list_items, so everyone in the household sees the same list; it is
  * read again whenever the page comes back into view.
+ *
+ * The household's stores (shopping_stores) split the list, and each food
+ * remembers its store and whether they usually have it (shopping_foods), so
+ * those outlive "Start a new list". Taking a line off just this list is an
+ * 'off:<line id>' row in shopping_list_items.
  */
 
 import { supabase } from '../supabase.js';
 import { invokeFunction } from '../reading.js';
 import { MEASURES_URL } from '../costs.js';
 import { fmtMoney } from '../prices.js';
-import { buildList, byAisle, listTotal, stepTimes, OTHER } from '../shopping.js';
+import { buildList, byStore, foodOf, listTotal, stepTimes, OTHER } from '../shopping.js';
 
 const batchText = (n) => {
   const t = { 0.5: '½', 1.5: '1½', 2.5: '2½', 3.5: '3½' }[n] ?? String(n);
@@ -33,6 +38,13 @@ window.listPage = function listPage() {
     learned: [],
     pantryOpen: false,
     extra: '',
+    stores: [],         // the household's store names, oldest first
+    foods: [],          // shopping_foods rows: { food, store, usually_have }
+    menuFor: null,      // the line whose ⋯ sheet is open
+    newStore: '',
+    addingStore: false,
+    addTo: null,        // the store whose add box is open
+    addText: '',
     allRecipes: [],     // for "Add a recipe"
     picking: false,
     pick: '',
@@ -57,12 +69,14 @@ window.listPage = function listPage() {
     },
 
     async load() {
-      const [r, i, p] = await Promise.all([
+      const [r, i, p, st, f] = await Promise.all([
         supabase.from('shopping_list_recipes').select('id, recipe_id, times').order('id'),
         supabase.from('shopping_list_items').select('id, item, name, checked').order('id'),
         supabase.from('prices').select('id, name, size, price, seen_on, ingredient_key'),
+        supabase.from('shopping_stores').select('name').order('id'),
+        supabase.from('shopping_foods').select('food, store, usually_have'),
       ]);
-      const failed = r.error || i.error || p.error;
+      const failed = r.error || i.error || p.error || st.error || f.error;
       if (failed) { this.error = "Couldn't load the list: " + failed.message; return; }
       const ids = (r.data || []).map((x) => x.recipe_id);
       let recipes = [];
@@ -75,6 +89,8 @@ window.listPage = function listPage() {
       this.onList = (r.data || []).filter((x) => byId.has(x.recipe_id)).map((x) => ({ ...x, recipe: byId.get(x.recipe_id) }));
       this.items = i.data || [];
       this.prices = p.data || [];
+      this.stores = (st.data || []).map((x) => x.name);
+      this.foods = f.data || [];
       this.error = '';
     },
 
@@ -82,15 +98,30 @@ window.listPage = function listPage() {
     get built() {
       const checked = new Set(this.items.filter((x) => x.checked).map((x) => x.item));
       const out = new Set(this.items.filter((x) => x.item.startsWith('pantry:')).map((x) => x.item.slice(7)));
+      const have = new Set(this.foods.filter((x) => x.usually_have).map((x) => x.food));
+      const off = new Set(this.items.filter((x) => x.item.startsWith('off:')).map((x) => x.item.slice(4)));
       void this.measuresReady;   // worked out again once the measures arrive
-      const list = buildList(this.onList.map((x) => ({ recipe: x.recipe, times: x.times })), this.prices, measures, { checked, out }, this.learned);
+      const list = buildList(this.onList.map((x) => ({ recipe: x.recipe, times: x.times })), this.prices, measures, { checked, out, have }, this.learned);
       const extras = this.items.filter((x) => x.item.startsWith('extra:')).map((x) => ({
         id: x.item, key: x.item, name: x.name || x.item.slice(6), aisle: OTHER, amount: '', recipes: ['Added by hand'],
         checked: x.checked, buy: '', cost: null, extra: true,
       }));
-      return { lines: [...list.lines, ...extras], pantry: list.pantry };
+      return { lines: [...list.lines.filter((l) => !off.has(l.id)), ...extras], pantry: list.pantry, off: off.size };
     },
-    get groups() { return byAisle(this.built.lines); },
+    get sections() {
+      const storeOf = new Map(this.foods.filter((x) => x.store).map((x) => [x.food, x.store]));
+      return byStore(this.built.lines, this.stores, storeOf).map((sec) => {
+        const t = listTotal(sec.lines);
+        return {
+          ...sec,
+          key: sec.store ?? '',
+          name: sec.store ?? 'No store yet',
+          note: !sec.lines.length ? '' : [`${t.left} left`, t.total > 0 && `about ${fmtMoney(t.total)}`].filter(Boolean).join(' · '),
+        };
+      });
+    },
+    get hasStores() { return this.stores.length > 0; },
+    get offNote() { return this.built.off ? `${this.built.off} taken off this list` : ''; },
     get pantry() { return this.built.pantry; },
     get totals() { return listTotal(this.built.lines); },
     get empty() { return !this.onList.length && !this.built.lines.length; },
@@ -106,6 +137,73 @@ window.listPage = function listPage() {
     fmtMoney,
     lineNote(line) {
       return [line.buy && `Buy ${line.buy}`, line.recipes.join(' + ')].filter(Boolean).join(' · ');
+    },
+
+    // ── stores, and what each food remembers ──
+    _food(line) { return this.foods.find((x) => x.food === foodOf(line)); },
+    storeOf(line) { return this._food(line)?.store ?? null; },
+    usuallyHave(line) { return Boolean(this._food(line)?.usually_have); },
+    async _saveFood(food, change) {
+      const had = this.foods.find((x) => x.food === food);
+      const before = had ? { ...had } : null;
+      if (had) Object.assign(had, change);
+      else this.foods.push({ food, store: null, usually_have: false, ...change });
+      const { error } = await supabase.from('shopping_foods').upsert({ food, ...change }, { onConflict: 'book,food' });
+      if (error) {
+        if (before) Object.assign(had, before); else this.foods = this.foods.filter((x) => x.food !== food);
+        this.fail(error);
+      }
+    },
+    setStore(line, store) { return this._saveFood(foodOf(line), { store }); },
+    async toggleHave(line) {
+      const have = !this.usuallyHave(line);
+      this.menuFor = null;
+      await this._saveFood(foodOf(line), { usually_have: have });
+      // Back on the list as "out of it" from before? Not any more.
+      if (have) await this._dropItem(`pantry:${line.key}`);
+    },
+    async addStore() {
+      const name = this.newStore.trim();
+      if (!name) return;
+      const line = this.menuFor;
+      this.newStore = '';
+      this.addingStore = false;
+      if (!this.stores.includes(name)) {
+        this.stores.push(name);
+        const { error } = await supabase.from('shopping_stores').insert({ name });
+        if (error) { this.stores = this.stores.filter((x) => x !== name); this.fail(error); return; }
+      }
+      if (line) await this.setStore(line, name);
+    },
+    async removeStore(name) {
+      const before = { stores: this.stores, foods: this.foods.map((x) => ({ ...x })) };
+      this.stores = this.stores.filter((x) => x !== name);
+      for (const x of this.foods) if (x.store === name) x.store = null;
+      const [a, b] = await Promise.all([
+        supabase.from('shopping_stores').delete().eq('name', name),
+        supabase.from('shopping_foods').update({ store: null }).eq('store', name),
+      ]);
+      if (a.error || b.error) { Object.assign(this, before); this.fail(a.error || b.error); }
+    },
+    openAdd(store) { this.addTo = store; this.addText = ''; },
+    async takeOff(line) {
+      this.menuFor = null;
+      if (line.extra) return this.removeExtra(line);
+      const item = `off:${line.id}`;
+      this.items.push({ item, name: line.name, checked: false });
+      const { error } = await supabase.from('shopping_list_items').upsert({ item, name: line.name, checked: false }, { onConflict: 'book,item' });
+      if (error) { this.fail(error); await this.load(); }
+    },
+    async putBack() {
+      this.items = this.items.filter((x) => !x.item.startsWith('off:'));
+      const { error } = await supabase.from('shopping_list_items').delete().like('item', 'off:%');
+      if (error) { this.fail(error); await this.load(); }
+    },
+    async _dropItem(item) {
+      if (!this.items.some((x) => x.item === item)) return;
+      this.items = this.items.filter((x) => x.item !== item);
+      const { error } = await supabase.from('shopping_list_items').delete().eq('item', item);
+      if (error) { this.fail(error); await this.load(); }
     },
 
     // ── changing it ──
@@ -132,11 +230,13 @@ window.listPage = function listPage() {
         .upsert({ item: line.id, checked, ...(line.extra ? { name: line.name } : {}) }, { onConflict: 'book,item' });
       if (error) { this.fail(error); await this.load(); }
     },
-    async addExtra() {
-      const name = this.extra.trim();
+    // From the box at the top (no store), or a store's own box.
+    async addExtra(store = null) {
+      const name = (store ? this.addText : this.extra).trim();
       if (!name) return;
       const item = `extra:${name.toLowerCase()}`;
-      this.extra = '';
+      if (store) { this.addText = ''; this.addTo = null; } else this.extra = '';
+      if (store || this.storeOf({ extra: true, id: item })) await this._saveFood(item, { store });
       if (this.items.some((x) => x.item === item)) return;
       this.items.push({ item, name, checked: false });
       const { error } = await supabase.from('shopping_list_items').upsert({ item, name, checked: false }, { onConflict: 'book,item' });

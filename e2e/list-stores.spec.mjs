@@ -1,0 +1,141 @@
+/**
+ * The shopping list split by store: stores you name, a store each food
+ * remembers, adding straight to a store, taking a line off just this list,
+ * and foods you usually have. Supabase is faked (see fakes.mjs).
+ */
+import { test, expect } from '@playwright/test';
+import { setUp, ORIGIN, SAVED, EMAIL } from './fakes.mjs';
+import { storedItem } from '../docs/js/ingredients.js';
+
+const recipe = (id, title, lines) => ({
+  ...SAVED, id, title, created_by: EMAIL, ingredients: lines, ingredient_items: lines.map(storedItem), servings: '4',
+});
+const BARS = recipe(42, 'Key Bars', ['3 limes', '2 eggs', '1 tsp vanilla extract', '1/2 cup brown sugar']);
+const ON = { recipes: [{ id: 1, recipe_id: 42, times: 1 }] };
+const line = (page, text) => page.locator('.list-line', { hasText: text });
+const store = (page, name) => page.getByRole('region', { name, exact: true });
+const menu = (page, name) => page.getByRole('dialog', { name });
+
+test('stores: without any, the list looks as before; the first store splits it', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: ON });
+  await page.goto(`${ORIGIN}/list.html`);
+  await expect(line(page, 'lime')).toBeVisible();
+  await expect(page.locator('.list-store-head:visible')).toHaveCount(0);
+  await page.getByRole('button', { name: '+ Split the list by store' }).click();
+  await page.getByLabel('Store name', { exact: true }).fill('Costco');
+  await page.getByRole('button', { name: 'Add store' }).click();
+  expect(calls.listWrites).toContainEqual({ table: 'stores', upsert: { name: 'Costco' } });
+  await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Costco']);
+  await expect(store(page, 'Costco')).toContainText('Nothing here yet.');
+});
+
+test('stores: picking a store moves a line there and remembers it', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Walmart', 'Costco'] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Walmart', 'Costco']);
+  // Straight from the no-store section…
+  await page.getByRole('button', { name: 'Get eggs at Costco' }).click();
+  await expect(store(page, 'Costco').locator('.list-line')).toHaveCount(1);
+  await expect(store(page, 'Costco')).toContainText('eggs');
+  expect(calls.listWrites).toContainEqual({ table: 'foods', upsert: { food: 'egg', store: 'Costco' } });
+  // …or from the line's ⋯, including a new store.
+  await line(page, 'lime').getByRole('button', { name: /More for/ }).click();
+  const m = menu(page, 'limes');
+  await m.getByRole('button', { name: '+ New store' }).click();
+  await m.getByLabel('New store name').fill("Smith's");
+  await m.getByRole('button', { name: 'Add store' }).click();
+  await m.getByRole('button', { name: 'Done' }).click();
+  await expect(store(page, "Smith's")).toContainText('limes');
+  // The store is kept for next time.
+  await page.reload();
+  await expect(store(page, 'Costco')).toContainText('eggs');
+  await expect(store(page, "Smith's")).toContainText('limes');
+});
+
+test('stores: a remembered store sorts a new list, and the section shows its own total', async ({ page }) => {
+  await setUp(page, {
+    recipes: [BARS],
+    prices: [{ id: 1, name: 'Great Value Large Eggs', size: '12 ct', price: 3.12, seen_on: '2026-12-01', ingredient_key: null }],
+    list: { ...ON, stores: ['Costco'], foods: [{ food: 'egg', store: 'Costco' }] },
+  });
+  await page.goto(`${ORIGIN}/list.html`);
+  await expect(store(page, 'Costco').locator('.list-line')).toHaveCount(1);
+  await expect(store(page, 'Costco').locator('.list-store-note')).toHaveText('1 left · about $3.12');
+  await expect(store(page, 'No store yet').locator('.list-line')).toHaveCount(3);
+  // A store with something in it can't be removed.
+  await expect(page.getByRole('button', { name: 'Remove Costco' })).toHaveCount(0);
+  // A line at a store has no pick-a-store buttons.
+  await expect(store(page, 'Costco').getByRole('button', { name: /^Get eggs at/ })).toHaveCount(0);
+});
+
+test('stores: each store has its own add box; the top box adds with no store', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Costco'], foods: [{ food: 'egg', store: 'Costco' }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  await page.getByRole('button', { name: '+ Add to Costco' }).click();
+  await page.getByLabel('Add something to Costco').fill('Paper towels');
+  await store(page, 'Costco').getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(store(page, 'Costco')).toContainText('Paper towels');
+  expect(calls.listWrites).toContainEqual({ table: 'foods', upsert: { food: 'extra:paper towels', store: 'Costco' } });
+  await page.getByLabel('Add something else to the list').fill('Foil');
+  await page.locator('form.list-extra').first().getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(store(page, 'No store yet')).toContainText('Foil');
+});
+
+test('stores: an empty store can be removed, and its foods go back to no store', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Walmart', 'Costco'], foods: [{ food: 'cracker', store: 'Costco' }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  await expect(page.getByRole('button', { name: 'Remove Walmart' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove Costco' }).click();
+  await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Walmart']);
+  expect(calls.listWrites).toContainEqual({ table: 'stores', delete: { name: 'eq.Costco' } });
+  expect(calls.listWrites).toContainEqual({ table: 'foods', update: { store: null }, where: { store: 'eq.Costco' } });
+});
+
+test('take off: a recipe\'s line leaves just this list, and Put back brings it', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: ON });
+  await page.goto(`${ORIGIN}/list.html`);
+  await line(page, 'brown sugar').getByRole('button', { name: /More for/ }).click();
+  await menu(page, 'brown sugar').getByRole('button', { name: 'Take off this list' }).click();
+  await expect(line(page, 'brown sugar')).toHaveCount(0);
+  await expect(menu(page, 'brown sugar')).toBeHidden();
+  expect(calls.listWrites.some((w) => w.table === 'items' && /^off:brown sugar/.test(w.upsert?.item))).toBe(true);
+  await expect(page.locator('.list-off')).toContainText('1 taken off this list');
+  await page.reload();
+  await expect(line(page, 'brown sugar')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Put back' }).click();
+  await expect(line(page, 'brown sugar')).toBeVisible();
+  await expect(page.locator('.list-off')).toBeHidden();
+  expect(calls.listWrites).toContainEqual({ table: 'items', delete: { item: 'like.off:%' } });
+});
+
+test('usually have: moves a food to "You probably have these" for good, and back', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: ON });
+  await page.goto(`${ORIGIN}/list.html`);
+  await line(page, 'vanilla extract').getByRole('button', { name: /More for/ }).click();
+  await menu(page, 'vanilla extract').getByRole('button', { name: /^I usually have this/ }).click();
+  await expect(line(page, 'vanilla extract')).toHaveCount(0);
+  expect(calls.listWrites).toContainEqual({ table: 'foods', upsert: { food: 'vanilla extract', usually_have: true } });
+  await page.getByRole('button', { name: /You probably have these/ }).click();
+  await expect(page.locator('.list-staples')).toContainText('vanilla extract');
+  // Out of it this time: back on the list, where it can be undone for good.
+  await page.locator('.list-staples').getByRole('button', { name: 'vanilla extract' }).click();
+  await line(page, 'vanilla extract').getByRole('button', { name: /More for/ }).click();
+  await menu(page, 'vanilla extract').getByRole('button', { name: /^I don't usually have this/ }).click();
+  expect(calls.listWrites).toContainEqual({ table: 'foods', upsert: { food: 'vanilla extract', usually_have: false } });
+  await page.reload();
+  await expect(line(page, 'vanilla extract')).toBeVisible();
+});
+
+test('usually have: survives "Start a new list"; stores do too', async ({ page }) => {
+  await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Costco'], foods: [{ food: 'vanilla extract', usually_have: true }] } });
+  page.on('dialog', (d) => d.accept());
+  await page.goto(`${ORIGIN}/list.html`);
+  await expect(line(page, 'vanilla extract')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Start a new list' }).click();
+  await expect(page.locator('.list-empty')).toBeVisible();
+  await page.getByRole('button', { name: '+ Add a recipe' }).click();
+  await page.getByRole('button', { name: 'Key Bars' }).click();
+  await expect(line(page, 'lime')).toBeVisible();
+  await expect(line(page, 'vanilla extract')).toHaveCount(0);
+  await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Costco']);
+});

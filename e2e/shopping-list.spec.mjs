@@ -71,7 +71,8 @@ test('list: something added by hand goes under Other and can be taken off', asyn
   const other = page.locator('.list-aisle', { has: page.locator('.list-aisle-name', { hasText: 'Other' }) });
   await expect(other.locator('.list-line')).toHaveText(/Paper towels/);
   expect(calls.listWrites).toContainEqual({ table: 'items', upsert: { item: 'extra:paper towels', name: 'Paper towels', checked: false } });
-  await page.getByRole('button', { name: 'Take Paper towels off the list' }).click();
+  await page.getByRole('button', { name: 'More for Paper towels' }).click();
+  await page.getByRole('dialog', { name: 'Paper towels' }).getByRole('button', { name: 'Take off this list' }).click();
   await expect(other).toHaveCount(0);
 });
 
