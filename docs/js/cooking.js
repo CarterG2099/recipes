@@ -105,6 +105,20 @@ function cupOf(rest) {
  * follows the amount. Returns null when the line's own unit should be kept
  * (just scaled).
  */
+/**
+ * Metric's answer to the same: a cup or more of something dry, in grams (or kg)
+ * when its weight is known, as metric recipes weigh flour and oats. Liquids and
+ * foods it can't weigh return null and stay in ml.
+ */
+function convertToGrams(amount, info, line, rest) {
+  const b = amount * info.base;
+  if (info.cat !== 'vol' || info.sys !== 'us' || b < QUARTER_CUP_ML - 0.01) return null;
+  const food = cupOf(rest) ?? produceCup(line);
+  if (!food || food.liquid) return null;
+  const g = (b / UNITS.cup.base) * food.grams;
+  return g >= 1000 ? { amount: round2(g / 1000), unit: 'kg', frac: false } : { amount: round5(g), unit: 'g', frac: false };
+}
+
 function convertToOunces(amount, info, line, rest) {
   const b = amount * info.base;
   if (info.cat !== 'vol') return info.base === UNITS.oz.base ? null : { amount: b / 28.3495, unit: 'oz', frac: true };
@@ -176,6 +190,14 @@ export function transform(line, f, system) {
       return `${fracPair(s1, s2)} ${word.replace(/\.$/, '')}`;
     }
     if (info) {
+      if (!dual && system === 'metric') {
+        const rest = line.slice(offset + full.length);
+        const g1 = convertToGrams(s1, info, line, rest);
+        if (g1) {
+          const g2 = s2 != null ? convertToGrams(s2, info, line, rest) : null;
+          return `${g1.amount}${g2 ? '–' + g2.amount : ''} ${g1.unit}`;
+        }
+      }
       if (!dual && system !== info.sys) {            // single-system: convert
         const c1 = convertUnit(s1, info, system);
         let amt = fmtAmt(c1.amount, c1.frac);

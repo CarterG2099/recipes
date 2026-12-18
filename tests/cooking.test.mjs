@@ -53,8 +53,8 @@ test('fmtFrac: degenerate inputs are safe', () => {
 });
 
 test('transform: US→metric volume', () => {
-  assert.equal(transform('1 cup flour', 1, 'metric'), '235 ml flour');
-  assert.equal(transform('1/4 cup honey', 1, 'metric'), '60 ml honey');
+  assert.equal(transform('1 cup milk', 1, 'metric'), '235 ml milk');
+  assert.equal(transform('1/4 cup maple syrup', 1, 'metric'), '60 ml maple syrup');
   assert.equal(transform('2 tbsp olive oil', 1, 'metric'), '30 ml olive oil');
   assert.equal(transform('1 tsp salt', 1, 'metric'), '5 ml salt');
 });
@@ -68,7 +68,7 @@ test('transform: scaling, with and without conversion', () => {
   assert.equal(transform('1 cup flour', 0.5, 'us'), '½ cup flour');
   assert.equal(transform('1 cup flour', 2, 'us'), '2 cup flour');
   assert.equal(transform('1 cup flour', 1, 'us'), '1 cup flour');
-  assert.equal(transform('1 cup flour', 0.5, 'metric'), '120 ml flour');
+  assert.equal(transform('1 cup flour', 0.5, 'metric'), '65 g flour');
 });
 
 test('transform: "1 ½ cups" with a space scales as one and a half', () => {
@@ -116,6 +116,21 @@ test("transform: Ounces keeps the cups of something it can't weigh, rather than 
   assert.equal(transform('1 cup cream cheese', 1, 'oz'), '8 oz cream cheese');
 });
 
+test('transform: Metric shows a cup of something dry in grams, and keeps liquids in ml', () => {
+  assert.equal(transform('4 cups rolled oats', 1, 'metric'), '360 g rolled oats');
+  assert.equal(transform('1 cup flour', 1, 'metric'), '125 g flour');
+  assert.equal(transform('12 cups flour', 1, 'metric'), '1.5 kg flour');
+  assert.equal(transform('1/4 cup honey', 1, 'metric'), '85 g honey');
+  assert.equal(transform('1-2 cups shredded cheese', 1, 'metric'), '115–225 g shredded cheese');
+  assert.equal(transform('1 ½ cup raw nuts and/or seeds (I used 1 cup pecans and ½ cup pepitas)', 1, 'metric'),
+    '150 g raw nuts and/or seeds (I used 100 g pecans and 65 g pepitas)');
+  assert.equal(transform('½ cup maple syrup', 1, 'metric'), '120 ml maple syrup');
+  assert.equal(transform('1 cup almond milk', 1, 'metric'), '235 ml almond milk');
+  assert.equal(transform('1 cup ketchup', 1, 'metric'), '235 ml ketchup', "can't weigh it");
+  assert.equal(transform('2 tbsp flour', 1, 'metric'), '30 ml flour', 'spoonfuls stay spoon-sized');
+  assert.equal(transform('250 ml flour', 1, 'metric'), '250 ml flour', 'already metric');
+});
+
 test('transform: Ounces keeps spoonfuls, oz amounts and counts as written (just scaled)', () => {
   assert.equal(transform('2 tbsp olive oil', 1, 'oz'), '2 tbsp olive oil');
   assert.equal(transform('1 tsp cumin', 2, 'oz'), '2 tsp cumin');
@@ -152,8 +167,8 @@ test('transform: measured produce gets about how many whole ones in Ounces and M
   const onion = '½ cup yellow onion, finely chopped';
   assert.equal(transform(onion, 1, 'us'), onion);
   assert.equal(transform(onion, 1, 'oz'), '2 ¾ oz yellow onion, finely chopped (~½ medium onion)');
-  assert.equal(transform(onion, 1, 'metric'), '120 ml yellow onion, finely chopped (~½ medium onion)');
-  assert.equal(transform(onion, 3, 'metric'), '355 ml yellow onion, finely chopped (~1 ½ medium onions)', 'scaled with the recipe');
+  assert.equal(transform(onion, 1, 'metric'), '80 g yellow onion, finely chopped (~½ medium onion)');
+  assert.equal(transform(onion, 3, 'metric'), '240 g yellow onion, finely chopped (~1 ½ medium onions)', 'scaled with the recipe');
   assert.equal(transform('1 cup diced green bell pepper', 1, 'oz'), '5 oz diced green bell pepper (~1 medium bell pepper)');
   assert.equal(transform('2 cups shredded carrots', 1, 'oz'), '9 oz shredded carrots (~4 ¼ medium carrots)');
   assert.equal(transform('2 cups diced tomato', 1, 'oz'), '13 oz diced tomato (~3 medium tomatoes)');
