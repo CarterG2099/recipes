@@ -51,6 +51,7 @@ window.recipePage = function recipePage() {
     loading: true,
     error: null,
     scale: 1,
+    listRow: undefined,  // this recipe on the household's shopping list: { id, times }, null when it isn't, undefined until known
     system: 'us',         // us | oz (store-label ounces) | metric
     lineSystem: {},       // ingredient index -> its own system, set with that line's ⇄
     keepAwake: false,
@@ -447,6 +448,35 @@ window.recipePage = function recipePage() {
       } catch (_) { this.keepAwake = false; }
     },
 
+    // ── shopping list ──
+    // The household shares one list; signed out, or not an editor, it's not asked for.
+    async _loadList() {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session || !this.recipe?.id) return;
+      const { data, error } = await supabase.from('shopping_list_recipes').select('id, times').eq('recipe_id', this.recipe.id);
+      if (!error) this.listRow = data?.[0] ?? null;
+    },
+    get listLabel() {
+      if (!this.listRow) return '🛒 Add to list';
+      return `🛒 On your list · ${Number(this.listRow.times) === 1 ? '1 batch' : `${this.listRow.times} batches`}`;
+    },
+    // Adds it at the batch size shown; on the list already, takes it off.
+    async toggleList() {
+      const ui = Alpine.store('ui');
+      if (this.listRow) {
+        const { error } = await supabase.from('shopping_list_recipes').delete().eq('id', this.listRow.id);
+        if (error) { ui.showToast("Couldn't take it off the list."); return; }
+        this.listRow = null;
+        ui.showToast('Taken off the shopping list.');
+        return;
+      }
+      const { error } = await supabase.from('shopping_list_recipes')
+        .upsert({ recipe_id: this.recipe.id, times: this.scale }, { onConflict: 'book,recipe_id' });
+      if (error) { ui.showToast("Couldn't add it to the list."); return; }
+      await this._loadList();
+      ui.showToast('Added to the shopping list.');
+    },
+
     async init() {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState !== 'visible') return;
@@ -472,6 +502,7 @@ window.recipePage = function recipePage() {
       if (this.recipe) rememberView(this.recipe.id);
       this._loadAddedBy();
       this._loadCosts();
+      this._loadList();
       // Calculate was pressed before the page last closed: wait for its numbers.
       if (this.recipe && !hasNutrition(this.recipe) && calculating.since(this.recipe.id) != null) {
         this.calculatingNutrition = true;

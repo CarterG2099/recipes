@@ -74,22 +74,27 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *   chunks     — the cookbook_chunks rows already queued; the page's inserts are added
  *   chunkError — a message to fail the next chunk insert with
  *   uploadFails — (name) => true to fail uploading that file to the cookbooks bucket
+ *   list       — the shopping list to start with: { recipes: [{ id, recipe_id, times }],
+ *                items: [{ item, name, checked }] }; kept in memory and changed by the
+ *                page's writes (calls.listWrites has each one)
  */
 export async function setUp(page, {
   draft = DRAFT, urlError = null, photoError = null, recipes = [SAVED], admin = true, estimate = null,
   prices = [], receipt = null, editors = [], signedOut = false, household = [], updated = null,
   priceBook = 'own', measures = true, learned = [], cookbooks = [], bookFiles = {}, chunks = [], chunkError = null,
-  uploadFails = () => false,
+  uploadFails = () => false, list = { recipes: [], items: [] },
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
     receiptReads: [], priceWrites: [], receiptWrites: [], nameLookups: [], editorWrites: [], recipeReads: [],
     bookUploads: [], bookDownloads: [], bookRemovals: [], cookbookWrites: [], chunkInserts: [], bookReads: [],
+    listWrites: [],
   };
   const db = {
     prices: prices.map((p) => ({ ...p })), receipts: [], nextId: 1000,
     cookbooks: cookbooks.map((b) => ({ ...b })), bookFiles: { ...bookFiles }, chunks: chunks.map((c) => ({ ...c })),
     chunkError,
+    listRecipes: (list.recipes || []).map((r) => ({ ...r })), listItems: (list.items || []).map((i) => ({ checked: false, name: null, ...i })),
   };
   const user = { id: 'u1', email: EMAIL, aud: 'authenticated', role: 'authenticated' };
   const session = {
@@ -306,6 +311,42 @@ export async function setUp(page, {
       calls.uploads.push(pathname);
       return json(route, { Key: pathname.replace('/storage/v1/object/', '') });
     }
+    if (pathname === '/rest/v1/shopping_list_recipes' || pathname === '/rest/v1/shopping_list_items') {
+      const recipesTable = pathname.endsWith('recipes');
+      const key = recipesTable ? 'recipe_id' : 'item';
+      const rows = recipesTable ? 'listRecipes' : 'listItems';
+      const where = Object.fromEntries([...searchParams].filter(([k]) => !['select', 'on_conflict', 'order'].includes(k)));
+      const matches = (r) => Object.entries(where).every(([k, v]) => {
+        const [op, val] = [v.slice(0, v.indexOf('.')), v.slice(v.indexOf('.') + 1)];
+        if (op === 'eq') return String(r[k]) === val;
+        if (op === 'neq') return String(r[k]) !== val;
+        if (op === 'gt') return Number(r[k]) > Number(val);
+        return true;
+      });
+      const table = recipesTable ? 'recipes' : 'items';
+      if (req.method() === 'GET') return json(route, db[rows].filter(matches));
+      if (req.method() === 'POST') {
+        const body = [].concat(req.postDataJSON());
+        for (const row of body) {
+          calls.listWrites.push({ table, upsert: row });
+          const had = db[rows].find((r) => String(r[key]) === String(row[key]));
+          if (had) Object.assign(had, row);
+          else db[rows].push({ id: db.nextId++, checked: false, name: null, times: 1, ...row });
+        }
+        return json(route, null, 201);
+      }
+      if (req.method() === 'PATCH') {
+        const body = req.postDataJSON();
+        calls.listWrites.push({ table, update: body, where });
+        db[rows].filter(matches).forEach((r) => Object.assign(r, body));
+        return json(route, null, 204);
+      }
+      if (req.method() === 'DELETE') {
+        calls.listWrites.push({ table, delete: where });
+        db[rows] = db[rows].filter((r) => !matches(r));
+        return json(route, null, 204);
+      }
+    }
     if (pathname === '/rest/v1/recipes') {
       if (req.method() === 'POST') {
         const body = req.postDataJSON();
@@ -320,6 +361,10 @@ export async function setUp(page, {
       }
       const id = searchParams.get('id');
       calls.recipeReads.push(id);
+      if (id?.startsWith('in.(')) {
+        const ids = id.slice(4, -1).split(',');
+        return json(route, recipes.filter((r) => ids.includes(String(r.id))));
+      }
       if (id) return json(route, recipes.find((r) => `eq.${r.id}` === id) ?? null);
       return json(route, recipes);
     }

@@ -109,6 +109,9 @@
 
       <div class="cook-actions">
         <button class="btn btn-primary btn-sm" x-show="(recipe?.instructions || []).length" @click="enterCook()">👩‍🍳 Cook mode</button>
+        <button class="btn btn-ghost btn-sm list-toggle" x-cloak x-show="$store.auth.isEditor && listRow !== undefined" @click="toggleList()"
+          :aria-pressed="listRow ? 'true' : 'false'" :class="{ 'is-on': listRow }" x-text="listLabel"></button>
+        <a class="list-see" href="/list.html" x-cloak x-show="listRow">See the list</a>
         <button class="btn btn-ghost btn-sm" x-cloak x-show="platesMember && !platesRun" @click="startPlates()"
           title="Save what goes in to Plates as you cook">📒 Cook for Plates</button>
         <button class="btn btn-primary btn-sm" x-cloak x-show="platesRun" @click="stopPlates()"
@@ -341,6 +344,7 @@
   <nav class="bottom-nav" aria-label="Main" x-data x-cloak x-show="$store.auth.isEditor">
     <a href="/" class="bottom-nav-item" data-nav="recipes" aria-current="page"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v2a7 7 0 0 1-7 7h-2a7 7 0 0 1-7-7zM2 11h2M20 11h2M9 4.5c-.6.8.6 1.7 0 2.5M14 4.5c-.6.8.6 1.7 0 2.5"/></svg><span>Recipes</span></a>
     <a href="/edit.html" class="bottom-nav-item" data-nav="add"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Add</span></a>
+    <a href="/list.html" class="bottom-nav-item" data-nav="list"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2.2l2.3 11.1a1.2 1.2 0 0 0 1.2.9h8.9a1.2 1.2 0 0 0 1.2-.9L20.6 8H6"/><circle cx="9.5" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>List</span></a>
     <a href="/cookbooks.html" class="bottom-nav-item" data-nav="cookbooks"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2zM22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z"/></svg><span>Cookbooks</span></a>
     <a href="/prices.html" class="bottom-nav-item" data-nav="prices"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><path d="M7 7h.01"/></svg><span>Prices</span></a>
   </nav>

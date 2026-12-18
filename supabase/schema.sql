@@ -808,3 +808,49 @@ select cron.schedule('price-lookup', '*/2 * * * *', $cron$
         timeout_milliseconds := 150000)
      where exists (select 1 from public.price_lookup_waiting()) or exists (select 1 from public.price_refresh_due())
 $cron$);
+
+-- ── Shopping list ──────────────────────────────────────────────────────────
+-- One list per price book, so a household shares it: anyone in it adds
+-- recipes, ticks things off and sees the other's ticks. The lines themselves
+-- are worked out on the page from the recipes on the list (docs/js/shopping.js),
+-- so nothing about an ingredient is stored here except:
+--   shopping_list_recipes — which recipes, and how many batches of each
+--   shopping_list_items   — what was ticked off, things added by hand
+--                           ('extra:<name>'), and staples someone is out of
+--                           ('pantry:<food>'); `item` names the line.
+create table if not exists public.shopping_list_recipes (
+    id        bigint generated always as identity primary key,
+    book      text not null default public.my_price_book(),
+    recipe_id bigint not null references public.recipes(id) on delete cascade,
+    times     numeric(5,2) not null default 1 check (times > 0 and times <= 20),
+    added_by  text default auth.email(),
+    added_at  timestamptz not null default now(),
+    unique (book, recipe_id)
+);
+alter table public.shopping_list_recipes enable row level security;
+
+create table if not exists public.shopping_list_items (
+    id         bigint generated always as identity primary key,
+    book       text not null default public.my_price_book(),
+    item       text not null check (btrim(item) <> ''),
+    name       text,
+    checked    boolean not null default false,
+    added_by   text default auth.email(),
+    updated_at timestamptz not null default now(),
+    unique (book, item)
+);
+drop trigger if exists shopping_list_items_set_updated_at on public.shopping_list_items;
+create trigger shopping_list_items_set_updated_at before update on public.shopping_list_items
+    for each row execute function public.set_updated_at();
+alter table public.shopping_list_items enable row level security;
+
+-- Editors see and change only their own book's list, as with prices.
+drop policy if exists shopping_list_recipes_book on public.shopping_list_recipes;
+create policy shopping_list_recipes_book on public.shopping_list_recipes for all to authenticated
+    using (public.is_editor() and book = public.my_price_book())
+    with check (public.is_editor() and book = public.my_price_book());
+drop policy if exists shopping_list_items_book on public.shopping_list_items;
+create policy shopping_list_items_book on public.shopping_list_items for all to authenticated
+    using (public.is_editor() and book = public.my_price_book())
+    with check (public.is_editor() and book = public.my_price_book());
+revoke all on public.shopping_list_recipes, public.shopping_list_items from anon;
