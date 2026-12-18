@@ -224,3 +224,14 @@ test('neededPrices: foods with no price at all, in the most recipes first, stapl
     { key: 'flour', recipes: ['Lemon Bars'] },
   ]);
 });
+
+import { servingCost } from '../docs/js/costs.js';
+
+test('servingCost: per serving, a "+" when some foods have no price, nothing without servings or prices', () => {
+  const prices = [{ id: 1, name: 'Chicken Breast', size: '1 lb', price: 4, seen_on: '2026-12-01', ingredient_key: null }];
+  const R = (lines, servings_count) => ({ servings_count, ingredient_items: lines.map(storedItem) });
+  assert.equal(servingCost(R(['2 lb chicken breast'], 4), prices, m), '$2.00');
+  assert.equal(servingCost(R(['2 lb chicken breast', '2 lemons'], 4), prices, m), '$2.00+');
+  assert.equal(servingCost(R(['2 lb chicken breast'], null), prices, m), '');
+  assert.equal(servingCost(R(['2 lemons'], 4), prices, m), '');
+});

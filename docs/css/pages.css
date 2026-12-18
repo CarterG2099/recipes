@@ -846,3 +846,27 @@ p.fold-head { cursor: default; font-size: var(--text-sm); line-height: 1.5; }
 .bulk-item.is-failed .bulk-actions { flex-basis: 100%; justify-content: flex-end; flex-wrap: wrap; }
 /* The people table scrolls on its own on a phone, so the page stays phone-width. */
 .table-scroll { max-width: 100%; overflow-x: auto; }
+
+/* Share sheet (uses the Settings sheet's frame) */
+.share { position: fixed; inset: 0; z-index: 1950; display: flex; flex-direction: column; justify-content: flex-end; }
+.share-card { display: flex; flex-direction: column; gap: 6px; padding: var(--space-4); border-radius: 14px; background: var(--color-surface-raised); border: 1px solid var(--color-border); }
+.share-card p { margin: 0; }
+.share-name { font-family: var(--font-display); font-weight: 700; font-size: 1.15rem; }
+.share-meta, .share-note { font-size: var(--text-sm); color: var(--color-text-muted); }
+.share-foods { font-size: var(--text-sm); line-height: 1.5; }
+.share-actions { display: flex; gap: var(--space-2); }
+.share-actions > button { flex: 1; min-height: 48px; border-radius: 14px; font: inherit; font-weight: 600; cursor: pointer; }
+.share-main { border: 0; background: #2f6b48; color: #fff; }
+.share-other { border: 1px solid var(--color-border); background: var(--color-surface-raised); color: var(--color-text); }
+
+/* Print card: just the recipe, at the batch and units shown */
+@media print {
+  .app-header, .recipe-topbar, .recipe-icons, .cook-actions, .list-see, .fold-cards, .ct-add, .ct-x, .ingredient-controls,
+  .scale-btn, .ing-price, .plates-tag, .review-banner, .timer-bar, .share, .settings, .went-in, .toast, .modal-overlay,
+  .recipe-danger, .bottom-nav { display: none !important; }
+  body { background: #fff; }
+  .page-content { padding: 0; max-width: none; }
+  .ing-amount { text-decoration: none; }
+  .ingredient-list li.checked { text-decoration: none; opacity: 1; }
+}
+.recipe-row .row-cost { flex: 0 0 auto; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; color: #7a5212; font-variant-numeric: tabular-nums; }

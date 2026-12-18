@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://plates.cartergividen.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; worker-src 'self' blob: https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Mom's Kitchen</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥗</text></svg>">
@@ -184,6 +184,7 @@
             <div class="row-head">
               <h3 class="row-title"><span x-show="r.is_favorite" title="Favorite">⭐ </span><span x-text="r.title"></span><span class="review-badge" x-show="r.needs_review && $store.auth.isEditor">Needs review</span></h3>
               <span class="row-meta" x-text="metaLine(r)"></span>
+              <span class="row-cost" x-show="servingCosts[r.id]" x-text="`${servingCosts[r.id]} a serving`"></span>
             </div>
             <p class="row-hint" x-show="hint(r)"><strong :class="hint(r)?.label === 'Title match' ? 'hint-title' : ''" x-text="hint(r)?.label"></strong> <span x-text="hint(r)?.text"></span></p>
             <div class="row-macros" x-show="r.macros">

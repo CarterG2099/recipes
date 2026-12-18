@@ -565,13 +565,41 @@ window.recipePage = function recipePage() {
       this.addedBy = data || '';
     },
 
-    async share() {
+    // ── sharing ──
+    // Share opens a sheet: copy the link, send it with the phone's own share
+    // menu, or print a clean card of the recipe at the batch and units shown.
+    shareOpen: false,
+    copied: false,
+    share() { this.copied = false; this.shareOpen = true; },
+    get canSend() { return typeof navigator !== 'undefined' && !!navigator.share; },
+    /** "Serves 18 · 2 hr 10 min" */
+    get shareMeta() {
+      return [this.recipe?.servings ? `Serves ${this.scaledServings}` : '', this.totalTime ? fmtMinutes(this.totalTime) : '']
+        .filter(Boolean).join(' · ');
+    },
+    /** The ingredients in a line, without their amounts: "refried beans · chunky salsa · …" */
+    get shareFoods() {
+      // A heading has no food, so it drops out with the blanks.
+      const names = (this.recipe?.ingredient_items || [])
+        .map((item) => String(item?.name || '').trim())
+        .filter(Boolean);
+      return names.length > 8 ? `${names.slice(0, 8).join(' · ')} · and ${names.length - 8} more` : names.join(' · ');
+    },
+    async copyLink() {
+      const url = window.location.href;
+      try { await navigator.clipboard.writeText(url); this.copied = true; }
+      catch (_) { Alpine.store('ui').showToast('Copy this link: ' + url); }
+    },
+    async sendLink() {
       const url = window.location.href, title = this.recipe?.title || 'Recipe';
       // No `text`: the share sheet's Copy action joins text and url into one
       // clipboard string, which pastes as a broken link.
-      if (navigator.share) { try { await navigator.share({ title, url }); } catch (_) {} return; }
-      try { await navigator.clipboard.writeText(url); Alpine.store('ui').showToast('Link copied!'); }
-      catch (_) { Alpine.store('ui').showToast('Copy this link: ' + url); }
+      try { await navigator.share({ title, url }); } catch (_) { /* closed without sending */ }
+    },
+    printCard() {
+      this.shareOpen = false;
+      // After the sheet is gone, so it isn't printed.
+      setTimeout(() => window.print(), 50);
     },
 
     del() { this.confirmDelete = true; },
