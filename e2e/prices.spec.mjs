@@ -59,8 +59,8 @@ test('prices: a receipt is read, shows what changed, and saves only what is tick
   await expect(page.locator('.receipt-card')).toHaveCount(0);
 
   expect(calls.priceWrites).toEqual([
-    { update: 1, price: 0.78, seen_on: '2026-03-30' },
-    { update: 2, price: 2.12, seen_on: '2026-03-30' },
+    { update: 1, price: 0.78, store: 'Walmart', seen_on: '2026-03-30' },
+    { update: 2, price: 2.12, store: 'Walmart', seen_on: '2026-03-30' },
   ]);
   expect(calls.receiptWrites).toEqual([{ id: 1000, status: 'done' }]);
   await expect(priceRows(page).filter({ hasText: 'Spinach' })).toContainText('$2.12');
@@ -76,8 +76,22 @@ test('prices: new items are added when kept ticked', async ({ page }) => {
   await page.locator('.receipt-card').getByRole('button', { name: 'Save 2 prices' }).click();
   await expect(priceRows(page)).toHaveCount(3);
   expect(calls.priceWrites.at(-1)).toEqual({
-    insert: [{ id: expect.any(Number), name: 'Great Value Diced Sweet Potatoes', size: '10 oz (frozen)', price: 1.82, seen_on: '2026-03-30' }],
+    insert: [{ id: expect.any(Number), name: 'Great Value Diced Sweet Potatoes', size: '10 oz (frozen)', price: 1.82, store: 'Walmart', seen_on: '2026-03-30' }],
   });
+});
+
+test('prices: a WinCo receipt saves its prices as WinCo', async ({ page }) => {
+  const calls = await setUp(page, { prices: PRICES, receipt: { ...READ, store: 'WinCo Foods', purchased_on: '2026-12-17' } });
+  await page.goto(`${ORIGIN}/prices.html`);
+  await filePick(page).setInputFiles(IMG);
+  await page.getByRole('button', { name: 'Read receipt' }).click();
+  const card = page.locator('.receipt-card');
+  await expect(card).toContainText('WinCo Foods · Dec 17, 2026');
+  await card.getByRole('button', { name: 'Save 2 prices' }).click();
+  await expect(page.locator('.receipt-card')).toHaveCount(0);
+  const writes = calls.priceWrites.flatMap((w) => w.insert ?? [w]);
+  expect(writes).toHaveLength(3);
+  expect(writes.map((w) => w.store)).toEqual(['WinCo Foods', 'WinCo Foods', 'WinCo Foods']);
 });
 
 test('prices: a receipt can be discarded without changing any price', async ({ page }) => {

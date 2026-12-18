@@ -34,19 +34,25 @@ test('reviewRows: a match to a price that no longer exists counts as new', () =>
 
 test('approvalWrites: approved changes and new items, plus every unchanged item refreshed to the receipt date', () => {
   const rows = reviewRows(ITEMS, PRICES);
-  assert.deepEqual(approvalWrites(rows, [1, 2], '2026-03-30'), {
+  assert.deepEqual(approvalWrites(rows, [1, 2], '2026-03-30', 'Walmart'), {
     updates: [
-      { id: 1, price: 0.78, seen_on: '2026-03-30' },
-      { id: 2, price: 2.12, seen_on: '2026-03-30' },
+      { id: 1, price: 0.78, store: 'Walmart', seen_on: '2026-03-30' },
+      { id: 2, price: 2.12, store: 'Walmart', seen_on: '2026-03-30' },
     ],
-    inserts: [{ name: 'Great Value Diced Sweet Potatoes', size: '10 oz (frozen)', price: 1.82, seen_on: '2026-03-30' }],
+    inserts: [{ name: 'Great Value Diced Sweet Potatoes', size: '10 oz (frozen)', price: 1.82, store: 'Walmart', seen_on: '2026-03-30' }],
   });
+});
+
+test('approvalWrites: every write says the receipt\'s store, not Walmart', () => {
+  const rows = reviewRows(ITEMS, PRICES);
+  const { updates, inserts } = approvalWrites(rows, [1, 2], '2026-12-17', 'WinCo Foods');
+  assert.deepEqual([...updates, ...inserts].map((w) => w.store), ['WinCo Foods', 'WinCo Foods', 'WinCo Foods']);
 });
 
 test('approvalWrites: unticked rows are left alone', () => {
   const rows = reviewRows(ITEMS, PRICES);
-  assert.deepEqual(approvalWrites(rows, [], '2026-03-30'), {
-    updates: [{ id: 1, price: 0.78, seen_on: '2026-03-30' }],
+  assert.deepEqual(approvalWrites(rows, [], '2026-03-30', 'Walmart'), {
+    updates: [{ id: 1, price: 0.78, store: 'Walmart', seen_on: '2026-03-30' }],
     inserts: [],
   });
 });
