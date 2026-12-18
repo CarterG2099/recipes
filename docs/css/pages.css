@@ -818,3 +818,29 @@ p.fold-head { cursor: default; font-size: var(--text-sm); line-height: 1.5; }
 .needed-more { align-self: flex-start; border: 0; background: none; padding: var(--space-1) 0; color: var(--color-primary-hover); font: inherit; font-weight: 600; cursor: pointer; }
 .needed-done { margin: 0; padding: var(--space-3) var(--space-4); border-radius: 14px; background: #e3efe7; color: var(--color-primary-hover); }
 .price-col { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+
+/* Add: one place for links, photos, screenshots and typing */
+.add-title { margin: var(--space-2) 0 var(--space-1); font-family: var(--font-display); font-size: 1.6rem; }
+.add-sub { margin: 0 0 var(--space-4); color: var(--color-text-muted); line-height: 1.5; }
+.add-box { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1.5px dashed #b9c9be; border-radius: 18px; background: #f4f8f5; margin-bottom: var(--space-4); }
+.add-link { display: flex; flex-direction: column; gap: var(--space-2); }
+.add-link textarea { resize: vertical; }
+.add-primary { min-height: 50px; border: 0; border-radius: 14px; background: #2f6b48; color: #fff; font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer; }
+.add-primary:disabled { opacity: .55; cursor: default; }
+.add-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.add-secondary { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 46px; padding: 0 var(--space-2); border: 1px solid var(--color-border); border-radius: 14px; background: var(--color-surface-raised); color: var(--color-text); font: inherit; font-weight: 500; text-align: center; cursor: pointer; }
+.add-secondary.over { border-color: var(--color-primary); background: #e3efe7; }
+.add-type { align-self: center; padding: var(--space-2); color: var(--color-primary-hover); font-weight: 600; }
+.add-waiting { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-4) 0; }
+.add-waiting-title { margin: 0; font-size: var(--text-xs); font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--color-text-muted); }
+.add-waiting-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.add-waiting-row { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-radius: 16px; background: var(--color-surface-raised); border: 1px solid var(--color-border); }
+.add-waiting-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.add-waiting-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-waiting-note { font-size: var(--text-sm); color: var(--color-text-muted); }
+.add-review { flex: none; min-height: 40px; display: inline-flex; align-items: center; padding: 0 var(--space-4); border-radius: 20px; background: #2f6b48; color: #fff; font-weight: 600; text-decoration: none; }
+.add-review:hover { color: #fff; text-decoration: none; background: #285c3e; }
+/* A failed row's message gets the full width; its buttons go underneath. */
+.bulk-item.is-failed { flex-wrap: wrap; }
+.bulk-item.is-failed .bulk-main { flex-basis: 0; min-width: 60%; }
+.bulk-item.is-failed .bulk-actions { flex-basis: 100%; justify-content: flex-end; flex-wrap: wrap; }

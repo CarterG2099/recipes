@@ -31,6 +31,8 @@ window.bulkPage = function bulkPage() {
     notice: '',
     _nextId: 1,
     _email: null,
+    waiting: [],         // recipes you saved earlier that still need review, newest first
+    waitingMore: false,  // more of them than are shown
 
     async init() {
       const { data: { session } } = await supabase.auth.getSession();
@@ -38,9 +40,28 @@ window.bulkPage = function bulkPage() {
       const { data: editor } = await supabase.rpc('is_editor');
       if (!editor) { window.location.href = '/'; return; }
       this._email = session.user.email;
+      this._loadWaiting();
       window.addEventListener('beforeunload', (e) => {
         if (this.running) { e.preventDefault(); e.returnValue = ''; }
       });
+    },
+
+    async _loadWaiting() {
+      const { data } = await supabase.from('recipes')
+        .select('id, title, source_url, ingredients, instructions, created_at')
+        .eq('created_by', this._email).eq('needs_review', true)
+        .order('created_at', { ascending: false }).limit(6);
+      const rows = data || [];
+      this.waitingMore = rows.length > 5;
+      this.waiting = rows.slice(0, 5);
+    },
+    /** "From cookieandkate.com · 9 ingredients, 6 steps" */
+    waitingNote(r) {
+      let host = '';
+      try { host = r.source_url ? new URL(r.source_url).hostname.replace(/^www\./, '') : ''; } catch (_) { /* not a link */ }
+      const n = (r.ingredients || []).length, k = (r.instructions || []).length;
+      const counts = `${n} ingredient${n === 1 ? '' : 's'}, ${k} step${k === 1 ? '' : 's'}`;
+      return host ? `From ${host} · ${counts}` : counts;
     },
 
     get pending() { return pendingItems(this.items); },
@@ -87,6 +108,17 @@ window.bulkPage = function bulkPage() {
         }
       }
       this.notice = skipped.length ? `${skipped.length} file(s) skipped — only photos and PDFs can be read.` : '';
+    },
+
+    /** A link the site wouldn't let us read becomes a screenshot of it, kept with the link as its source. */
+    screenshotFor(id, list) {
+      const files = [...(list || [])].filter((f) => f.type.startsWith('image/'));
+      const item = this.items.find((it) => it.id === id);
+      if (!item || !files.length) return;
+      Object.assign(item, {
+        kind: 'photos', status: 'ready', error: '',
+        files: files.map((file) => ({ file, preview: URL.createObjectURL(file) })),
+      });
     },
 
     async takePhotos() {
@@ -137,6 +169,7 @@ window.bulkPage = function bulkPage() {
         this.runDone++;
       }
       this.running = false;
+      this._loadWaiting();
     },
 
     async _process(item) {

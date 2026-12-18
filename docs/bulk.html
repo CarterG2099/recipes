@@ -34,40 +34,29 @@
 
   <main class="page-content" x-data="bulkPage()">
     <div class="bulk">
-      <div class="wizard-top">
-        <a class="wizard-back" href="/edit.html" aria-label="Back to adding one recipe">←</a>
-      </div>
-      <h1 class="wizard-title">Add several recipes</h1>
-      <p class="wizard-sub">Add links, photos and PDFs. Each one is read and saved, then marked “Needs review” so you can check it.</p>
+      <h1 class="add-title">Add recipes</h1>
+      <p class="add-sub">One or many. Links, screenshots, photos of cards or cookbook pages, or type one in. Each is read and waits here for you to check.</p>
 
       <!-- Gather -->
-      <div class="bulk-add" x-show="!running">
-        <div class="form-card">
-          <h2 class="card-title"><span aria-hidden="true">🔗</span> Links</h2>
-          <textarea class="input" rows="3" x-model="linkText" @paste="onPaste()" aria-label="Recipe links"
-                    placeholder="Paste one or more links — one per line is fine"></textarea>
-          <div class="bulk-row-end">
-            <button type="button" class="btn-soft btn-soft--sm" @click="addLinks()" x-show="linkText.trim()">Add links</button>
-          </div>
+      <div class="add-box" x-show="!running">
+        <form class="add-link" @submit.prevent="addLinks()">
+          <textarea class="input" rows="2" x-model="linkText" @paste="onPaste()" aria-label="Recipe links"
+                    placeholder="Paste a link — or several, one per line"></textarea>
+          <button type="submit" class="add-primary" :disabled="!linkText.trim()">Add links</button>
+        </form>
+        <div class="add-pick">
+          <button type="button" class="add-secondary" @click="takePhotos()">📸 Take photos</button>
+          <label class="add-secondary"
+                 @dragover.prevent="$el.classList.add('over')" @dragleave="$el.classList.remove('over')"
+                 @drop.prevent="$el.classList.remove('over'); addFiles($event.dataTransfer.files)">
+            <input type="file" class="sr-only" x-ref="filePick" accept="image/*,application/pdf" multiple
+                   @change="addFiles($event.target.files); $event.target.value = ''">
+            🖼️ Screenshots &amp; PDFs
+          </label>
         </div>
-
-        <div class="form-card">
-          <h2 class="card-title"><span aria-hidden="true">🖼️</span> Photos &amp; PDFs</h2>
-          <div class="bulk-pick">
-            <label class="drop-zone compact"
-                   @dragover.prevent="$el.classList.add('over')" @dragleave="$el.classList.remove('over')"
-                   @drop.prevent="$el.classList.remove('over'); addFiles($event.dataTransfer.files)">
-              <input type="file" class="sr-only" x-ref="filePick" accept="image/*,application/pdf" multiple
-                     @change="addFiles($event.target.files); $event.target.value = ''">
-              <span class="drop-emoji" aria-hidden="true">📂</span>
-              <span class="drop-title">Choose photos or PDFs</span>
-            </label>
-            <button type="button" class="btn-soft" @click="takePhotos()">📸 Take photos</button>
-          </div>
-        </div>
-
-        <div class="step-error" x-show="notice" role="status"><span x-text="notice"></span></div>
+        <a class="add-type" href="/edit.html">Type one in instead</a>
       </div>
+      <div class="step-error" x-show="notice" role="status"><span x-text="notice"></span></div>
 
       <!-- The list -->
       <section class="bulk-list" x-show="items.length" x-cloak>
@@ -108,12 +97,32 @@
               <div class="bulk-actions" x-show="!grouping">
                 <a class="btn-soft btn-soft--sm" x-show="item.status === 'saved'" :href="`/edit.html?id=${item.recipeId}`" target="_blank" rel="noopener">Edit</a>
                 <button type="button" class="btn-soft btn-soft--sm" x-show="item.status === 'failed'" @click="retry(item.id)" :disabled="running">Retry</button>
+                <label class="btn-soft btn-soft--sm" x-show="item.status === 'failed' && item.kind === 'link'">
+                  <input type="file" class="sr-only" accept="image/*" multiple :disabled="running"
+                         @change="screenshotFor(item.id, $event.target.files); $event.target.value = ''">Send a screenshot</label>
                 <button type="button" class="row-remove" x-show="item.status === 'ready' || item.status === 'failed'" @click="remove(item.id)" :disabled="running" aria-label="Remove">✕</button>
               </div>
               <span class="bulk-check" x-show="grouping && item.kind === 'photos' && item.status !== 'saved'" aria-hidden="true" x-text="isSelected(item.id) ? '✓' : ''"></span>
             </li>
           </template>
         </ul>
+      </section>
+
+      <!-- Saved earlier and still waiting to be checked -->
+      <section class="add-waiting" x-show="waiting.length" x-cloak aria-labelledby="waiting-title">
+        <h2 id="waiting-title" class="add-waiting-title">Waiting for you</h2>
+        <ul class="add-waiting-list">
+          <template x-for="r in waiting" :key="r.id">
+            <li class="add-waiting-row">
+              <div class="add-waiting-text">
+                <span class="add-waiting-name" x-text="r.title"></span>
+                <span class="add-waiting-note" x-text="waitingNote(r)"></span>
+              </div>
+              <a class="add-review" :href="`/recipe.html?id=${r.id}`" :aria-label="`Review ${r.title}`">Review</a>
+            </li>
+          </template>
+        </ul>
+        <a class="add-type" x-show="waitingMore" href="/?review=1">See all that need review</a>
       </section>
 
       <div class="bulk-done found-banner" x-show="finished && saved.length" x-cloak>
@@ -153,7 +162,7 @@
   <!-- The main menu, on every page for editors; visitors only browse. -->
   <nav class="bottom-nav" aria-label="Main" x-data x-cloak x-show="$store.auth.isEditor">
     <a href="/" class="bottom-nav-item" data-nav="recipes"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16v2a7 7 0 0 1-7 7h-2a7 7 0 0 1-7-7zM2 11h2M20 11h2M9 4.5c-.6.8.6 1.7 0 2.5M14 4.5c-.6.8.6 1.7 0 2.5"/></svg><span>Recipes</span></a>
-    <a href="/edit.html" class="bottom-nav-item" data-nav="add" aria-current="page"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Add</span></a>
+    <a href="/bulk.html" class="bottom-nav-item" data-nav="add" aria-current="page"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg><span>Add</span></a>
     <a href="/list.html" class="bottom-nav-item" data-nav="list"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h2.2l2.3 11.1a1.2 1.2 0 0 0 1.2.9h8.9a1.2 1.2 0 0 0 1.2-.9L20.6 8H6"/><circle cx="9.5" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>List</span></a>
     <a href="/cookbooks.html" class="bottom-nav-item" data-nav="cookbooks"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h6a4 4 0 0 1 4 4v11a3 3 0 0 0-3-3H2zM22 5h-6a4 4 0 0 0-4 4v11a3 3 0 0 1 3-3h7z"/></svg><span>Cookbooks</span></a>
     <a href="/prices.html" class="bottom-nav-item" data-nav="prices"><svg class="bottom-nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><path d="M7 7h.01"/></svg><span>Prices</span></a>
