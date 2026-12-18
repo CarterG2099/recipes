@@ -35,16 +35,29 @@
 
   <main class="page-content" x-data="browsePage()">
     <div class="browse-toolbar">
-      <input class="input" type="search" placeholder="Search recipes, ingredients…" x-model="search">
-      <select class="select browse-sort" x-model="sort">
-        <option value="oldest">Oldest first</option>
-        <option value="newest">Newest first</option>
-        <option value="az">A–Z</option>
-        <option value="protein">Most protein %</option>
-      </select>
-      <button type="button" class="filters-btn" :class="{ active: activeFilterCount }" @click="filtersOpen = !filtersOpen"
+      <input class="input browse-search" type="search" placeholder="Search titles, ingredients, steps…" x-model="search" aria-label="Search recipes">
+    </div>
+
+    <div class="tag-filter-row chip-row" x-cloak>
+      <template x-if="$store.auth.isLoggedIn">
+        <span style="display:contents">
+          <button class="tag-chip owner-chip" :class="{ active: owner === 'mine' }" @click="setOwner('mine')">Mine</button>
+          <button class="tag-chip owner-chip" :class="{ active: owner === 'others' }" @click="setOwner('others')">Others</button>
+        </span>
+      </template>
+      <button class="tag-chip" :class="{ active: favoritesOnly }" @click="favoritesOnly = !favoritesOnly">⭐ Favorites</button>
+      <button type="button" class="tag-chip filters-btn" :class="{ active: activeFilterCount || filtersOpen }" @click="openPanel('filters')"
               :aria-expanded="filtersOpen" aria-controls="browse-filters">
-        <span aria-hidden="true">⚙️</span> Filters<span class="chip-count" x-show="activeFilterCount" x-text="activeFilterCount"></span>
+        Filters<span class="chip-count" x-show="activeFilterCount" x-text="activeFilterCount"></span>
+      </button>
+      <button type="button" class="tag-chip tags-toggle" x-show="tags.length" :class="{ active: activeTags.length || tagsOpen }"
+              @click="openPanel('tags')" :aria-expanded="tagsOpen" aria-controls="tag-drawer">
+        🏷 Tags<span class="chip-count" x-show="activeTags.length" x-text="activeTags.length"></span>
+      </button>
+      <button type="button" class="tag-chip have-btn" x-show="$store.auth.isEditor" :class="{ active: haveOpen }" @click="openPanel('have')"
+              :aria-expanded="haveOpen" aria-controls="have-panel">What can I make?</button>
+      <button class="tag-chip review-chip" x-show="showReview" :class="{ active: reviewOnly }" @click="reviewOnly = !reviewOnly">
+        🕐 Needs review <span class="chip-count" x-text="reviewCount"></span>
       </button>
     </div>
 
@@ -89,41 +102,67 @@
           </template>
         </div>
       </div>
+      <div class="filter-group" role="group" aria-label="Sort by">
+        <span class="filter-label">Sort by</span>
+        <div class="filter-chips">
+          <template x-for="c in sortChoices" :key="c.value">
+            <button type="button" class="tag-chip" :class="{ active: sort === c.value }" @click="sort = c.value" x-text="c.label"></button>
+          </template>
+        </div>
+      </div>
       <p class="filter-hint">Tip: type <strong>-mushroom</strong> (or <strong>-"cottage cheese"</strong>) in the search to leave out recipes with it.</p>
       <button type="button" class="filters-clear" x-show="activeFilterCount" @click="clearFilters()">Clear filters</button>
     </div>
 
-    <div class="tag-filter-row" x-cloak>
-      <template x-if="$store.auth.isLoggedIn">
-        <span style="display:contents">
-          <button class="tag-chip owner-chip" :class="{ active: owner === 'mine' }" @click="setOwner('mine')">Mine</button>
-          <button class="tag-chip owner-chip" :class="{ active: owner === 'others' }" @click="setOwner('others')">Others</button>
-        </span>
-      </template>
-      <button class="tag-chip" :class="{ active: favoritesOnly }" @click="favoritesOnly = !favoritesOnly">⭐ Favorites</button>
-      <button class="tag-chip review-chip" x-show="showReview" :class="{ active: reviewOnly }" @click="reviewOnly = !reviewOnly">
-        🕐 Needs review <span class="chip-count" x-text="reviewCount"></span>
-      </button>
-      <button type="button" class="tag-chip tags-toggle" x-show="tags.length" :class="{ active: activeTags.length }"
-              @click="tagsOpen = !tagsOpen" :aria-expanded="tagsOpen" aria-controls="tag-drawer">
-        🏷 Tags<span class="chip-count" x-show="activeTags.length" x-text="activeTags.length"></span>
-        <span aria-hidden="true" x-text="tagsOpen ? '▴' : '▾'"></span>
-      </button>
-    </div>
     <div class="tag-filter-row tag-drawer" id="tag-drawer" x-show="tagsOpen" x-cloak>
       <template x-for="tag in tags" :key="tag">
         <button class="tag-chip" :class="{ active: isTagActive(tag) }" @click="toggleTag(tag)" x-text="tag"></button>
       </template>
     </div>
 
+    <div class="have-panel" id="have-panel" x-show="haveOpen" x-cloak>
+      <p class="have-title">What do you have?</p>
+      <p class="have-note">Tap what's in the fridge, or type it. Recipes missing the fewest things come first.</p>
+      <div class="filter-chips">
+        <template x-for="f in haveChoices" :key="f">
+          <button type="button" class="tag-chip" :class="{ active: have.includes(f) }" :aria-pressed="have.includes(f)" @click="toggleHave(f)" x-text="f"></button>
+        </template>
+      </div>
+      <form class="have-add" @submit.prevent="addHave()">
+        <input class="input" x-model="haveText" placeholder="Something else…" aria-label="Something else you have">
+        <button type="submit" class="btn-soft btn-soft--sm" :disabled="!haveText.trim()">Add</button>
+      </form>
+      <ul class="have-results" x-show="have.length">
+        <template x-for="x in haveResults" :key="x.recipe.id">
+          <li>
+            <a class="have-result" :href="`/recipe.html?id=${x.recipe.id}`">
+              <span class="have-name" x-text="x.recipe.title"></span>
+              <span class="have-missing" x-text="x.missing.length ? 'Also need: ' + x.missing.join(', ') : 'You have the main things'"></span>
+              <span class="have-badge" :class="{ ready: !x.missing.length }" x-text="x.missing.length ? `${x.missing.length} missing` : 'Ready'"></span>
+            </a>
+          </li>
+        </template>
+        <li class="have-none" x-show="have.length && !haveResults.length">None of your recipes use those.</li>
+      </ul>
+    </div>
+
     <div x-show="loading" style="display:flex; justify-content:center; padding:4rem;"><div class="spinner"></div></div>
 
     <div x-show="!loading && error" class="empty-state" x-text="error"></div>
 
-    <div x-show="!loading && !error && filtered.length === 0" class="empty-state">
+    <div x-show="!loading && !error && filtered.length === 0 && !narrowed" class="empty-state">
       <div class="icon">🍽️</div>
       <p>No recipes yet.</p>
     </div>
+    <div x-show="!loading && !error && filtered.length === 0 && narrowed" x-cloak class="empty-state no-match">
+      <p class="no-match-title" x-text="emptyTitle"></p>
+      <p class="no-match-note" x-text="emptyNote"></p>
+      <div class="no-match-actions">
+        <button type="button" class="btn btn-primary btn-sm" @click="clearAll()" x-text="search.trim() ? 'Clear search' : 'Clear tags and filters'"></button>
+        <button type="button" class="btn btn-ghost btn-sm" x-show="canLookInOthers" @click="setOwner('others')">Look in Others too</button>
+      </div>
+    </div>
+    <p class="result-count" x-show="!loading && !error && narrowed && filtered.length" x-cloak x-text="resultCount"></p>
 
     <section class="recent" x-show="!loading && !error && recent.length" x-cloak aria-labelledby="recent-title">
       <h2 class="recent-title" id="recent-title">Recently viewed</h2>
@@ -147,6 +186,7 @@
               <h3 class="row-title"><span x-show="r.is_favorite" title="Favorite">⭐ </span><span x-text="r.title"></span><span class="review-badge" x-show="r.needs_review && $store.auth.isEditor">Needs review</span></h3>
               <span class="row-meta" x-text="metaLine(r)"></span>
             </div>
+            <p class="row-hint" x-show="hint(r)"><strong :class="hint(r)?.label === 'Title match' ? 'hint-title' : ''" x-text="hint(r)?.label"></strong> <span x-text="hint(r)?.text"></span></p>
             <div class="row-macros" x-show="r.macros">
               <div class="macro-line">
                 <strong x-text="`${r.macros?.calories} cal`"></strong>

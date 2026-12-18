@@ -88,7 +88,9 @@ test('browse: filters for total time, prep time and protein, with a count and Cl
 test('browse: sort by most protein %', async ({ page }) => {
   await setUp(page, { recipes: FILTERABLE });
   await page.goto(`${ORIGIN}/`);
-  await page.selectOption('.browse-sort', 'protein');
+  await page.getByRole('button', { name: /Filters/ }).click();
+  await page.getByRole('group', { name: 'Sort by' }).getByRole('button', { name: 'Most protein %' }).click();
+  await expect(page.getByRole('button', { name: /Filters/ })).toContainText('1');
   await expect(titles(page)).toHaveText(['Crockpot Chili', 'Stir Fry', 'Roast', 'Quick Salad']);
 });
 
@@ -181,7 +183,7 @@ const RECIPES = [
 test('browse: searching puts title matches first, then ingredients, then steps', async ({ page }) => {
   await setUp(page, { recipes: RECIPES });
   await page.goto(`${ORIGIN}/`);
-  await page.getByPlaceholder('Search recipes, ingredients…').fill('lemon');
+  await page.getByLabel('Search recipes').fill('lemon');
   await expect(titles(page)).toHaveText(['Lemon Bars', 'Garlic Chicken', 'Beef Stew']);
 });
 
@@ -198,9 +200,9 @@ test('browse: the 3 recipes opened last are at the top, newest first, until sear
   await expect(recent).toHaveText(['Garlic Chicken', 'Chicken Soup', 'Lemon Bars']);
   await expect(page.locator('.recent-card').first()).toHaveAttribute('href', '/recipe.html?id=52');
   await expect(titles(page)).toHaveCount(4);
-  await page.getByPlaceholder('Search recipes, ingredients…').fill('soup');
+  await page.getByLabel('Search recipes').fill('soup');
   await expect(page.locator('.recent')).toBeHidden();
-  await page.getByPlaceholder('Search recipes, ingredients…').fill('');
+  await page.getByLabel('Search recipes').fill('');
   await expect(recent).toHaveCount(3);
   await page.locator('.recent-card').first().click();
   await expect(page).toHaveURL(/recipe\.html\?id=52/);

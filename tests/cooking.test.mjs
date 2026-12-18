@@ -662,3 +662,34 @@ test('recently viewed: keeps 10 and shrugs off a broken store', () => {
   assert.deepEqual(recentRecipes([{ id: 1 }], 3, store).map((r) => r.id), [1]);
   assert.doesNotThrow(() => rememberView(2, { getItem: () => null, setItem: () => { throw new Error('full'); } }));
 });
+
+import { searchHint, canMake, commonFoods, mainFoods } from '../docs/js/cooking.js';
+import { storedItem as itemOf } from '../docs/js/ingredients.js';
+
+test('searchHint: says where the first word not in the title was found', () => {
+  const r = { title: 'Garlic Chicken', ingredients: ['2 tbsp lemon juice'], tags: ['Weeknight'], description: 'A quick dinner for busy nights.', instructions: ['Sear it, then rest it for ten minutes before slicing thinly.'] };
+  assert.deepEqual(searchHint(r, 'garlic'), { label: 'Title match', text: '' });
+  assert.deepEqual(searchHint(r, 'chicken lemon'), { label: 'In ingredients:', text: '2 tbsp lemon juice' });
+  assert.deepEqual(searchHint(r, 'weeknight'), { label: 'Tagged:', text: 'Weeknight' });
+  assert.deepEqual(searchHint(r, 'busy'), { label: 'In the description:', text: 'A quick dinner for busy nights.' });
+  assert.deepEqual(searchHint(r, 'ten'), { label: 'In the steps:', text: 'Sear it, then rest it for ten minutes before slicing thinly.' });
+  assert.equal(searchHint(r, ''), null);
+  assert.equal(searchHint(r, '-garlic'), null);
+});
+
+test('mainFoods and canMake: rank by fewest missing, staples ignored, only recipes using something you have', () => {
+  const R = (id, lines) => ({ id, ingredient_items: lines.map(itemOf) });
+  const a = R(1, ['2 lb chicken breast', '4 cloves garlic', '1 tsp salt']);
+  const b = R(2, ['1 lb chicken thighs', '2 carrots', '1 onion']);
+  const c = R(3, ['2 cups flour', '1 cup sugar']);
+  assert.deepEqual(mainFoods(a), ['chicken breast', 'garlic']);
+  const out = canMake([a, b, c], ['Chicken', ' garlic ']);
+  assert.deepEqual(out.map((x) => [x.recipe.id, x.missing]), [[1, []], [2, ['carrot', 'onion']]]);
+  assert.deepEqual(canMake([a], []), []);
+});
+
+test('commonFoods: the main foods used most, by their last two words', () => {
+  const R = (lines) => ({ ingredient_items: lines.map(itemOf) });
+  const foods = commonFoods([R(['2 lb boneless skinless chicken breast', '1 onion']), R(['1 lb chicken breast', '1 onion']), R(['1 lemon'])]);
+  assert.deepEqual(foods, ['chicken breast', 'onion', 'lemon']);
+});
