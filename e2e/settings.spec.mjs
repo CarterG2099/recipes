@@ -24,7 +24,7 @@ test('settings: the gear opens the sheet on every page; Done and the backdrop cl
     await sheet(page).getByRole('button', { name: 'Done' }).click();
     await expect(sheet(page), path).toBeHidden();
     await gear(page).click();
-    await page.locator('.settings-catch').click({ position: { x: 20, y: 20 } });
+    await page.locator('.settings > .settings-catch').click({ position: { x: 20, y: 20 } });
     await expect(sheet(page), path).toBeHidden();
   }
   await expect(page.locator('.app-header').getByRole('link', { name: 'Admin' })).toHaveCount(0);

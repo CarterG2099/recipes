@@ -177,3 +177,14 @@ export function neededPrices(recipes, prices, m) {
   return [...byKey].map(([key, titles]) => ({ key, recipes: titles }))
     .sort((a, b) => b.recipes.length - a.recipes.length || a.key.localeCompare(b.key));
 }
+
+/**
+ * A recipe's cost per serving for the recipe list: "~$1.20", or "$1.20+" when
+ * some foods have no price yet, so it's at least that. '' without servings or
+ * with nothing priced.
+ */
+export function servingCost(recipe, prices, m, learned = []) {
+  const c = costSummary(costLines(recipe, prices, m, learned), recipe.servings_count);
+  if (!c?.perServing) return '';
+  return c.unpriced ? `${c.perServing.replace(/^~/, '')}+` : c.perServing;
+}

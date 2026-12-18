@@ -17,6 +17,10 @@ import { canEditRecipe } from '../access.js';
 import { invokeFunction } from '../reading.js';
 import { tagSheet } from '../tag-sheet.js';
 import { recentRecipes } from '../recent.js';
+import { MEASURES_URL, servingCost } from '../costs.js';
+
+// Plates' measures.js once loaded, kept out of Alpine's reactive data.
+let measures = null;
 
 /** What calculateNutrition needs to reach the server and wait for it. */
 const calcDeps = {
@@ -58,6 +62,7 @@ window.browsePage = function browsePage() {
     haveOpen: false,      // "What can I make?"
     have: [],             // foods picked or typed there
     haveText: '',
+    servingCosts: {},     // recipe id -> "~$1.20", for your household's own recipes
     loading: true,
     error: null,
 
@@ -78,11 +83,34 @@ window.browsePage = function browsePage() {
         this._show(data || []);
       }
       this.loading = false;
+      this._loadCosts();
       // A Calculate pressed before the page last closed: the server is still
       // saving it, so wait for the numbers.
       for (const r of this.all.filter((x) => x.calculating)) {
         waitForSaved(r.id, calcDeps).then((out) => this._calcDone(r.id, out));
       }
+    },
+
+    // Your price list costs only your household's recipes: someone else's are
+    // priced from their own list, which you can't see.
+    async _loadCosts() {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+      const [m, res, reference] = await Promise.all([
+        import(MEASURES_URL).catch((e) => { console.warn("Couldn't load Plates' measures.js, so no costs:", e); return null; }),
+        supabase.from('prices').select('id, name, size, price, seen_on, ingredient_key'),
+        invokeFunction('lookup-usda', { mode: 'reference' }).catch(() => null),
+      ]);
+      if (!m || res.error || !res.data?.length) return;
+      measures = m;
+      const mine = new Set([session.user.email, ...(Alpine.store('auth').household || [])].map((e) => String(e).toLowerCase()));
+      const out = {};
+      for (const r of this.all) {
+        if (!mine.has(String(r.created_by).toLowerCase())) continue;
+        const c = servingCost(r, res.data, measures, reference?.measures || []);
+        if (c) out[r.id] = c;
+      }
+      this.servingCosts = out;
     },
 
     // Worked out once here rather than on every re-render of the list.

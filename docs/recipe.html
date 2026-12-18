@@ -333,6 +333,28 @@
       </div>
     </div>
 
+    <!-- Share: copy, send, or print a card -->
+    <div class="share" x-show="shareOpen" x-cloak @keydown.escape.window="shareOpen = false">
+      <div class="settings-catch" @click="shareOpen = false"></div>
+      <section class="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="share-title">
+        <div class="settings-head">
+          <h2 id="share-title">Share this recipe</h2>
+          <button type="button" class="settings-done" @click="shareOpen = false">Done</button>
+        </div>
+        <div class="share-card">
+          <p class="share-name" x-text="recipe?.title"></p>
+          <p class="share-meta" x-show="shareMeta" x-text="shareMeta"></p>
+          <p class="share-foods" x-show="shareFoods" x-text="shareFoods"></p>
+          <p class="share-note">Anyone with the link can open it, no sign-in needed. Prices only show to your household.</p>
+        </div>
+        <div class="share-actions">
+          <button type="button" class="share-main" @click="copyLink()" x-text="copied ? 'Copied ✓' : 'Copy link'"></button>
+          <button type="button" class="share-other" x-show="canSend" @click="sendLink()">Send…</button>
+          <button type="button" class="share-other" @click="printCard()">Print card</button>
+        </div>
+      </section>
+    </div>
+
     <!-- Delete confirmation -->
     <div class="modal-overlay" x-show="confirmDelete" x-cloak x-transition.opacity
          @keydown.escape.window="confirmDelete = false" @click.self="confirmDelete = false">

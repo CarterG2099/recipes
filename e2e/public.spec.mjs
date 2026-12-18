@@ -80,6 +80,7 @@ test('share hands the share sheet only the title and the page url', async ({ pag
   await expect(page.locator('.recipe-detail h1')).toHaveText(/\S/);
   const title = (await page.locator('.recipe-detail h1').textContent()).trim();
   await page.getByRole('button', { name: /Share/ }).click();
+  await page.getByRole('dialog', { name: 'Share this recipe' }).getByRole('button', { name: 'Send…' }).click();
   const shared = await page.evaluate(() => window.__shared);
   expect(shared).toEqual([{ title, url: page.url() }]);
 });
