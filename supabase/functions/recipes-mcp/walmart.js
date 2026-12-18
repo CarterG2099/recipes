@@ -40,7 +40,7 @@ export async function searchesLeft(options) {
 
 /**
  * What Walmart itself sells for `query` at `storeId`, best match first:
- * [{ name, price, unit_price, in_stock, great_value }]. Other sellers' items
+ * [{ name, price, unit_price, in_stock, store_brand }] (store_brand: Great Value). Other sellers' items
  * and ones without a price are left out.
  */
 export async function searchWalmart(query, storeId, options) {
@@ -57,6 +57,6 @@ export async function searchWalmart(query, storeId, options) {
       price: r.primary_offer.offer_price,
       unit_price: r.price_per_unit?.amount ?? null,
       in_stock: r.out_of_stock !== true,
-      great_value: /^great value\b/i.test(r.title),
+      store_brand: /^great value\b/i.test(r.title),
     }));
 }

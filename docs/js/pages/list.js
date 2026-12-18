@@ -107,7 +107,7 @@ window.listPage = function listPage() {
       const list = buildList(this.onList.map((x) => ({ recipe: x.recipe, times: x.times })), this.prices, measures, { checked, out, have, storeOf }, this.learned);
       const extras = this.items.filter((x) => x.item.startsWith('extra:')).map((x) => ({
         id: x.item, key: x.item, name: x.name || x.item.slice(6), aisle: OTHER, amount: '', recipes: ['Added by hand'],
-        checked: x.checked, buy: '', cost: null, extra: true,
+        checked: x.checked, buy: '', cost: null, stores: [], extra: true,
       }));
       return { lines: [...list.lines.filter((l) => !off.has(l.id)), ...extras], pantry: list.pantry, off: off.size };
     },

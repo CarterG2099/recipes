@@ -239,3 +239,28 @@ test('buildList: a line at a store takes that store\'s price, else any, naming w
   const loose = byKey(buildList([{ recipe: DIP, times: 1 }], prices, m), jack)[0];
   assert.equal(loose.otherStore, '');
 });
+
+test('buildList: with prices at two or more stores, each store\'s cost for the line, cheapest first and marked', () => {
+  const jack = buildList([{ recipe: DIP, times: 1 }], [], m).lines.find((l) => /jack/.test(l.key)).key;
+  const cheese = (id, name, price, store, extra = {}) => ({ id, name, size: '8 oz', price, store, seen_on: '2026-12-10', ingredient_key: null, ...extra });
+  const prices = [
+    cheese(1, 'Great Value Shredded Monterey Jack Cheese', 2.24, 'Walmart'),
+    cheese(2, "Kroger Shredded Monterey Jack Cheese", 1.99, "Smith's", { ingredient_key: jack }),
+    cheese(3, 'Shredded Monterey Jack Cheese', 1.0, 'Estimate'),
+    cheese(4, 'Salsa', 3, 'WinCo Foods'),
+  ];
+  const line = (ps, state) => byKey(buildList([{ recipe: DIP, times: 1 }], ps, m, state), jack)[0];
+  // A cup of shredded cheese is one 8 oz bag at each; the guess and the store with no cheese are left out.
+  assert.deepEqual(line(prices).stores, [
+    { store: "Smith's", cost: 1.99, cheapest: true },
+    { store: 'Walmart', cost: 2.24, cheapest: false },
+  ]);
+  // It is the line's cost, so a triple batch (12 oz, two bags) doubles each.
+  assert.deepEqual(byKey(buildList([{ recipe: DIP, times: 3 }], prices, m), jack)[0].stores.map((s) => s.cost), [3.98, 4.48]);
+  // The same price at both: neither is cheapest.
+  assert.deepEqual(line([prices[0], { ...prices[1], price: 2.24 }]).stores.map((s) => s.cheapest), [false, false]);
+  // One store with a price: nothing to compare.
+  assert.deepEqual(line([prices[0], prices[2], prices[3]]).stores, []);
+  // "WinCo Foods" and "WinCo" are one store.
+  assert.deepEqual(line([cheese(5, 'Shredded Monterey Jack Cheese', 2, 'WinCo Foods'), cheese(6, 'Monterey Jack Cheese Shredded', 1.8, 'WinCo')]).stores, []);
+});

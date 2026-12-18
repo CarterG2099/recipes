@@ -131,6 +131,8 @@ export const lineId = (key, kind, unit) => `${key}|${kind === 'count' ? `count:$
  *   lines  [{ id, key, name, aisle, amount, recipes, checked, buy, cost }]
  *          buy: "2 × 8 oz" from the matched price, or '' with no price;
  *          cost: the price times that count, or null
+ *          stores: with prices at two or more stores (estimates aside), what the
+ *          line costs at each, cheapest first: [{ store, cost, cheapest }]; else []
  *   pantry [{ id, key, name, recipes }] staples nobody said they're out of
  */
 export function buildList(entries, prices, m, state = {}, learned = []) {
@@ -170,26 +172,40 @@ export function buildList(entries, prices, m, state = {}, learned = []) {
   }
 
   const storeOf = state.storeOf ?? new Map();
+  // One price row per store, by first word: "WinCo Foods" and "WinCo" are one.
+  const shops = [];
+  for (const p of prices || []) {
+    if (p.store && !sameStore(p.store, 'Estimate') && !shops.some((s) => sameStore(s, p.store))) shops.push(String(p.store));
+  }
   const priced = [...lines.values()].map((line) => {
     const want = storeOf.get(line.key);
     const price = (want && matchPrice(line.key, (prices || []).filter((p) => sameStore(p.store, want)))) || matchPrice(line.key, prices);
     const otherStore = want && price && !sameStore(price.store, want) ? String(price.store ?? '') : '';
+    const amountUnit = line.kind === 'count' ? line.unit : line.kind;
+    const countOf = (p) => m.packagesFor({ key: line.key, qty: line.value, unit: amountUnit }, packageLabel(p, m), learned).count;
     let buy = '';
     let cost = null;
     if (price && m) {
-      const label = packageLabel(price, m);
-      const amountUnit = line.kind === 'count' ? line.unit : line.kind;
-      const { count } = m.packagesFor({ key: line.key, qty: line.value, unit: amountUnit }, label, learned);
+      const count = countOf(price);
       const size = String(price.size ?? '').trim();
       buy = size && !/^(?:1\s*)?(?:each|ea|ct)$/i.test(size) ? `${count} × ${size}` : `${count}`;
       cost = Math.round(Number(price.price) * count * 100) / 100;
+    }
+    let stores = [];
+    if (m && shops.length > 1) {
+      for (const shop of shops) {
+        const p = matchPrice(line.key, prices.filter((x) => sameStore(x.store, shop)));
+        if (p) stores.push({ store: shop, cost: Math.round(Number(p.price) * countOf(p) * 100) / 100 });
+      }
+      stores.sort((a, b) => a.cost - b.cost);
+      stores = stores.length > 1 ? stores.map((x, i) => ({ ...x, cheapest: i === 0 && x.cost < stores[1].cost })) : [];
     }
     // More than one of a thing counted is plural: "2 poblano peppers", "2 cans (15 oz) great northern beans".
     const many = line.pack ? line.packs > 1 : line.kind === 'count' && line.value > 1;
     return {
       id: line.id, key: line.key, name: many ? pluralName(line.name) : line.name, aisle: aisleOf(line.key),
       amount: line.pack ? packText(line.pack, line.packs) : amountText(line.kind, line.value, line.unit), recipes: line.recipes,
-      checked: checked.has(line.id), buy, cost, price: price ?? null, otherStore,
+      checked: checked.has(line.id), buy, cost, price: price ?? null, otherStore, stores,
     };
   });
 
