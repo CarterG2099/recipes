@@ -126,10 +126,10 @@ window.pricesPage = function pricesPage() {
       if (this.savingId) return;
       this.savingId = receipt.id;
       this.error = '';
-      const { updates, inserts } = approvalWrites(this.rows(receipt), this.chosen[receipt.id] || [], receipt.purchased_on || today());
+      const { updates, inserts } = approvalWrites(this.rows(receipt), this.chosen[receipt.id] || [], receipt.purchased_on || today(), receipt.store);
       try {
         for (const u of updates) {
-          const { error } = await supabase.from('prices').update({ price: u.price, seen_on: u.seen_on }).eq('id', u.id);
+          const { error } = await supabase.from('prices').update({ price: u.price, store: u.store, seen_on: u.seen_on }).eq('id', u.id);
           if (error) throw error;
         }
         if (inserts.length) {

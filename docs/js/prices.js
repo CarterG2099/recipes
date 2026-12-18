@@ -32,17 +32,19 @@ export function reviewRows(items, prices) {
 /**
  * The writes for approving a receipt. `chosen` holds the keys of the new and
  * changed rows the person kept. Unchanged rows are always refreshed to the
- * receipt's date, since seeing the same price again is still news.
- * Returns { updates: [{ id, price, seen_on }], inserts: [{ name, size, price, seen_on }] }.
+ * receipt's date, since seeing the same price again is still news. Every write
+ * carries the receipt's store, so a WinCo receipt doesn't save its prices as
+ * the table's default, Walmart.
+ * Returns { updates: [{ id, price, store, seen_on }], inserts: [{ name, size, price, store, seen_on }] }.
  */
-export function approvalWrites(rows, chosen, seenOn) {
+export function approvalWrites(rows, chosen, seenOn, store) {
   const updates = [];
   const inserts = [];
   for (const r of rows) {
-    if (r.kind === 'same') updates.push({ id: r.match.id, price: r.price, seen_on: seenOn });
+    if (r.kind === 'same') updates.push({ id: r.match.id, price: r.price, store, seen_on: seenOn });
     else if (!chosen.includes(r.key)) continue;
-    else if (r.kind === 'change') updates.push({ id: r.match.id, price: r.price, seen_on: seenOn });
-    else inserts.push({ name: r.name, size: r.size, price: r.price, seen_on: seenOn });
+    else if (r.kind === 'change') updates.push({ id: r.match.id, price: r.price, store, seen_on: seenOn });
+    else inserts.push({ name: r.name, size: r.size, price: r.price, store, seen_on: seenOn });
   }
   return { updates, inserts };
 }
