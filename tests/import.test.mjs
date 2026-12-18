@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeEntities } from '../supabase/functions/import-url/entities.js';
+import { fetchPage, PageError, BROWSER_HEADERS } from '../supabase/functions/import-url/page.js';
 
 test('decodeEntities: &nbsp; becomes a plain space and doubled spaces collapse', () => {
   assert.equal(
@@ -40,4 +41,28 @@ test('decodeEntities: leaves unknown entities and plain ampersands alone', () =>
 test('decodeEntities: trims', () => {
   assert.equal(decodeEntities('  Whisk  '), 'Whisk');
   assert.equal(decodeEntities('&nbsp;Whisk&nbsp;'), 'Whisk');
+});
+
+// ---- fetching the page ----------------------------------------------------------
+
+test('fetchPage asks as a browser would, not as an importer', async () => {
+  let asked;
+  const html = await fetchPage('https://example.com/granola/', {
+    fetch: async (url, init) => { asked = { url, init }; return { ok: true, status: 200, text: async () => '<html>' }; },
+  });
+  assert.equal(html, '<html>');
+  assert.equal(asked.url, 'https://example.com/granola/');
+  assert.equal(asked.init.redirect, 'follow');
+  assert.equal(asked.init.headers, BROWSER_HEADERS);
+  assert.match(BROWSER_HEADERS['User-Agent'], /^Mozilla\/5\.0 \(.+\) .*Chrome\/\d+/);
+  assert.doesNotMatch(BROWSER_HEADERS['User-Agent'], /importer|recipes\.cartergividen/i);
+  assert.match(BROWSER_HEADERS.Accept, /text\/html/);
+  assert.ok(BROWSER_HEADERS['Accept-Language']);
+});
+
+test('fetchPage says what the site did when it refuses or never answers', async () => {
+  await assert.rejects(fetchPage('https://example.com/', { fetch: async () => ({ ok: false, status: 403 }) }),
+    (e) => e instanceof PageError && e.status === 403 && /answered 403/.test(e.message));
+  await assert.rejects(fetchPage('https://example.com/', { fetch: async () => { throw new TypeError('dns'); } }),
+    (e) => e instanceof PageError && e.status === 0 && /no answer \(TypeError\)/.test(e.message));
 });
