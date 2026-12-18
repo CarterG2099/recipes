@@ -12,7 +12,7 @@ import { tagSheet } from '../tag-sheet.js';
 import * as plates from '../plates-cook.js';
 import { savedRecipe, saveRecipe, forgetRecipe, isOffline, calculating } from '../offline.js';
 import { invokeFunction } from '../reading.js';
-import { MEASURES_URL, costLines, lineText, costSummary } from '../costs.js';
+import { MEASURES_URL, costLines, lineText, costSummary, priceSource } from '../costs.js';
 import { fmtMoney, filterPrices } from '../prices.js';
 import { headingOf } from '../ingredients.js';
 import { rememberView } from '../recent.js';
@@ -70,14 +70,15 @@ window.recipePage = function recipePage() {
     // Cooking for Plates: only for Plates members (see plates-cook.js).
     platesMember: false,
     platesRun: null,      // the cook being filled in, or null when not cooking for Plates
-    platesEdit: null,     // { i, qty, unit, units } while a line's amount is being changed
-    platesExtra: null,    // { name, qty, unit } while adding an ingredient
     _platesSaving: Promise.resolve(),
 
     addedBy: '',          // who added it, for signed-in editors only (see editor_name())
     costs: null,          // { own, prices, learned }: recipe_prices() and Plates' learned weights, for whoever may edit the recipe
     costRows: [],         // costLines() for each ingredient line, at a batch of one
     costPick: null,       // { key, query, current } while choosing the price for a food
+    costOpen: false,      // the cost card's explanation
+    nutritionOpen: false, // the nutrition card's macros
+    wentIn: null,         // "What went in?" after cooking: { lines: [{ i, text, status, qty, unit, units }], sent }
 
     get id() { return new URLSearchParams(window.location.search).get('id'); },
     get totalTime() { return this.recipe ? (this.recipe.prep_time_minutes || 0) + (this.recipe.cook_time_minutes || 0) : 0; },
@@ -179,9 +180,24 @@ window.recipePage = function recipePage() {
     get showCosts() { return this.costRows.some((l) => l.kind !== 'skip'); },
     lineCost(i) {
       const l = this.costRows[i];
-      return { kind: l?.kind ?? 'skip', text: lineText(l, this.scale), estimate: !!l?.estimate };
+      return { kind: l?.kind ?? 'skip', text: lineText(l, this.scale), estimate: !!l?.estimate,
+        src: l?.kind === 'priced' ? priceSource(l.price) : null };
     },
     get costSummary() { return costSummary(this.costRows, this.recipe?.servings_count, this.scale); },
+    /** The cost card's two lines: "~$2.10 a batch · ~$0.12 a serving", and how many aren't priced. */
+    get costHead() {
+      const c = this.costSummary;
+      if (!c) return null;
+      return {
+        title: `${c.total} a batch${c.perServing ? ` · ${c.perServing} a serving` : ''}`,
+        note: c.unpriced ? `${c.unpriced} not priced yet · tap a price to change it` : 'Every ingredient priced',
+      };
+    },
+    /** The nutrition card's line: "98 cal · 6 g protein a serving". */
+    get nutritionHead() {
+      const m = this.macros;
+      return m ? `${m.calories} cal · ${m.protein.g} g protein a serving` : this.nutritionLine;
+    },
     fmtMoney,
 
     // Signed out there are no prices to ask for. If Plates' measures don't
@@ -294,47 +310,10 @@ window.recipePage = function recipePage() {
     toggleStep(i) { this.checkedStep[i] = !this.checkedStep[i]; },
 
     // ── cooking for Plates ──
-    // Ticks, amounts used, skipped lines and added ingredients save to Plates'
-    // cook record as they happen, and the Batch × is how many times it was made.
-    async startPlates() {
-      // Lines already ticked before starting count as gone in.
-      const run = plates.newRun(this.recipe.id, this.scale, crypto.randomUUID());
-      run.lines = Object.keys(this.checkedIng).map(Number)
-        .filter((i) => this.checkedIng[i] && plates.trackable(this.recipe.ingredient_items, i))
-        .sort((a, b) => a - b)
-        .map((i) => ({ i, done: true, status: 'as written' }));
-      await this._platesSave(run);
-    },
-    stopPlates() { this.platesRun = null; this.platesEdit = null; this.platesExtra = null; },
-    platesTrackable(i) { return !!this.platesRun && plates.trackable(this.recipe?.ingredient_items, i); },
+    // What went in is filled in after cooking (see wentIn below) and saved to
+    // Plates' cook record; a cook still open from the last two days is picked
+    // up, so its ticks and changes show and the sheet starts from them.
     platesTag(i) { return this.platesRun ? plates.lineTag(plates.lineOf(this.platesRun, i)) : ''; },
-    editPlatesLine(i) {
-      const line = plates.lineOf(this.platesRun, i);
-      const planned = plates.plannedOf(this.recipe.ingredient_items, i, this.scale);
-      this.platesExtra = null;
-      this.platesEdit = {
-        i,
-        qty: line.status === 'changed' ? line.qty : (planned?.qty ?? ''),
-        unit: line.status === 'changed' ? line.unit : (planned?.unit ?? 'g'),
-        units: plates.unitsFor(planned?.unit),
-      };
-    },
-    async savePlatesLine(status) {
-      const e = this.platesEdit;
-      const fields = plates.lineChange(status, e.qty, e.unit);
-      if (!fields) return;
-      this.platesEdit = null;
-      this.checkedIng[e.i] = true;
-      await this._platesSave(plates.withLine(this.platesRun, e.i, fields));
-    },
-    newPlatesExtra() { this.platesEdit = null; this.platesExtra = { name: '', qty: '', unit: 'g' }; },
-    async savePlatesExtra() {
-      const next = plates.withExtra(this.platesRun, this.platesExtra, crypto.randomUUID());
-      if (!next) return;
-      this.platesExtra = null;
-      await this._platesSave(next);
-    },
-    async removePlatesExtra(id) { await this._platesSave(plates.withoutExtra(this.platesRun, id)); },
     platesUnits: plates.UNITS,
     _platesTimes() {
       if (this.platesRun) this._platesSave({ ...this.platesRun, times: this.scale });
@@ -434,6 +413,62 @@ window.recipePage = function recipePage() {
     // ── cook mode ──
     enterCook() { this.cookStep = 0; this.cookIngOpen = false; this.cookMode = true; if (this.wakeSupported && !this.keepAwake) { this.keepAwake = true; this._syncWake(); } },
     exitCook() { this.cookMode = false; if (this.keepAwake) { this.keepAwake = false; this._syncWake(); } },
+    get onLastStep() { return this.cookStep >= this.convertedSteps.length - 1; },
+    /** The last step's button: a Plates member says what went in; anyone else is just done. */
+    finishCook() {
+      this.exitCook();
+      if (this.platesMember) this.openWentIn();
+    },
+
+    // ── what went in (for Plates) ──
+    // After cooking, each ingredient is as written, a different amount, or
+    // skipped; Send saves it as one cook to Plates (the same record ticking
+    // along while cooking used to fill in), at this batch size.
+    openWentIn() {
+      const items = this.recipe?.ingredient_items;
+      const run = this.platesRun;
+      const lines = (this.recipe?.ingredients || []).map((_, i) => i)
+        .filter((i) => this.heading(i) == null && plates.trackable(items, i))
+        .map((i) => {
+          const was = plates.lineOf(run, i);
+          const planned = plates.plannedOf(items, i, this.scale);
+          return {
+            i, text: this.converted[i],
+            status: was.status === 'changed' || was.status === 'skipped' ? was.status : 'as written',
+            qty: was.status === 'changed' ? String(was.qty) : String(planned?.qty ?? ''),
+            unit: was.status === 'changed' ? was.unit : (planned?.unit ?? 'g'),
+            units: plates.unitsFor(planned?.unit),
+          };
+        });
+      this.wentIn = { lines, extras: (run?.extras ?? []).map((x) => ({ ...x })), draft: { name: '', qty: '', unit: 'g' }, sent: false };
+    },
+    addWentExtra() {
+      const w = this.wentIn;
+      const next = plates.withExtra({ extras: w.extras }, w.draft, crypto.randomUUID());
+      if (!next) return;
+      w.extras = next.extras;
+      w.draft = { name: '', qty: '', unit: w.draft.unit };
+    },
+    async sendWentIn() {
+      const w = this.wentIn;
+      let run = this.platesRun ?? plates.newRun(this.recipe.id, this.scale, crypto.randomUUID());
+      run = { ...run, times: this.scale, extras: w.extras };
+      for (const l of w.lines) {
+        const fields = plates.lineChange(l.status, l.qty, l.unit);
+        if (!fields) { Alpine.store('ui').showToast(`How much ${this.converted[l.i]} did you use?`); return; }
+        run = plates.withLine(run, l.i, fields);
+      }
+      this.checkedIng = plates.checkedOf(run);
+      await this._platesSave(run);
+      this.wentIn = { ...w, sent: true };
+    },
+    get wentInNote() {
+      const w = this.wentIn;
+      if (!w) return '';
+      const changed = w.lines.filter((l) => l.status !== 'as written').length;
+      const what = changed ? `${changed} change${changed === 1 ? '' : 's'} from the recipe` : 'made as written';
+      return `${this.recipe?.title}, ${this.scaleLabel} batch, ${what}. Weigh the pot in Plates to finish it.`;
+    },
     cookNext() { if (this.cookStep < this.convertedSteps.length - 1) this.cookStep++; },
     cookPrev() { if (this.cookStep > 0) this.cookStep--; },
 
