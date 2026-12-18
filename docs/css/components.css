@@ -661,6 +661,37 @@ tr:hover td {
   }
 }
 
+/* ── Bottom menu ──
+   Fixed to the bottom on every page for editors (x-show hides it for visitors).
+   While it shows, the page, the timers bar and the edit page's save bar sit
+   above it instead of under it. */
+:root { --bottom-nav-h: calc(64px + env(safe-area-inset-bottom)); }
+.bottom-nav {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 100;
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  height: var(--bottom-nav-h); padding: 0 max(var(--space-2), calc((100vw - 640px) / 2)) env(safe-area-inset-bottom);
+  background: var(--color-surface-raised); border-top: 1px solid var(--color-border);
+  box-shadow: 0 -2px 10px rgba(40, 36, 30, .05);
+}
+.bottom-nav-item {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  color: var(--color-text-muted); font-size: .74rem; font-weight: 500; text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.bottom-nav-item:hover { color: var(--color-text); text-decoration: none; }
+.bottom-nav-icon {
+  width: 46px; height: 28px; padding: 3px 12px; box-sizing: border-box; border-radius: var(--radius-pill);
+  fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+  transition: background var(--transition-fast);
+}
+.bottom-nav-item[aria-current="page"] { color: var(--color-primary-hover); font-weight: 700; }
+.bottom-nav-item[aria-current="page"] .bottom-nav-icon { background: #e3efe7; }
+.bottom-nav-item:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -4px; border-radius: var(--radius-md); }
+body:has(> .bottom-nav:not([style*="none"])) { padding-bottom: var(--bottom-nav-h); }
+body:has(> .bottom-nav:not([style*="none"])) .timer-bar { bottom: var(--bottom-nav-h); }
+body:has(> .bottom-nav:not([style*="none"])) .save-bar { bottom: var(--bottom-nav-h); }
+@media print { .bottom-nav { display: none !important; } }
+
 /* ── Tooltip ── */
 .tooltip {
   position: relative;
