@@ -85,7 +85,7 @@ test('recipe page: tapping a chopped onion\'s amount shows about how many onions
   await onion.locator('.ing-amount').click();
   await expect(onion).toHaveText(/^\s*2 ¾ oz yellow onion, finely chopped \(~½ medium onion\)/);
   await onion.locator('.ing-amount').click();
-  await expect(onion).toHaveText(/^\s*120 ml yellow onion, finely chopped \(~½ medium onion\)/);
+  await expect(onion).toHaveText(/^\s*80 g yellow onion, finely chopped \(~½ medium onion\)/);
 });
 
 test('recipe page: no Keep screen on button; Cook mode keeps the screen on until Done', async ({ page }) => {
