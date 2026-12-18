@@ -24,7 +24,7 @@ test('stores: without any, the list looks as before; the first store splits it',
   await page.getByRole('button', { name: '+ Split the list by store' }).click();
   await page.getByLabel('Store name', { exact: true }).fill('Costco');
   await page.getByRole('button', { name: 'Add store' }).click();
-  expect(calls.listWrites).toContainEqual({ table: 'stores', upsert: { name: 'Costco' } });
+  expect(calls.listWrites).toContainEqual({ table: 'stores', upsert: { name: 'Costco', position: 0 } });
   await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Costco']);
   await expect(store(page, 'Costco')).toContainText('Nothing here yet.');
 });
@@ -164,4 +164,57 @@ test('prices: a line at a store is priced from that store, else says whose price
   await menu(page, 'eggs').getByRole('button', { name: 'Walmart', exact: true }).click();
   await menu(page, 'eggs').getByRole('button', { name: 'Done' }).click();
   await expect(line(page, 'eggs').locator('.list-price')).toHaveText('$3.12');
+});
+
+test('stores: moved up or down, the order sticks', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Walmart', 'Costco', "Smith's"] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  await page.getByRole('button', { name: 'Order & rename' }).click();
+  const sheet = menu(page, 'Your stores');
+  await expect(sheet.getByRole('button', { name: 'Move Walmart up' })).toBeDisabled();
+  await expect(sheet.getByRole('button', { name: "Move Smith's down" })).toBeDisabled();
+  await sheet.getByRole('button', { name: 'Move Costco up' }).click();
+  await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Costco', 'Walmart', "Smith's"]);
+  await expect.poll(() => calls.listWrites.filter((w) => w.table === 'stores' && w.update)).toEqual([
+    { table: 'stores', update: { position: 0 }, where: { name: 'eq.Costco' } },
+    { table: 'stores', update: { position: 1 }, where: { name: 'eq.Walmart' } },
+    { table: 'stores', update: { position: 2 }, where: { name: "eq.Smith's" } },
+  ]);
+  await page.reload();
+  await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Costco', 'Walmart', "Smith's"]);
+});
+
+test('stores: renamed, a store keeps its foods', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Walmart', 'Costoc'], foods: [{ food: 'egg', store: 'Costoc' }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  await page.getByRole('button', { name: 'Order & rename' }).click();
+  const sheet = menu(page, 'Your stores');
+  await sheet.getByLabel('Name of Costoc').fill('Costco');
+  await sheet.getByLabel('Name of Costoc').press('Enter');
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await expect(store(page, 'Costco')).toContainText('eggs');
+  expect(calls.listWrites).toContainEqual({ table: 'stores', update: { name: 'Costco' }, where: { name: 'eq.Costoc' } });
+  await expect.poll(() => calls.listWrites).toContainEqual({ table: 'foods', update: { store: 'Costco' }, where: { store: 'eq.Costoc' } });
+  await page.reload();
+  await expect(store(page, 'Costco')).toContainText('eggs');
+  // A name that's taken is refused.
+  await page.getByRole('button', { name: 'Order & rename' }).click();
+  await sheet.getByLabel('Name of Costco').fill('Walmart');
+  await sheet.getByLabel('Name of Costco').press('Enter');
+  await expect(page.locator('.toast')).toContainText("There's already a store called Walmart.");
+  await expect(sheet.getByLabel('Name of Costco')).toHaveValue('Costco');
+});
+
+test('stores: a new store goes last, and any store can be removed from the sheet', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Walmart'], foods: [{ food: 'egg', store: 'Walmart' }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  await page.getByRole('button', { name: '+ New store' }).click();
+  await page.getByLabel('Store name', { exact: true }).fill('Costco');
+  await page.getByRole('button', { name: 'Add store' }).click();
+  expect(calls.listWrites).toContainEqual({ table: 'stores', upsert: { name: 'Costco', position: 1 } });
+  await page.getByRole('button', { name: 'Order & rename' }).click();
+  await menu(page, 'Your stores').getByRole('button', { name: 'Remove Walmart' }).click();
+  await menu(page, 'Your stores').getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Costco']);
+  await expect(store(page, 'No store yet')).toContainText('eggs');
 });

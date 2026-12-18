@@ -120,7 +120,10 @@
     </template>
 
     <div class="list-new-store" x-show="!loading" x-cloak>
-      <button type="button" class="list-add-recipe" x-show="!addingStore || menuFor" @click="addingStore = true; menuFor = null" x-text="hasStores ? '+ New store' : '+ Split the list by store'"></button>
+      <div class="list-store-buttons">
+        <button type="button" class="list-add-recipe" x-show="!addingStore || menuFor" @click="addingStore = true; menuFor = null" x-text="hasStores ? '+ New store' : '+ Split the list by store'"></button>
+        <button type="button" class="btn-soft btn-soft--sm" x-show="stores.length" @click="openStores()">Order &amp; rename</button>
+      </div>
       <form class="list-extra" x-show="addingStore && !menuFor" @submit.prevent="addStore()">
         <input class="input" x-model="newStore" placeholder="Walmart, Costco…" aria-label="Store name">
         <button type="submit" class="btn-soft btn-soft--sm" :disabled="!newStore.trim()">Add store</button>
@@ -143,6 +146,29 @@
         </div>
       </div>
     </section>
+
+    <!-- Your stores: their order, names, removing one -->
+    <div class="settings list-menu" x-show="managing" x-cloak @keydown.escape.window="managing = false">
+      <div class="settings-catch" @click="managing = false"></div>
+      <section class="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="stores-title">
+        <div class="settings-head">
+          <h2 id="stores-title">Your stores</h2>
+          <button type="button" class="settings-done" @click="managing = false">Done</button>
+        </div>
+        <p class="settings-help">In the order you shop them. Each one's foods move with it when you rename it.</p>
+        <ul class="store-rows">
+          <template x-for="(st, i) in stores" :key="st">
+            <li class="store-row">
+              <input class="input" x-model="renames[st]" @change="renameStore(st)" @keydown.enter.prevent="$event.target.blur()" :aria-label="'Name of ' + st">
+              <button type="button" class="store-move" :disabled="i === 0" @click="moveStore(st, -1)" :aria-label="'Move ' + st + ' up'">↑</button>
+              <button type="button" class="store-move" :disabled="i === stores.length - 1" @click="moveStore(st, 1)" :aria-label="'Move ' + st + ' down'">↓</button>
+              <button type="button" class="store-move danger" @click="removeStore(st)" :aria-label="'Remove ' + st">✕</button>
+            </li>
+          </template>
+        </ul>
+        <p class="settings-help">Removing a store puts its foods back under No store yet.</p>
+      </section>
+    </div>
 
     <!-- One line's choices, from its ⋯ -->
     <div class="settings list-menu" x-show="menuFor" x-cloak @keydown.escape.window="menuFor = null">

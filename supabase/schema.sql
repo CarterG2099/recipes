@@ -901,6 +901,8 @@ create table if not exists public.shopping_stores (
     added_at timestamptz not null default now(),
     unique (book, name)
 );
+-- Stores show in `position` order, which the list page sets when they're moved.
+alter table public.shopping_stores add column if not exists position int not null default 0;
 alter table public.shopping_stores enable row level security;
 
 create table if not exists public.shopping_foods (

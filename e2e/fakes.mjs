@@ -98,7 +98,7 @@ export async function setUp(page, {
     cookbooks: cookbooks.map((b) => ({ ...b })), bookFiles: { ...bookFiles }, chunks: chunks.map((c) => ({ ...c })),
     chunkError,
     listRecipes: (list.recipes || []).map((r) => ({ ...r })), listItems: (list.items || []).map((i) => ({ checked: false, name: null, ...i })),
-    listStores: (list.stores || []).map((name, i) => ({ id: 500 + i, name })),
+    listStores: (list.stores || []).map((name, i) => ({ id: 500 + i, name, position: 0 })),
     listFoods: (list.foods || []).map((f) => ({ store: null, usually_have: false, ...f })),
   };
   const user = { id: 'u1', email: EMAIL, aud: 'authenticated', role: 'authenticated' };
@@ -348,7 +348,11 @@ export async function setUp(page, {
         if (op === 'like') return new RegExp(`^${val.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/[%*]/g, '.*')}$`).test(String(r[k]));
         return true;
       });
-      if (req.method() === 'GET') return json(route, db[rows].filter(matches));
+      if (req.method() === 'GET') {
+        const out = db[rows].filter(matches);
+        if (table === 'stores' && /position/.test(searchParams.get('order') || '')) out.sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.id - b.id);
+        return json(route, out);
+      }
       if (req.method() === 'POST') {
         const body = [].concat(req.postDataJSON());
         for (const row of body) {
