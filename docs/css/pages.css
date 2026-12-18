@@ -590,11 +590,12 @@ p.fold-head { cursor: default; font-size: var(--text-sm); line-height: 1.5; }
 .price-view { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-bottom: 1px solid var(--color-border); }
 .price-amount { font-variant-numeric: tabular-nums; }
 .price-view .row-remove { margin-top: 0; }
-.price-edit { display: grid; grid-template-columns: 2fr 1fr 90px auto auto; gap: var(--space-2); align-items: center; padding: var(--space-2) 0; }
-.price-add { grid-template-columns: 2fr 1fr 90px auto; }
+.price-edit { display: grid; grid-template-columns: 2fr 1fr 90px 1fr auto auto; gap: var(--space-2); align-items: center; padding: var(--space-2) 0; }
+.price-add { grid-template-columns: 2fr 1fr 90px 1fr auto; }
 @media (max-width: 560px) {
   .price-edit, .price-add { grid-template-columns: 1fr 1fr; }
   .price-edit .input:first-child, .price-add .input:first-child { grid-column: 1 / -1; }
+  .price-edit:not(.price-add) .price-store { grid-column: 1 / -1; }
 }
 
 /* Cookbooks (laid out like Prices) */

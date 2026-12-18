@@ -43,10 +43,12 @@ test('prices: Add price saves it linked to the food, and it leaves the list', as
   await expect(row.getByLabel('Name on the label')).toHaveValue('Lemon');
   await row.getByLabel('Size').fill('each');
   await row.getByLabel('Price', { exact: true }).fill('0.58');
+  await expect(row.getByLabel('Store', { exact: true })).toHaveValue('Walmart');
+  await row.getByLabel('Store', { exact: true }).fill('Costco');
   await row.getByRole('button', { name: 'Save' }).click();
   await expect(needed(page).locator('.needed-name')).toHaveText(['parsnip']);
   const insert = calls.priceWrites.find((w) => w.insert)?.insert[0];
-  expect(insert).toMatchObject({ name: 'Lemon', size: 'each', price: 0.58, ingredient_key: 'lemon' });
+  expect(insert).toMatchObject({ name: 'Lemon', size: 'each', price: 0.58, ingredient_key: 'lemon', store: 'Costco' });
   await expect(page.locator('.price-row', { hasText: 'Lemon' })).toContainText('$0.58');
 });
 

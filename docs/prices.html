@@ -61,6 +61,7 @@
                   <input class="input" x-model="pricing.name" aria-label="Name on the label">
                   <input class="input" x-model="pricing.size" placeholder="Size, e.g. 16 oz" aria-label="Size">
                   <input class="input" type="number" step="0.01" min="0" x-model="pricing.price" placeholder="$" aria-label="Price">
+                  <input class="input price-store" x-model="pricing.store" list="store-choices" placeholder="Store" aria-label="Store">
                   <button type="button" class="btn-soft btn-soft--sm" @click="pricing = null">Cancel</button>
                   <button type="submit" class="btn-soft btn-soft--sm">Save</button>
                 </form>
@@ -171,6 +172,7 @@
                   <input class="input" x-model="editing.name" aria-label="Name">
                   <input class="input" x-model="editing.size" placeholder="Size" aria-label="Size">
                   <input class="input" type="number" step="0.01" min="0" x-model="editing.price" aria-label="Price">
+                  <input class="input price-store" x-model="editing.store" list="store-choices" placeholder="Store" aria-label="Store">
                   <button type="button" class="btn-soft btn-soft--sm" @click="editing = null">Cancel</button>
                   <button type="submit" class="btn-soft btn-soft--sm">Save</button>
                 </form>
@@ -182,10 +184,14 @@
           <input class="input" x-model="adding.name" placeholder="Add an item…" aria-label="New item name">
           <input class="input" x-model="adding.size" placeholder="Size" aria-label="New item size">
           <input class="input" type="number" step="0.01" min="0" x-model="adding.price" placeholder="$" aria-label="New item price">
+                  <input class="input price-store" x-model="adding.store" list="store-choices" placeholder="Store" aria-label="New item store">
           <button type="submit" class="btn-soft btn-soft--sm">Add</button>
         </form>
       </section>
     </div>
+    <datalist id="store-choices">
+      <template x-for="st in storeChoices" :key="st"><option :value="st"></option></template>
+    </datalist>
   </main>
 
   <div class="toast" x-data x-cloak x-show="$store.ui.toast" x-transition>

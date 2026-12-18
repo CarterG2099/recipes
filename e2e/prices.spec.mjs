@@ -127,16 +127,47 @@ test('prices: search, add, edit and remove by hand', async ({ page }) => {
   await page.getByLabel('New item price').fill('2.97');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await expect(priceRows(page)).toHaveCount(3);
-  expect(calls.priceWrites.at(-1).insert[0]).toMatchObject({ name: 'Great Value Chicken Breast', size: 'per lb', price: 2.97 });
+  expect(calls.priceWrites.at(-1).insert[0]).toMatchObject({ name: 'Great Value Chicken Breast', size: 'per lb', price: 2.97, store: 'Walmart' });
 
   await page.getByRole('button', { name: 'Edit Great Value Black Beans' }).click();
   await page.getByLabel('Price', { exact: true }).fill('0.84');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(priceRows(page).filter({ hasText: 'Black Beans' })).toContainText('$0.84');
-  expect(calls.priceWrites.at(-1)).toEqual({ update: 1, name: 'Great Value Black Beans', size: '15 oz can', price: 0.84 });
+  expect(calls.priceWrites.at(-1)).toEqual({ update: 1, name: 'Great Value Black Beans', size: '15 oz can', price: 0.84, store: 'Walmart' });
 
   page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Remove Marketside Fresh Spinach' }).click();
   await expect(priceRows(page)).toHaveCount(2);
   expect(calls.priceWrites.at(-1)).toEqual({ delete: 2 });
+});
+
+test('prices: a price typed in can be from any store, and its store can be changed', async ({ page }) => {
+  const calls = await setUp(page, { prices: PRICES, list: { stores: ['Costco'] } });
+  await page.goto(`${ORIGIN}/prices.html`);
+  // The shopping list's stores are offered.
+  await expect(page.locator('#store-choices option')).toHaveCount(2);
+  await expect(page.locator('#store-choices option').nth(1)).toHaveAttribute('value', 'Costco');
+  await expect(page.getByLabel('New item store')).toHaveValue('Walmart');
+  await page.getByLabel('New item name').fill('Kirkland Large Eggs');
+  await page.getByLabel('New item size').fill('24 ct');
+  await page.getByLabel('New item price').fill('6.49');
+  await page.getByLabel('New item store').fill('Costco');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  expect(calls.priceWrites.at(-1).insert[0]).toMatchObject({ name: 'Kirkland Large Eggs', store: 'Costco', price: 6.49 });
+  await expect(priceRows(page).filter({ hasText: 'Kirkland' }).locator('.price-src')).toContainText('Costco');
+  // The store box keeps the last store, for adding several from one trip.
+  await expect(page.getByLabel('New item store')).toHaveValue('Costco');
+
+  await page.getByRole('button', { name: 'Edit Great Value Black Beans' }).click();
+  await expect(page.getByLabel('Store', { exact: true })).toHaveValue('Walmart');
+  await page.getByLabel('Store', { exact: true }).fill("Smith's");
+  await page.getByRole('button', { name: 'Save' }).click();
+  expect(calls.priceWrites.at(-1)).toMatchObject({ update: 1, store: "Smith's" });
+
+  // Left blank, it's Walmart.
+  await page.getByLabel('New item name').fill('Bananas');
+  await page.getByLabel('New item price').fill('0.25');
+  await page.getByLabel('New item store').fill('  ');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  expect(calls.priceWrites.at(-1).insert[0]).toMatchObject({ name: 'Bananas', store: 'Walmart' });
 });
