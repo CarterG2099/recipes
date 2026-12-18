@@ -114,14 +114,14 @@ test('usually have: moves a food to "You probably have these" for good, and back
   await line(page, 'vanilla extract').getByRole('button', { name: /More for/ }).click();
   await menu(page, 'vanilla extract').getByRole('button', { name: /^I usually have this/ }).click();
   await expect(line(page, 'vanilla extract')).toHaveCount(0);
-  expect(calls.listWrites).toContainEqual({ table: 'foods', upsert: { food: 'vanilla extract', usually_have: true } });
-  await page.getByRole('button', { name: /You probably have these/ }).click();
+  await expect.poll(() => calls.listWrites).toContainEqual({ table: 'foods', upsert: { food: 'vanilla extract', usually_have: true } });
+  await page.getByRole('button', { name: /^You probably have these/ }).click();
   await expect(page.locator('.list-staples')).toContainText('vanilla extract');
   // Out of it this time: back on the list, where it can be undone for good.
   await page.locator('.list-staples').getByRole('button', { name: 'vanilla extract' }).click();
   await line(page, 'vanilla extract').getByRole('button', { name: /More for/ }).click();
   await menu(page, 'vanilla extract').getByRole('button', { name: /^I don't usually have this/ }).click();
-  expect(calls.listWrites).toContainEqual({ table: 'foods', upsert: { food: 'vanilla extract', usually_have: false } });
+  await expect.poll(() => calls.listWrites).toContainEqual({ table: 'foods', upsert: { food: 'vanilla extract', usually_have: false } });
   await page.reload();
   await expect(line(page, 'vanilla extract')).toBeVisible();
 });
@@ -138,4 +138,30 @@ test('usually have: survives "Start a new list"; stores do too', async ({ page }
   await expect(line(page, 'lime')).toBeVisible();
   await expect(line(page, 'vanilla extract')).toHaveCount(0);
   await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Costco']);
+});
+
+test('prices: a line at a store is priced from that store, else says whose price it is', async ({ page }) => {
+  await setUp(page, {
+    recipes: [BARS],
+    prices: [
+      { id: 1, name: 'Great Value Large Eggs', size: '12 ct', price: 3.12, store: 'Walmart', seen_on: '2026-12-01', ingredient_key: null },
+      { id: 2, name: 'Kirkland Large Eggs', size: '12 ct', price: 2.40, store: 'Costco Wholesale', seen_on: '2026-12-01', ingredient_key: null },
+      { id: 3, name: 'Great Value Brown Sugar', size: '32 oz', price: 2.12, store: 'Walmart', seen_on: '2026-12-01', ingredient_key: null },
+      { id: 4, name: 'Fresh Lime', size: 'each', price: 0.33, store: 'Walmart', seen_on: '2026-12-01', ingredient_key: null },
+    ],
+    list: { ...ON, stores: ['Walmart', 'Costco'], foods: [{ food: 'egg', store: 'Costco' }, { food: 'brown sugar', store: 'Costco' }, { food: 'lime', store: 'Gone' }] },
+  });
+  await page.goto(`${ORIGIN}/list.html`);
+  await expect(line(page, 'eggs').locator('.list-price')).toHaveText('$2.40');
+  await expect(line(page, 'eggs').locator('.list-note')).not.toContainText('price');
+  await expect(line(page, 'brown sugar').locator('.list-price')).toHaveText('$2.12');
+  await expect(line(page, 'brown sugar').locator('.list-note')).toContainText('Walmart price');
+  // A store that was removed is no store: priced as before, nothing to say.
+  await expect(line(page, 'lime').locator('.list-price')).not.toHaveText('No price');
+  await expect(line(page, 'lime').locator('.list-note')).not.toContainText('price');
+  // Moved to Walmart, the eggs take Walmart's price.
+  await page.getByRole('button', { name: 'More for eggs' }).click();
+  await menu(page, 'eggs').getByRole('button', { name: 'Walmart', exact: true }).click();
+  await menu(page, 'eggs').getByRole('button', { name: 'Done' }).click();
+  await expect(line(page, 'eggs').locator('.list-price')).toHaveText('$3.12');
 });

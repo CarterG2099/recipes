@@ -72,7 +72,7 @@ window.listPage = function listPage() {
       const [r, i, p, st, f] = await Promise.all([
         supabase.from('shopping_list_recipes').select('id, recipe_id, times').order('id'),
         supabase.from('shopping_list_items').select('id, item, name, checked').order('id'),
-        supabase.from('prices').select('id, name, size, price, seen_on, ingredient_key'),
+        supabase.from('prices').select('id, name, size, price, seen_on, store, ingredient_key'),
         supabase.from('shopping_stores').select('name').order('id'),
         supabase.from('shopping_foods').select('food, store, usually_have'),
       ]);
@@ -101,7 +101,8 @@ window.listPage = function listPage() {
       const have = new Set(this.foods.filter((x) => x.usually_have).map((x) => x.food));
       const off = new Set(this.items.filter((x) => x.item.startsWith('off:')).map((x) => x.item.slice(4)));
       void this.measuresReady;   // worked out again once the measures arrive
-      const list = buildList(this.onList.map((x) => ({ recipe: x.recipe, times: x.times })), this.prices, measures, { checked, out, have }, this.learned);
+      const storeOf = new Map(this.foods.filter((x) => this.stores.includes(x.store)).map((x) => [x.food, x.store]));
+      const list = buildList(this.onList.map((x) => ({ recipe: x.recipe, times: x.times })), this.prices, measures, { checked, out, have, storeOf }, this.learned);
       const extras = this.items.filter((x) => x.item.startsWith('extra:')).map((x) => ({
         id: x.item, key: x.item, name: x.name || x.item.slice(6), aisle: OTHER, amount: '', recipes: ['Added by hand'],
         checked: x.checked, buy: '', cost: null, extra: true,
@@ -136,7 +137,8 @@ window.listPage = function listPage() {
     batchText,
     fmtMoney,
     lineNote(line) {
-      return [line.buy && `Buy ${line.buy}`, line.recipes.join(' + ')].filter(Boolean).join(' · ');
+      const from = line.otherStore && (line.otherStore === 'Estimate' ? 'estimated price' : `${line.otherStore} price`);
+      return [line.buy && `Buy ${line.buy}`, from, line.recipes.join(' + ')].filter(Boolean).join(' · ');
     },
 
     // ── stores, and what each food remembers ──
