@@ -157,3 +157,23 @@ export function priceSource(price, today = new Date()) {
   const where = String(price.store ?? '').trim();
   return { kind: looked ? 'store' : 'mine', text: [where, age].filter(Boolean).join(' · ') };
 }
+
+/**
+ * Foods your recipes use that have no price at all, for the top of the Prices
+ * page: [{ key, recipes: [title] }], the ones in the most recipes first. A
+ * food with a price whose amount just can't be compared isn't listed: it has
+ * a price.
+ */
+export function neededPrices(recipes, prices, m) {
+  const byKey = new Map();
+  for (const r of recipes || []) {
+    for (const line of costLines(r, prices, m)) {
+      if (line.kind !== 'unknown' || line.price) continue;
+      const titles = byKey.get(line.key) ?? [];
+      if (!titles.includes(r.title)) titles.push(r.title);
+      byKey.set(line.key, titles);
+    }
+  }
+  return [...byKey].map(([key, titles]) => ({ key, recipes: titles }))
+    .sort((a, b) => b.recipes.length - a.recipes.length || a.key.localeCompare(b.key));
+}

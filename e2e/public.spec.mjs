@@ -41,7 +41,7 @@ test('recipe: scale, US/Metric convert, and cook mode', async ({ page }) => {
   await expect(page.locator('.ingredient-list.checkable li').first()).toBeVisible();
 
   // Scale up a batch → label reflects it.
-  await page.locator('.scale-control .btn-icon', { hasText: '+' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await expect(page.locator('.scale-value')).toHaveText('1 ½×');
 
   // Convert to metric → at least one ingredient shows a metric unit.

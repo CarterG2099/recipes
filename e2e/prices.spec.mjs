@@ -64,7 +64,7 @@ test('prices: a receipt is read, shows what changed, and saves only what is tick
   ]);
   expect(calls.receiptWrites).toEqual([{ id: 1000, status: 'done' }]);
   await expect(priceRows(page).filter({ hasText: 'Spinach' })).toContainText('$2.12');
-  await expect(priceRows(page).filter({ hasText: 'Spinach' })).toContainText('seen Mar 30, 2026');
+  await expect(priceRows(page).filter({ hasText: 'Spinach' })).toContainText('Walmart · ');
   await expect(priceRows(page)).toHaveCount(2);
 });
 

@@ -11,6 +11,11 @@ import { supabase } from '../supabase.js';
 import { prepImage, blobToBase64, invokeFunction } from '../reading.js';
 import { openCamera } from '../camera.js';
 import { fmtMoney, fmtChange, reviewRows, approvalWrites, filterPrices } from '../prices.js';
+import { MEASURES_URL, neededPrices, priceSource } from '../costs.js';
+import { isPotential } from '../cooking.js';
+
+// Plates' measures.js once loaded, kept out of Alpine's reactive data.
+let measures = null;
 
 const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 const today = () => new Date().toISOString().slice(0, 10);
@@ -29,19 +34,66 @@ window.pricesPage = function pricesPage() {
     editing: null,       // { id, name, size, price } while a row is being edited
     adding: { name: '', size: '', price: '' },
     loading: true,
+    recipes: [],         // the household's own recipes, for "Needed by your recipes"
+    measuresReady: false,
+    allNeeded: false,    // showing every needed food, not just the first few
+    pricing: null,       // { key, name, size, price } while adding a needed food's price
 
     async init() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { window.location.href = '/'; return; }
       const { data: editor } = await supabase.rpc('is_editor');
       if (!editor) { window.location.href = '/'; return; }
-      await this.load();
+      await Promise.all([this.load(), this._loadRecipes()]);
       this.loading = false;
     },
 
+    // ── needed by your recipes ──
+    // Your household's recipes (not the ones marked potential), and which of
+    // their foods have no price, worked out with Plates' measures like costs are.
+    async _loadRecipes() {
+      const [m, household, res] = await Promise.all([
+        import(MEASURES_URL).catch((e) => { console.warn("Couldn't load Plates' measures.js:", e); return null; }),
+        supabase.rpc('my_household').then((r) => r.data || []),
+        supabase.from('recipes').select('id, title, created_by, tags, ingredient_items'),
+      ]);
+      if (!m || res.error) return;
+      measures = m;
+      const { data: { session } } = await supabase.auth.getSession();
+      const mine = new Set([session?.user?.email, ...household].filter(Boolean).map((e) => e.toLowerCase()));
+      this.recipes = (res.data || []).filter((r) => mine.has(String(r.created_by).toLowerCase()) && !isPotential(r));
+      this.measuresReady = true;
+    },
+    get needed() {
+      if (!this.measuresReady) return [];
+      return neededPrices(this.recipes, this.prices, measures);
+    },
+    get neededShown() { return this.allNeeded ? this.needed : this.needed.slice(0, 5); },
+    neededWhy(n) {
+      const [a, b, ...rest] = n.recipes;
+      return [a, b].filter(Boolean).join(', ') + (rest.length ? ` and ${rest.length} more` : '');
+    },
+    startPricing(n) { this.pricing = { key: n.key, name: n.key.charAt(0).toUpperCase() + n.key.slice(1), size: '', price: '' }; },
+    /** Saved linked to the food, so the recipes are costed from it whatever its name. */
+    async savePricing() {
+      const a = this.pricing;
+      const price = Number(a.price);
+      if (!a.name.trim() || a.price === '' || !(price >= 0)) { this.error = 'A price needs a name and an amount.'; return; }
+      const { error } = await supabase.from('prices')
+        .insert({ name: a.name.trim(), size: a.size.trim() || null, price, seen_on: today(), ingredient_key: a.key });
+      if (error) {
+        this.error = /duplicate/i.test(error.message) ? 'That item and size is already on your list.' : "Couldn't add it: " + error.message;
+        return;
+      }
+      this.pricing = null;
+      this.error = '';
+      await this.load();
+    },
+    source(p) { return priceSource(p); },
+
     async load() {
       const [{ data: prices, error: pe }, { data: receipts, error: re }] = await Promise.all([
-        supabase.from('prices').select('id, name, size, price, seen_on').order('name'),
+        supabase.from('prices').select('id, name, size, price, seen_on, store, source, checked_on, ingredient_key').order('name'),
         supabase.from('receipts').select('id, store, purchased_on, items, created_at').eq('status', 'review').order('created_at', { ascending: false }),
       ]);
       if (pe || re) { this.error = "Couldn't load prices: " + (pe || re).message; return; }
