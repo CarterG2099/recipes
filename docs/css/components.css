@@ -882,3 +882,29 @@ body.cam-open { overflow: hidden; }
 .cam-shutter:active:not(:disabled) { transform: scale(.92); }
 .cam-shutter:disabled { opacity: .4; cursor: not-allowed; }
 .cam-done { justify-self: end; }
+
+/* ── Settings: the gear in the header, and its sheet ── */
+.header-gear { width: 44px; height: 44px; margin-right: -8px; border: 0; border-radius: 22px; background: transparent; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; color: var(--color-text-muted); }
+.header-gear:hover { background: var(--color-control); }
+.header-gear svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.settings { position: fixed; inset: 0; z-index: 1950; display: flex; flex-direction: column; justify-content: flex-end; }
+.settings-catch { flex: 1; background: rgba(20, 28, 24, .38); }
+.settings-sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: 85vh; overflow-y: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5, 20px) var(--space-4) calc(var(--space-6) + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; background: var(--color-bg); box-shadow: 0 -8px 30px rgba(0,0,0,.12); }
+@media (min-width: 640px) { .settings-sheet { max-width: 480px; margin: 0 auto; } }
+.settings-head { display: flex; align-items: center; }
+.settings-head h2 { flex: 1; margin: 0; font-family: var(--font-display); font-size: 1.3rem; }
+.settings-done { min-height: 40px; padding: 0 var(--space-4); border: 0; border-radius: 20px; background: var(--color-control); font: inherit; font-weight: 500; cursor: pointer; }
+.settings-part { display: flex; flex-direction: column; gap: var(--space-2); }
+.settings-part[style*="none"] { display: none; }
+.settings-label { margin: 0; font-weight: 600; }
+.settings-seg { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 4px; border-radius: 14px; background: var(--color-control); }
+.settings-seg button { min-height: 40px; border: 0; border-radius: 10px; background: transparent; font: inherit; color: var(--color-text); cursor: pointer; }
+.settings-seg button[aria-pressed="true"] { background: var(--color-surface-raised); font-weight: 700; box-shadow: var(--shadow-sm); }
+.settings-help { margin: 0; font-size: var(--text-sm); color: var(--color-text-muted); line-height: 1.45; }
+.settings-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.settings-people li { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: 12px; background: var(--color-surface-raised); border: 1px solid var(--color-border); }
+.settings-initial { width: 32px; height: 32px; flex: none; border-radius: 16px; background: #e3efe7; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: var(--text-sm); }
+.settings-person { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+.settings-person small { color: var(--color-text-muted); font-size: var(--text-xs); }
+.settings-link { align-self: flex-start; font-weight: 600; }
+.settings-signout { align-self: stretch; min-height: 44px; border: 1px solid var(--color-border); border-radius: 12px; background: var(--color-surface-raised); font: inherit; color: var(--color-text); cursor: pointer; }

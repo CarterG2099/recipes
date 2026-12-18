@@ -166,9 +166,12 @@ window.recipePage = function recipePage() {
     },
 
     /** The whole-recipe switch; it also clears any line switched on its own. */
+    // It is also the Settings choice, so the next recipe opens the same way.
     setSystem(s) {
       this.system = s;
       this.lineSystem = {};
+      const settings = window.Alpine?.store('settings');
+      if (settings?.setUnits && settings.units !== s) settings.setUnits(s);
     },
     canSwitchLine(i) {
       const line = this.recipe?.ingredients?.[i];
@@ -513,6 +516,11 @@ window.recipePage = function recipePage() {
     },
 
     async init() {
+      const settings = window.Alpine?.store('settings');
+      if (settings?.units) {
+        this.system = settings.units;
+        this.$watch?.(() => settings.units, (u) => { if (u !== this.system) this.setSystem(u); });
+      }
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState !== 'visible') return;
         this._syncWake();
