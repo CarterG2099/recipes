@@ -16,6 +16,7 @@ import { plantCount, PLANT_KINDS } from '../plants.js';
 import { canEditRecipe } from '../access.js';
 import { invokeFunction } from '../reading.js';
 import { tagSheet } from '../tag-sheet.js';
+import { recentRecipes } from '../recent.js';
 
 /** What calculateNutrition needs to reach the server and wait for it. */
 const calcDeps = {
@@ -123,6 +124,16 @@ window.browsePage = function browsePage() {
         calories: this.calorieFilter, minPlants: this.minPlants, hidePotential: true,
         ...this.ownerFilter,
       });
+    },
+
+    /**
+     * The 3 recipes opened most recently on this device, shown above the list
+     * while it isn't being searched or filtered, so the one being cooked is a
+     * tap away.
+     */
+    get recent() {
+      if (this.search.trim() || this.activeTags.length || this.favoritesOnly || this.reviewOnly || this.activeFilterCount) return [];
+      return recentRecipes(this.all, 3);
     },
 
     /** How many "potential" recipes the list is hiding right now (0 once that tag is picked). */

@@ -170,3 +170,38 @@ test('browse: no macro line without nutrition, and no plant chips without plants
   await expect(r.locator('.row-macros')).toBeHidden();
   await expect(r.locator('.row-plants')).toBeHidden();
 });
+
+const RECIPES = [
+  { ...SAVED, id: 51, title: 'Beef Stew', created_by: EMAIL, ingredients: ['1 lb beef'], instructions: ['Finish with lemon.'], tags: [] },
+  { ...SAVED, id: 52, title: 'Garlic Chicken', created_by: EMAIL, ingredients: ['2 tbsp lemon juice'], instructions: [], tags: [] },
+  { ...SAVED, id: 53, title: 'Lemon Bars', created_by: EMAIL, ingredients: ['1 cup sugar'], instructions: [], tags: [] },
+  { ...SAVED, id: 54, title: 'Chicken Soup', created_by: EMAIL, ingredients: ['broth'], instructions: [], tags: [] },
+];
+
+test('browse: searching puts title matches first, then ingredients, then steps', async ({ page }) => {
+  await setUp(page, { recipes: RECIPES });
+  await page.goto(`${ORIGIN}/`);
+  await page.getByPlaceholder('Search recipes, ingredients…').fill('lemon');
+  await expect(titles(page)).toHaveText(['Lemon Bars', 'Garlic Chicken', 'Beef Stew']);
+});
+
+test('browse: the 3 recipes opened last are at the top, newest first, until searching', async ({ page }) => {
+  await setUp(page, { recipes: RECIPES });
+  await page.goto(`${ORIGIN}/`);
+  await expect(page.locator('.recent')).toBeHidden();
+  for (const id of [51, 52, 53, 54, 52]) {
+    await page.goto(`${ORIGIN}/recipe.html?id=${id}`);
+    await expect(page.locator('h1')).toHaveText(RECIPES.find((r) => r.id === id).title);
+  }
+  await page.goto(`${ORIGIN}/`);
+  const recent = page.locator('.recent-card .recent-name');
+  await expect(recent).toHaveText(['Garlic Chicken', 'Chicken Soup', 'Lemon Bars']);
+  await expect(page.locator('.recent-card').first()).toHaveAttribute('href', '/recipe.html?id=52');
+  await expect(titles(page)).toHaveCount(4);
+  await page.getByPlaceholder('Search recipes, ingredients…').fill('soup');
+  await expect(page.locator('.recent')).toBeHidden();
+  await page.getByPlaceholder('Search recipes, ingredients…').fill('');
+  await expect(recent).toHaveCount(3);
+  await page.locator('.recent-card').first().click();
+  await expect(page).toHaveURL(/recipe\.html\?id=52/);
+});

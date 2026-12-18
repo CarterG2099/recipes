@@ -128,6 +128,18 @@
       <p>No recipes yet.</p>
     </div>
 
+    <section class="recent" x-show="!loading && !error && recent.length" x-cloak aria-labelledby="recent-title">
+      <h2 class="recent-title" id="recent-title">Recently viewed</h2>
+      <div class="recent-list">
+        <template x-for="r in recent" :key="r.id">
+          <a class="recent-card" :href="`/recipe.html?id=${r.id}`">
+            <span class="recent-name" x-text="r.title"></span>
+            <span class="recent-meta" x-text="metaLine(r)"></span>
+          </a>
+        </template>
+      </div>
+    </section>
+
     <div class="recipe-list" x-show="!loading && !error && filtered.length" x-cloak>
       <template x-for="(r, i) in filtered" :key="r.id">
         <a class="recipe-row" :href="`/recipe.html?id=${r.id}`">
