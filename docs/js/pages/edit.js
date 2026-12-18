@@ -97,6 +97,8 @@ window.editPage = function editPage() {
     },
 
     async init() {
+      // Editing a recipe isn't adding one, so the menu's Add isn't where you are.
+      if (this.id) globalThis.document?.querySelector?.('.bottom-nav [data-nav="add"]')?.removeAttribute('aria-current');
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { window.location.href = '/'; return; }
       const [{ data: editor }, { data: admin }, { data: household }] = await Promise.all([
