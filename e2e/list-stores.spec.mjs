@@ -218,3 +218,17 @@ test('stores: a new store goes last, and any store can be removed from the sheet
   await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Costco']);
   await expect(store(page, 'No store yet')).toContainText('eggs');
 });
+
+test('stores: a food priced at more than one store shows each, cheapest marked', async ({ page }) => {
+  const egg = (id, name, price, store) => ({ id, name, size: '12 ct', price, store, seen_on: '2026-12-10', ingredient_key: 'egg', source: null });
+  await setUp(page, {
+    recipes: [BARS], list: ON,
+    prices: [egg(1, 'Great Value Large Eggs, 12 ct', 2.5, 'Walmart'), egg(2, 'Kroger Large Eggs, 12 ct', 2.1, "Smith's")],
+  });
+  await page.goto(`${ORIGIN}/list.html`);
+  const compare = line(page, 'eggs').getByLabel('Prices for eggs');
+  await expect(compare.locator('span')).toHaveText(["Smith's $2.10 · cheapest", 'Walmart $2.50']);
+  await expect(compare.locator('.cheapest')).toHaveText("Smith's $2.10 · cheapest");
+  // Only one store has a price for limes, so there's nothing to compare.
+  await expect(line(page, 'lime').locator('.list-compare')).toBeHidden();
+});

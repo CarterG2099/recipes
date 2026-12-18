@@ -62,7 +62,8 @@ window.pricesPage = function pricesPage() {
       const checked = new Date(l.checked_at);
       const today = new Date().toDateString() === checked.toDateString();
       const when = today ? '' : ` (as of ${checked.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })})`;
-      return `Walmart prices look themselves up at ${l.store}. ${l.searches_left} lookups left this month${when}.`;
+      const smiths = l.smiths ? ` Smith's prices look themselves up at ${l.smiths}.` : '';
+      return `Walmart prices look themselves up at ${l.store}. ${l.searches_left} lookups left this month${when}.${smiths}`;
     },
 
     async _loadStores() {

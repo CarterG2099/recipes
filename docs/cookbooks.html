@@ -172,9 +172,10 @@
         <p class="settings-help" x-text="`${$store.settings.unitHelp} You can still tap one amount on a recipe to switch just that line.`"></p>
       </div>
       <div class="settings-part" x-show="$store.settings.lookup?.store">
-        <p class="settings-label">Your store</p>
+        <p class="settings-label" x-text="$store.settings.lookup?.smiths ? 'Your stores' : 'Your store'"></p>
         <p class="settings-store" x-text="$store.settings.lookup?.store"></p>
-        <p class="settings-help">Prices are looked up here.</p>
+        <p class="settings-store" x-text="$store.settings.lookup?.smiths"></p>
+        <p class="settings-help" x-text="$store.settings.lookup?.smiths ? 'Prices are looked up at both.' : 'Prices are looked up here.'"></p>
       </div>
       <div class="settings-part" x-show="$store.auth.isAdmin">
         <p class="settings-label">People</p>

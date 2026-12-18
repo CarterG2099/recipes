@@ -1,7 +1,9 @@
 // lookup.js — price-lookup's work, kept apart from the Deno wiring so the tests
 // can run it: having Gemini pick the product that fits an ingredient from a
-// Walmart search, and the steps of looking up one food.
+// store's search (Walmart or Smith's), and the steps of looking up one food.
 
+/** The stores whose lookups use up SerpApi's monthly searches; Smith's (Kroger's API) doesn't. */
+export const SERPAPI_STORES = ["Walmart"];
 /** Leave this many of the month's searches for asking Claude. */
 export const SEARCH_FLOOR = 50;
 /** Refreshing old prices stops sooner, so new recipes still get theirs. */
@@ -18,13 +20,13 @@ export const PICK_PROMPT =
   "You pick which grocery product a home cook would buy for a recipe " +
   "ingredient, so its price can be used to cost the recipe. You are given the " +
   "ingredient, how the recipes word it, and numbered products from one " +
-  "Walmart store.\n\n" +
+  "grocery store.\n\n" +
   "Rules, in order:\n" +
   "1. It must be that food, in the form the recipe uses (fresh, frozen, " +
   "canned or dried; whole, not a snack, mix or flavored version of it).\n" +
   "2. If \"already buys\" is given, pick only that same product, else null.\n" +
   "3. Prefer products in stock.\n" +
-  "4. Prefer Great Value (great_value: true) whenever it has one that fits. " +
+  "4. Prefer the store's own brand (store_brand: true) whenever it has one that fits. " +
   "For fresh produce and meat, where it has none, take the plain store one.\n" +
   "5. Prefer an ordinary household size over a bulk or multi-pack one.\n" +
   "Use null when nothing fits, or it isn't something you buy (\"reserved pasta water\").\n\n" +
@@ -128,31 +130,34 @@ export function priceNow(saved, products) {
  * Look up the next food that has no looked-up price, if this month's searches
  * allow it; with none waiting, refresh the oldest price that is due. What it
  * needs (see index.ts):
- *   db.claim()            → { book, store_id, ingredient_key, lines, product_name, product_size } or null
+ *   db.claim(stores)      → { book, store, store_id, ingredient_key, lines, product_name, product_size } or null
  *   db.save(food, price), db.none(food, note)
  *   db.giveBack(food)     — it didn't use up a try
  *   db.pause(minutes)     — every book
- *   db.claimRefresh()     → { store_id, name, size } or null; a miss isn't tried again for 10 days
+ *   db.claimRefresh(stores) → { store, store_id, name, size } or null; a miss isn't tried again for 10 days
  *   db.saveRefresh(product, price), db.pauseRefresh(minutes)
  *   left()                → searches left this month
- *   search(query, store)  → products; throws a WalmartError
+ *   search(query, store, store_id) → products; throws a WalmartError or KrogerError
+ *   stores                → the stores set up here, e.g. ["Walmart", "Smith's"]
  *   pick(food, products)  → Gemini's answer; throws a PickError
  * Returns what happened, for the log.
  */
-export async function lookNext(db, { left, search, pick }) {
+export async function lookNext(db, { left, search, pick, stores = ["Walmart"] }) {
   const remaining = await left();
-  if (remaining <= SEARCH_FLOOR) {
+  // Low on searches, only the stores that don't use them go on.
+  const open = stores.filter((s) => !SERPAPI_STORES.includes(s) || remaining > SEARCH_FLOOR);
+  if (!open.length) {
     await db.pause(LOW_PAUSE_MINUTES);
     return { status: "low", left: remaining };
   }
-  const food = await db.claim();
-  if (!food) return refreshNext(db, { remaining, search });
-  const what = { food: food.ingredient_key };
+  const food = await db.claim(open);
+  if (!food) return refreshNext(db, { remaining, search, stores });
+  const what = { food: food.ingredient_key, store: food.store };
   const query = food.product_name ? [food.product_name, food.product_size].filter(Boolean).join(" ") : food.ingredient_key;
 
   let products;
   try {
-    products = await search(query, food.store_id);
+    products = await search(query, food.store, food.store_id);
   } catch (e) {
     // Another store's prices would use up a search per food for nothing.
     if (e?.kind === "store") await db.giveBack(food);
@@ -183,16 +188,17 @@ export async function lookNext(db, { left, search, pick }) {
   return { status: "found", ...what, ...price };
 }
 
-async function refreshNext(db, { remaining, search }) {
-  if (remaining <= REFRESH_FLOOR) {
+async function refreshNext(db, { remaining, search, stores }) {
+  const open = stores.filter((s) => !SERPAPI_STORES.includes(s) || remaining > REFRESH_FLOOR);
+  if (!open.length) {
     await db.pauseRefresh(LOW_PAUSE_MINUTES);
     return { status: "low for refreshing", left: remaining };
   }
-  const product = await db.claimRefresh();
-  if (!product) return { status: "idle" };
+  const product = await db.claimRefresh(open);
+  if (!product) return open.length < stores.length ? { status: "low for refreshing", left: remaining } : { status: "idle" };
   let products;
   try {
-    products = await search(product.name, product.store_id);
+    products = await search(product.name, product.store, product.store_id);
   } catch (e) {
     await db.pause(e?.kind === "store" ? LOW_PAUSE_MINUTES : ERROR_PAUSE_MINUTES);
     return { status: "refresh failed", name: product.name, error: String(e?.message ?? e) };

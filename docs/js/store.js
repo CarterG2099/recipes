@@ -109,7 +109,7 @@ export function registerSettingsStore() {
     units: UNIT_CHOICES.some((u) => u.value === saved) ? saved : 'us',
     unitChoices: UNIT_CHOICES,
     people: null,          // allowed_emails rows once loaded, for admins
-    lookup: null,          // { store, searches_left, checked_at } once loaded, for editors
+    lookup: null,          // { store, smiths, searches_left, checked_at } once loaded, for editors
     get unitHelp() { return UNIT_CHOICES.find((u) => u.value === this.units).help; },
     setUnits(u) {
       this.units = u;
