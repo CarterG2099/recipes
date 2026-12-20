@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { linksFromText, groupItems, splitPhoto, pendingItems, rowFromDraft } from '../docs/js/bulk.js';
+import { linksFromText, groupItems, splitPhoto, pendingItems, rowFromDraft, isScreenshotShape } from '../docs/js/bulk.js';
 
 const A = 'https://sugarspunrun.com/meringue-cookie-recipe/';
 const B = 'https://www.allrecipes.com/recipe/10813/best-chocolate-chip-cookies/';
@@ -90,4 +90,13 @@ test('rowFromDraft: a missing title still saves, as "Untitled recipe"', () => {
   assert.equal(row.source_url, null);
   assert.deepEqual(row.image_urls, []);
   assert.equal(row.needs_review, true);
+});
+
+test('isScreenshotShape: a phone screen is a screenshot; camera photos and odd sizes are not', () => {
+  assert.equal(isScreenshotShape(736, 1600), true);    // Aana's TikTok screenshots
+  assert.equal(isScreenshotShape(1179, 2556), true);   // an iPhone screenshot
+  assert.equal(isScreenshotShape(3024, 4032), false);  // a 4:3 camera photo
+  assert.equal(isScreenshotShape(338, 600), false);    // 16:9, not tall enough
+  assert.equal(isScreenshotShape(1600, 736), false);   // sideways
+  assert.equal(isScreenshotShape(0, 100), false);
 });

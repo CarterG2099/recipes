@@ -12,7 +12,19 @@ import { supabase } from '../supabase.js';
 import { isEmptyDraft, linkErrorMessage } from '../importing.js';
 import { invokeFunction, readFiles } from '../reading.js';
 import { openCamera } from '../camera.js';
-import { linksFromText, groupItems, splitPhoto, pendingItems, rowFromDraft } from '../bulk.js';
+import { linksFromText, groupItems, splitPhoto, pendingItems, rowFromDraft, isScreenshotShape } from '../bulk.js';
+
+/** A picture that can't be measured counts as a photo, read on its own as before. */
+async function screenshotShaped(file) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const shaped = isScreenshotShape(bitmap.width, bitmap.height);
+    bitmap.close();
+    return shaped;
+  } catch (_) {
+    return false;
+  }
+}
 
 /** A failure whose message is already written for the person reading it. */
 class ReadError extends Error {}
@@ -97,11 +109,22 @@ window.bulkPage = function bulkPage() {
       this.$nextTick(() => this.addLinks());
     },
 
-    addFiles(list) {
+    async addFiles(list) {
       const files = [...(list || [])];
       const skipped = files.filter((f) => !f.type.startsWith('image/') && !isPdf(f));
+      // Screenshots picked together are one recipe across several screens; the
+      // first one's row takes them all, and the split button takes one out if not.
+      const shots = [];
       for (const file of files) {
-        if (file.type.startsWith('image/')) {
+        if (file.type.startsWith('image/') && await screenshotShaped(file)) shots.push(file);
+      }
+      const together = shots.length > 1;
+      for (const file of files) {
+        if (together && file === shots[0]) {
+          this._add({ kind: 'photos', files: shots.map((f) => ({ file: f, preview: URL.createObjectURL(f) })) });
+        } else if (together && shots.includes(file)) {
+          continue;
+        } else if (file.type.startsWith('image/')) {
           this._add({ kind: 'photos', files: [{ file, preview: URL.createObjectURL(file) }] });
         } else if (isPdf(file)) {
           this._add({ kind: 'pdf', files: [{ file, preview: null }] });

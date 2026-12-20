@@ -9,6 +9,8 @@ import { setUp, ORIGIN, LINK, SAMPLE_IMAGE, PDF, DRAFT, EMPTY_DRAFT } from './fa
 const LINK2 = 'https://www.allrecipes.com/recipe/10813/best-chocolate-chip-cookies/';
 // Playwright won't mix file paths and buffers in one pick, so the photo comes as a buffer too.
 const IMG = { name: 'card.jpeg', mimeType: 'image/jpeg', buffer: readFileSync(SAMPLE_IMAGE) };
+// Shaped like a phone screenshot (about 2:1), unlike the 16:9 sample photo.
+const SHOT = (n) => ({ name: `shot${n}.jpeg`, mimeType: 'image/jpeg', buffer: readFileSync(new URL('./screenshot.jpeg', import.meta.url)) });
 
 const linksBox = (page) => page.getByLabel('Recipe links');
 const filePick = (page) => page.locator('input[x-ref="filePick"]');
@@ -177,4 +179,27 @@ test('bulk: an item can be removed before reading', async ({ page }) => {
   await addButton(page).click();
   await expect(page.locator('.bulk-status.saved:visible')).toHaveCount(1);
   expect(calls.imports).toEqual([{ url: LINK2 }]);
+});
+
+test('bulk: screenshots picked together are read as one recipe; a camera photo picked with them stays its own', async ({ page }) => {
+  const calls = await setUp(page);
+  await open(page);
+  await filePick(page).setInputFiles([SHOT(1), SHOT(2), IMG, SHOT(3)]);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(rows(page).first().locator('img')).toHaveCount(3);
+  await expect(rows(page).first()).toContainText('Read together as one recipe');
+  await expect(addButton(page)).toHaveText('Add 2 recipes');
+
+  await addButton(page).click();
+  await expect(page.locator('.bulk-status.saved:visible')).toHaveCount(2);
+  expect(calls.photoReads.map((r) => r.images.length)).toEqual([3, 1]);
+  expect(calls.inserts.map((r) => r.image_urls.length)).toEqual([3, 1]);
+});
+
+test('bulk: one screenshot on its own is still one recipe', async ({ page }) => {
+  await setUp(page);
+  await open(page);
+  await filePick(page).setInputFiles([SHOT(1), IMG]);
+  await expect(rows(page)).toHaveCount(2);
+  await expect(addButton(page)).toHaveText('Add 2 recipes');
 });
