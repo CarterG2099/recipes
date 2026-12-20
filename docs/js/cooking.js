@@ -415,6 +415,16 @@ export function segmentStep(step) {
   return out.length ? out : [{ text: step == null ? '' : String(step) }];
 }
 
+/**
+ * Which way a finger moved across a Cook mode step: 'next' for a swipe to the
+ * left, 'prev' for one to the right, null for a tap, a short drag, or a drag
+ * that is mostly up or down (scrolling a long step).
+ */
+export function swipeDirection(dx, dy) {
+  if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return null;
+  return dx < 0 ? 'next' : 'prev';
+}
+
 /** mm:ss for a non-negative second count. */
 export function fmtClock(s) {
   s = Math.max(0, Math.floor(s || 0));

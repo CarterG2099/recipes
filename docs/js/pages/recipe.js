@@ -5,7 +5,7 @@
  */
 
 import { supabase } from '../supabase.js';
-import { fmtFrac, transform, convertTemps, segmentStep, fmtClock, nextUnitSystem, fmtMinutes, splitAmount } from '../cooking.js';
+import { fmtFrac, transform, convertTemps, segmentStep, fmtClock, nextUnitSystem, fmtMinutes, splitAmount, swipeDirection } from '../cooking.js';
 import { nutritionLine, hasNutrition, calculateNutrition, waitForSaved, CALC_COLUMNS, macroSplit } from '../nutrition.js';
 import { canEditRecipe } from '../access.js';
 import { tagSheet } from '../tag-sheet.js';
@@ -474,6 +474,16 @@ window.recipePage = function recipePage() {
     },
     cookNext() { if (this.cookStep < this.convertedSteps.length - 1) this.cookStep++; },
     cookPrev() { if (this.cookStep > 0) this.cookStep--; },
+    cookTouchStart(e) { const t = e.changedTouches[0]; this._swipeFrom = { x: t.clientX, y: t.clientY }; },
+    cookTouchEnd(e) {
+      const from = this._swipeFrom;
+      this._swipeFrom = null;
+      if (!from || this.cookIngOpen) return;
+      const t = e.changedTouches[0];
+      const way = swipeDirection(t.clientX - from.x, t.clientY - from.y);
+      if (way === 'next') this.cookNext();
+      else if (way === 'prev') this.cookPrev();
+    },
 
     // ── keep screen on ──
     get wakeSupported() { return 'wakeLock' in navigator; },

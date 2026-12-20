@@ -255,7 +255,7 @@
         <span x-text="`Step ${cookStep + 1} of ${convertedSteps.length}`"></span>
         <button class="btn btn-ghost btn-sm" @click="exitCook()">✕ Done</button>
       </div>
-      <div class="cook-step">
+      <div class="cook-step" @touchstart.passive="cookTouchStart($event)" @touchend="cookTouchEnd($event)">
         <template x-for="(seg, j) in (stepSegments[cookStep] || [])" :key="j"><span><span x-show="seg.text" x-text="seg.text"></span><button x-show="seg.timer" class="timer-chip lg" @click="startTimer(seg.timer, seg.label)" x-text="'⏱ ' + seg.label"></button><span x-show="seg.temp" class="temp-chip lg" x-text="seg.temp"></span></span></template>
       </div>
       <div class="cook-nav">
