@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   parseQty, fmtFrac, transform, convertTemps, parseTimers, segmentStep, fmtClock, filterRecipes,
   filterByOwner, collectTags, totalMinutes, proteinPct, parseSearch, withTag, tagFromInput, tagSuggestions, nextUnitSystem, fmtMinutes, splitAmount,
+  swipeDirection,
 } from '../docs/js/cooking.js';
 
 test('parseQty: integers, decimals, fractions, unicode, mixed', () => {
@@ -692,4 +693,14 @@ test('commonFoods: the main foods used most, by their last two words', () => {
   const R = (lines) => ({ ingredient_items: lines.map(itemOf) });
   const foods = commonFoods([R(['2 lb boneless skinless chicken breast', '1 onion']), R(['1 lb chicken breast', '1 onion']), R(['1 lemon'])]);
   assert.deepEqual(foods, ['chicken breast', 'onion', 'lemon']);
+});
+
+test('swipeDirection: left is the next step, right the previous; taps, short and up-down drags are neither', () => {
+  assert.equal(swipeDirection(-80, 10), 'next');
+  assert.equal(swipeDirection(80, -10), 'prev');
+  assert.equal(swipeDirection(-50, 0), 'next');
+  assert.equal(swipeDirection(-49, 0), null);      // too short
+  assert.equal(swipeDirection(0, 0), null);        // a tap
+  assert.equal(swipeDirection(-80, 60), null);     // mostly scrolling
+  assert.equal(swipeDirection(90, 60), 'prev');    // sideways enough
 });

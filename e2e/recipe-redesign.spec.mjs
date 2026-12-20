@@ -129,3 +129,33 @@ test('cook mode: not a Plates member, Finish just closes it', async ({ page }) =
   await expect(page.getByRole('dialog', { name: 'What went in?' })).toBeHidden();
   expect(calls.cookWrites).toHaveLength(0);
 });
+
+test('cook mode: swiping the step left goes to the next step, right goes back, and scrolling does neither', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...DIP, instructions: ['Stir it together.', 'Spread it in a dish.', 'Bake until bubbly.'] }] });
+  await page.goto(`${ORIGIN}/recipe.html?id=59`);
+  await page.getByRole('button', { name: 'Start cooking' }).click();
+  const step = page.locator('.cook-step');
+  const top = page.locator('.cook-top');
+  const swipe = (dx, dy) => step.evaluate((el, [dx, dy]) => {
+    const at = (x, y) => [new Touch({ identifier: 1, target: el, clientX: x, clientY: y })];
+    el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: at(200, 300), changedTouches: at(200, 300) }));
+    el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, touches: [], changedTouches: at(200 + dx, 300 + dy) }));
+  }, [dx, dy]);
+
+  await expect(top).toContainText('Step 1 of 3');
+  await swipe(-120, 5);
+  await expect(top).toContainText('Step 2 of 3');
+  await expect(step).toContainText('Spread it in a dish.');
+  await swipe(-70, -200);                   // scrolling a long step, a little sideways
+  await expect(top).toContainText('Step 2 of 3');
+  await swipe(-120, 0);
+  await expect(top).toContainText('Step 3 of 3');
+  await swipe(-120, 0);                     // the last step stays put; Finish is a tap
+  await expect(top).toContainText('Step 3 of 3');
+  await expect(page.locator('.cook-overlay')).toBeVisible();
+  await swipe(120, 0);
+  await expect(top).toContainText('Step 2 of 3');
+  await swipe(150, -20);
+  await swipe(150, 0);                      // the first step stays put
+  await expect(top).toContainText('Step 1 of 3');
+});
