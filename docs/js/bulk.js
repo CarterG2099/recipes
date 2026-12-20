@@ -20,6 +20,16 @@ export function linksFromText(text) {
   return out;
 }
 
+/**
+ * Whether a picture is shaped like a phone screenshot: much taller than wide
+ * (about 2:1, where a camera photo is 4:3). Screenshots picked together are
+ * nearly always one recipe scrolled across several screens, like a TikTok
+ * caption, so bulk add reads them as one.
+ */
+export function isScreenshotShape(width, height) {
+  return width > 0 && height / width >= 1.9;
+}
+
 const groupable = (item) => item.kind === 'photos' && (item.status === 'ready' || item.status === 'failed');
 
 /**
