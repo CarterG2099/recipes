@@ -117,7 +117,7 @@ test('new recipe: a TikTok whose description has no recipe says to use screensho
   await choose(page, 'A link');
   await linkInput(page).fill(TIKTOK);
   await nextButton(page).click();
-  await expect(stepError(page)).toContainText("That TikTok's description doesn't have the recipe written out. Try screenshots");
+  await expect(stepError(page)).toContainText("That post's description doesn't have the recipe written out. Try screenshots");
   expect(calls.imports.at(-1)).toEqual({ url: TIKTOK });
   await expect(titleInput(page)).toBeHidden();
 });
@@ -374,4 +374,16 @@ test('editing: saving a recipe that needed review clears the mark', async ({ pag
   await saveButton(page).click();
   await expect.poll(() => calls.updates.length).toBe(1);
   expect(calls.updates[0]).toMatchObject({ id: 'eq.31', body: { needs_review: false, title: 'Meringue Cookies' } });
+});
+
+test('new recipe: a link shared to the app is read straight away, and only once', async ({ page }) => {
+  const TIKTOK = 'https://vm.tiktok.com/ZMabc123/';
+  const calls = await setUp(page);
+  await page.goto(`${ORIGIN}/edit.html?title=&text=${encodeURIComponent(`Check this out ${TIKTOK}`)}`);
+  await expect(titleInput(page)).toHaveValue(DRAFT.title);
+  expect(calls.imports).toEqual([{ url: TIKTOK }]);
+  await expect(page).toHaveURL(`${ORIGIN}/edit.html`);
+  await page.reload();
+  await expect(page.getByRole('button', { name: /A link/ })).toBeVisible();
+  expect(calls.imports).toHaveLength(1);
 });

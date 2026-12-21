@@ -10,7 +10,7 @@
 import { supabase } from '../supabase.js';
 import { MACROS, servingsCountFrom, hasNutrition, nutritionChanged, nutritionBasis, nutritionStale } from '../nutrition.js';
 import { canEditRecipe } from '../access.js';
-import { shouldImportOnSave, findRecipeUrl, isEmptyDraft, linkErrorMessage } from '../importing.js';
+import { shouldImportOnSave, findRecipeUrl, isEmptyDraft, linkErrorMessage, sharedLink } from '../importing.js';
 import { prepImage, uploadBlob, invokeFunction, readFiles, blobToBase64 } from '../reading.js';
 import { openCamera } from '../camera.js';
 import { UNITS, parseIngredient, describeItem, fixesFromStored, itemsForSave } from '../ingredients.js';
@@ -117,6 +117,15 @@ window.editPage = function editPage() {
 
       const params = new URLSearchParams(window.location.search);
       if (!this.id && params.get('cookbook')) { await this._readFromBook(params); return; }
+      const shared = this.id ? null : sharedLink(params);
+      if (shared) {
+        // Read once: a reload or Back shouldn't import it again.
+        history.replaceState(null, '', '/edit.html');
+        this.pickSource('link');
+        this.importUrlValue = shared;
+        await this.nextLink();
+        return;
+      }
       if (!this.id) { this._restoreDraft(); return; }
       const { data, error } = await supabase.from('recipes').select('*').eq('id', this.id).maybeSingle();
       if (error || !data) { this.error = "Couldn't load this recipe for editing."; return; }
