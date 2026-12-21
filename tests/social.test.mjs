@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { metaSite, captionFromPreview, readMetaPost, instagramCode, captionFromEmbed, embedUrl } from '../supabase/functions/import-url/social.js';
+import { metaSite, captionFromPreview, readMetaPost, instagramCode, instagramCodeInPage, captionFromEmbed, embedUrl } from '../supabase/functions/import-url/social.js';
 import { sharedLink, linkErrorMessage } from '../docs/js/importing.js';
 
 const POST = 'https://www.instagram.com/reel/C1abcDEF/';
@@ -118,4 +118,30 @@ test('readMetaPost: the embed page is skipped when the preview already had the c
   const fetch = fakeFetch([[(u) => u === POST, () => reply(200, igPage(CAPTION))], [isGemini, () => gemini(DRAFT)]]);
   await readMetaPost(POST, { apiKey: 'k', models: ['a'], fetch });
   assert.equal(fetch.calls.some((c) => c.url.includes('/embed/')), false);
+});
+
+const SHELL = (head, body = '') => `<html><head><title>Instagram</title>${head}</head><body>${body}<script>window.x = 1</script></body></html>`;
+
+test('instagramCodeInPage: from the canonical link, og:url, or the shortcode in the page data; else null', () => {
+  assert.deepEqual(instagramCodeInPage(SHELL('<link rel="canonical" href="https://www.instagram.com/reel/C1abcDEF/">')), { code: 'C1abcDEF', from: 'canonical' });
+  assert.deepEqual(instagramCodeInPage(SHELL('<link href="https://www.instagram.com/p/Cx_9-a1/" rel="canonical">')), { code: 'Cx_9-a1', from: 'canonical' });
+  assert.deepEqual(instagramCodeInPage(SHELL('<meta property="og:url" content="https://www.instagram.com/reel/C2xyz12/">')), { code: 'C2xyz12', from: 'og:url' });
+  assert.deepEqual(instagramCodeInPage(SHELL('', '<script type="application/json">{"media":{"code":"C3qrs789","id":"1"}}</script>')), { code: 'C3qrs789', from: 'data' });
+  assert.deepEqual(instagramCodeInPage(SHELL('', '<script>{\\"shortcode\\":\\"C4tuv012\\"}</script>')), { code: 'C4tuv012', from: 'data' });
+  // A canonical link to the home page isn't a post; the data's code is used instead.
+  assert.deepEqual(instagramCodeInPage(SHELL('<link rel="canonical" href="https://www.instagram.com/">', '{"code":"C5wxy345"}')), { code: 'C5wxy345', from: 'data' });
+  assert.equal(instagramCodeInPage(SHELL('<link rel="canonical" href="https://www.instagram.com/">')), null);
+});
+
+test('readMetaPost: a share link answered with the app shell is read via the code inside the page', async () => {
+  const SHARE = 'https://www.instagram.com/share/GqGiJSzHh';
+  const fetch = fakeFetch([
+    [(u) => u === SHARE, () => reply(200, SHELL('<link rel="canonical" href="https://www.instagram.com/reel/C1abcDEF/">'), { url: SHARE })],
+    [(u) => u === embedUrl('C1abcDEF'), () => reply(200, EMBED)],
+    [isGemini, () => gemini(DRAFT)],
+  ]);
+  const r = await readMetaPost(SHARE, { apiKey: 'k', models: ['a'], fetch });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.source_url, 'https://www.instagram.com/p/C1abcDEF/');
+  assert.equal(r.body.description, 'From raecooks on Instagram.');
 });
