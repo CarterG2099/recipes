@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { metaSite, captionFromPreview, readMetaPost, instagramCode, instagramCodeInPage, captionFromEmbed, embedUrl } from '../supabase/functions/import-url/social.js';
+import { metaSite, captionFromPreview, readMetaPost, instagramCode, instagramCodeInPage, captionFromEmbed, embedUrl, IMPORTER_HEADERS } from '../supabase/functions/import-url/social.js';
 import { sharedLink, linkErrorMessage } from '../docs/js/importing.js';
 
 const POST = 'https://www.instagram.com/reel/C1abcDEF/';
@@ -12,13 +12,13 @@ const DRAFT = {
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/\n/g, '&#10;');
 const igPage = (caption) => `<html><head><meta property="og:title" content="Rae on Instagram"><meta property="og:description" content="${esc(`1,234 likes, 56 comments - raecooks on December 1, 2026: "${caption}"`)}" /></head></html>`;
 
-const reply = (status, body, extra = {}) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => body, ...extra });
+const reply = (status, body, extra = {}) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => body, headers: new Headers(extra.headers ?? {}), ...extra, ...(extra.headers ? { headers: new Headers(extra.headers) } : {}) });
 const gemini = (read) => reply(200, { candidates: [{ content: { parts: [{ text: JSON.stringify(read) }] } }] });
 function fakeFetch(routes) {
   const calls = [];
   const fn = async (url, opts) => {
-    calls.push({ url: String(url), body: opts?.body ? JSON.parse(opts.body) : null });
-    for (const [match, answer] of routes) if (match(String(url))) return answer();
+    calls.push({ url: String(url), body: opts?.body ? JSON.parse(opts.body) : null, agent: opts?.headers?.['User-Agent'] ?? null, redirect: opts?.redirect ?? null });
+    for (const [match, answer] of routes) if (match(String(url), opts)) return answer(String(url), opts);
     throw new Error(`no route for ${url}`);
   };
   fn.calls = calls;
@@ -60,8 +60,8 @@ test('readMetaPost: the caption goes to Gemini and comes back as a draft crediti
 test('readMetaPost: a login wall or no recipe each say what to do', async () => {
   const wall = fakeFetch([[(u) => u === POST, () => reply(200, '<html><title>Log in</title></html>')]]);
   const w = await readMetaPost(POST, { apiKey: 'k', models: ['a'], fetch: wall });
-  assert.equal(w.status, 502);
-  assert.match(linkErrorMessage(w.body.error), /couldn't open that page/);
+  assert.equal(w.status, 422);
+  assert.match(linkErrorMessage(w.body.error), /Instagram didn't let us read that post\. Take screenshots/);
 
   const FB = 'https://www.facebook.com/share/r/abc/';
   const none = fakeFetch([[(u) => u === FB, () => reply(200, `<meta property="og:description" content="Recipe in comments!">`)], [isGemini, () => gemini({ title: '', ingredients: [], instructions: [] })]]);
@@ -144,4 +144,45 @@ test('readMetaPost: a share link answered with the app shell is read via the cod
   assert.equal(r.status, 200);
   assert.equal(r.body.source_url, 'https://www.instagram.com/p/C1abcDEF/');
   assert.equal(r.body.description, 'From raecooks on Instagram.');
+});
+
+const SHARE_LINK = 'https://www.instagram.com/share/F-tGpKtvk';
+const asImporter = (u, opts) => u === SHARE_LINK && opts?.headers?.['User-Agent'] === IMPORTER_HEADERS['User-Agent'];
+const asBrowser = (u, opts) => u === SHARE_LINK && opts?.headers?.['User-Agent'] !== IMPORTER_HEADERS['User-Agent'];
+
+test('readMetaPost: a share link that redirects an importer to the post is read from the embed page', async () => {
+  const fetch = fakeFetch([
+    [asBrowser, () => reply(200, SHELL(''), { url: SHARE_LINK })],
+    [asImporter, () => reply(302, '', { headers: { location: 'https://www.instagram.com/reel/C1abcDEF/?igsh=x' } })],
+    [(u) => u === embedUrl('C1abcDEF'), () => reply(200, EMBED)],
+    [isGemini, () => gemini(DRAFT)],
+  ]);
+  const r = await readMetaPost(SHARE_LINK, { apiKey: 'k', models: ['a'], fetch });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.source_url, 'https://www.instagram.com/p/C1abcDEF/');
+  const asked = fetch.calls.find((c) => c.agent === IMPORTER_HEADERS['User-Agent']);
+  assert.equal(asked.redirect, 'manual');
+});
+
+test('readMetaPost: a share link that gives an importer the preview text is read from that', async () => {
+  const fetch = fakeFetch([
+    [asBrowser, () => reply(200, SHELL(''), { url: SHARE_LINK })],
+    [asImporter, () => reply(200, igPage(CAPTION).replace('</head>', '<link rel="canonical" href="https://www.instagram.com/reel/C1abcDEF/"></head>'))],
+    [isGemini, () => gemini(DRAFT)],
+  ]);
+  const r = await readMetaPost(SHARE_LINK, { apiKey: 'k', models: ['a'], fetch });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.description, 'From raecooks on Instagram.');
+  assert.equal(fetch.calls.some((c) => c.url.includes('/embed/')), false);
+});
+
+test('readMetaPost: a share link nobody will name the post for says to use screenshots', async () => {
+  const fetch = fakeFetch([
+    [asBrowser, () => reply(200, SHELL(''), { url: SHARE_LINK })],
+    [asImporter, () => reply(200, SHELL(''))],
+  ]);
+  const r = await readMetaPost(SHARE_LINK, { apiKey: 'k', models: ['a'], fetch });
+  assert.equal(r.status, 422);
+  assert.equal(linkErrorMessage(r.body.error), "Instagram didn't let us read that post. Take screenshots of the recipe and add those instead.");
+  assert.equal(fetch.calls.some((c) => c.url.includes('generativelanguage')), false);
 });

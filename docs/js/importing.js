@@ -67,6 +67,9 @@ export function sharedLink(params) {
  * be reached or refuses us; anything else is our side.
  */
 export function linkErrorMessage(detail) {
+  if (/instagram didn't let us read/i.test(detail || '')) {
+    return "Instagram didn't let us read that post. Take screenshots of the recipe and add those instead.";
+  }
   if (/no recipe in the (tiktok|instagram|facebook)/i.test(detail || '')) {
     return "That post's description doesn't have the recipe written out. Try screenshots of the recipe instead.";
   }
