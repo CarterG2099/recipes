@@ -108,3 +108,46 @@ test('edit: an imported recipe is saved with its entries filled in', async ({ pa
     { qty: 0.75, unit: 'cup', size: null, name: 'granulated sugar', staple: false },
   ]);
 });
+
+test('edit: Re-estimate works out the unsaved lines the way Calculate does, and saving keeps where the numbers came from', async ({ page }) => {
+  const COCONUT = {
+    ...SAVED, id: 71, title: 'Coconut Lime Chicken', servings: '4', servings_count: 4,
+    ingredients: ['4 chicken breasts', '3 tbsp butter'], ingredient_items: null,
+    calories: 675, protein_g: 56.6, carbs_g: 61.9, fat_g: 20.7, fiber_g: 1.8, sodium_mg: 768, nutrition_source: 'lookup',
+  };
+  const calls = await setUp(page, {
+    recipes: [COCONUT],
+    estimate: { servings_count: 4, source: 'lookup', lines: [],
+      per_serving: { calories: 637, protein_g: 56.6, carbs_g: 61.9, fat_g: 16.4, fiber_g: 1.8, sodium_mg: 734 } },
+  });
+  await page.goto(`${ORIGIN}/edit.html?id=71`);
+  await box(page, 1).fill('1.5 tbsp butter');
+
+  const button = page.getByRole('button', { name: '↻ Re-estimate' });
+  await expect(page.getByRole('button', { name: /Estimate from ingredients/ })).toHaveCount(0);
+  await button.click();
+  await expect.poll(() => calls.estimates.length).toBe(1);
+  expect(calls.estimates[0]).toEqual({
+    title: 'Coconut Lime Chicken',
+    ingredients: ['4 chicken breasts', '1.5 tbsp butter'],
+    ingredient_items: [
+      { qty: 4, unit: null, size: null, name: 'chicken breast', staple: false },
+      { qty: 1.5, unit: 'tbsp', size: null, name: 'butter', staple: false },
+    ],
+    servings_count: 4,
+  });
+  await expect(page.locator('.form-group').filter({ has: page.locator('.form-label', { hasText: /^Calories$/ }) }).locator('input')).toHaveValue('637');
+  await expect(page.locator('.form-group').filter({ has: page.locator('.form-label', { hasText: /^Fat \(g\)$/ }) }).locator('input')).toHaveValue('16.4');
+  await expect(page.getByText('Looked up from the ingredients, some estimated by AI')).toBeVisible();
+
+  await saveButton(page).click();
+  await expect.poll(() => calls.updates.length).toBe(1);
+  expect(calls.updates[0].body).toMatchObject({ calories: 637, fat_g: 16.4, sodium_mg: 734, nutrition_source: 'lookup' });
+});
+
+test('edit: with no numbers yet the button still says Estimate from ingredients', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...RECIPE, calories: null, protein_g: null, carbs_g: null, fat_g: null }] });
+  await page.goto(`${ORIGIN}/edit.html?id=31`);
+  await expect(page.getByRole('button', { name: '✨ Estimate from ingredients' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '↻ Re-estimate' })).toHaveCount(0);
+});

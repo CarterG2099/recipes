@@ -91,6 +91,7 @@ window.editPage = function editPage() {
     breakdown: null,
     _nutritionBefore: null,
     _estimated: null,
+    _estimatedSource: null,
 
     get id() {
       return new URLSearchParams(window.location.search).get('id');
@@ -219,6 +220,12 @@ window.editPage = function editPage() {
     },
 
     /** "estimated" / "entered by hand" / nothing, for the label beside the fields. */
+    /** Re-estimate once there are numbers, so a changed recipe can be worked out again. */
+    get estimateLabel() {
+      if (this.estimating) return 'Estimating…';
+      return hasNutrition(this.form) ? '↻ Re-estimate' : '✨ Estimate from ingredients';
+    },
+
     get nutritionSourceLabel() {
       if (!hasNutrition(this.form)) return '';
       return {
@@ -261,6 +268,9 @@ window.editPage = function editPage() {
           body: {
             title: this.form.title.trim(),
             ingredients,
+            // The lines as read into amounts, so they are added up the way the
+            // recipe page's Calculate does (USDA first), unsaved edits included.
+            ingredient_items: itemsForSave(ingredients, this.itemFixes),
             servings_count: this.form.servings_count || null,
           },
         });
@@ -277,7 +287,8 @@ window.editPage = function editPage() {
         }
         if (data.per_serving) {
           for (const m of MACROS) this.form[m] = data.per_serving[m];
-          this.form.nutrition_source = 'gemini';
+          this.form.nutrition_source = data.source || 'gemini';
+          this._estimatedSource = this.form.nutrition_source;
           this._estimated = nutritionOf(this.form);
           Alpine.store('ui').showToast('Estimated — check the numbers, then save.');
         } else {
@@ -296,6 +307,7 @@ window.editPage = function editPage() {
       this.form.nutrition_source = null;
       this.breakdown = null;
       this._estimated = null;
+      this._estimatedSource = null;
     },
 
     // Drag-to-reorder for an ingredient/instruction list. Sortable moves the DOM
@@ -651,7 +663,7 @@ window.editPage = function editPage() {
       const changedSinceLoad = nutritionChanged(this._nutritionBefore, now);
       const stillTheEstimate = this._estimated && !nutritionChanged(this._estimated, now);
 
-      if (stillTheEstimate) out.nutrition_source = 'gemini';
+      if (stillTheEstimate) out.nutrition_source = this._estimatedSource || 'gemini';
       else if (changedSinceLoad) out.nutrition_source = 'manual';
       else out.nutrition_source = this.form.nutrition_source ?? 'manual';
 
