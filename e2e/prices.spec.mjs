@@ -153,7 +153,7 @@ test('prices: a price typed in can be from any store, and its store can be chang
   await page.getByLabel('New item price').fill('6.49');
   await page.getByLabel('New item store').fill('Costco');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  expect(calls.priceWrites.at(-1).insert[0]).toMatchObject({ name: 'Kirkland Large Eggs', store: 'Costco', price: 6.49 });
+  await expect.poll(() => calls.priceWrites.at(-1)?.insert?.[0]).toMatchObject({ name: 'Kirkland Large Eggs', store: 'Costco', price: 6.49 });
   await expect(priceRows(page).filter({ hasText: 'Kirkland' }).locator('.price-src')).toContainText('Costco');
   // The store box keeps the last store, for adding several from one trip.
   await expect(page.getByLabel('New item store')).toHaveValue('Costco');
@@ -162,12 +162,12 @@ test('prices: a price typed in can be from any store, and its store can be chang
   await expect(page.getByLabel('Store', { exact: true })).toHaveValue('Walmart');
   await page.getByLabel('Store', { exact: true }).fill("Smith's");
   await page.getByRole('button', { name: 'Save' }).click();
-  expect(calls.priceWrites.at(-1)).toMatchObject({ update: 1, store: "Smith's" });
+  await expect.poll(() => calls.priceWrites.at(-1)).toMatchObject({ update: 1, store: "Smith's" });
 
   // Left blank, it's Walmart.
   await page.getByLabel('New item name').fill('Bananas');
   await page.getByLabel('New item price').fill('0.25');
   await page.getByLabel('New item store').fill('  ');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  expect(calls.priceWrites.at(-1).insert[0]).toMatchObject({ name: 'Bananas', store: 'Walmart' });
+  await expect.poll(() => calls.priceWrites.at(-1)?.insert?.[0]).toMatchObject({ name: 'Bananas', store: 'Walmart' });
 });

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isTikTok, captionFromPage, tiktokCaption, recipeFromCaption, readTikTok } from '../supabase/functions/import-url/tiktok.js';
+import { isTikTok, captionFromPage, tiktokCaption, readTikTok } from '../supabase/functions/import-url/tiktok.js';
+import { recipeFromCaption } from '../supabase/functions/import-url/caption.js';
 import { linkErrorMessage } from '../docs/js/importing.js';
 
 const VIDEO = 'https://www.tiktok.com/@rae/video/7421234567890123456';
@@ -98,7 +99,7 @@ test('readTikTok: no recipe in the description, or no description, says so in wo
   const none = fakeFetch([[isOembed, () => reply(200, { title: 'Recipe in bio!', author_name: 'Rae' })], [isGemini, () => gemini({ title: '', ingredients: [], instructions: [] })]]);
   const r = await readTikTok(VIDEO, { apiKey: 'k', models: ['a'], fetch: none });
   assert.equal(r.status, 422);
-  assert.match(linkErrorMessage(r.body.error), /description doesn't have the recipe written out\. Try screenshots/);
+  assert.match(linkErrorMessage(r.body.error), /That post's description doesn't have the recipe written out\. Try screenshots/);
 
   const gone = fakeFetch([[isOembed, () => reply(404, {})], [(u) => u === VIDEO, () => reply(404, '')]]);
   const g = await readTikTok(VIDEO, { apiKey: 'k', models: ['a'], fetch: gone });

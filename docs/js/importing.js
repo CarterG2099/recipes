@@ -50,13 +50,25 @@ export function isEmptyDraft(draft) {
 }
 
 /**
+ * The link handed to the app by a share (Android's share menu fills url, text
+ * or title depending on the app sharing; the iPhone Shortcut fills url), or null.
+ */
+export function sharedLink(params) {
+  for (const key of ['url', 'text', 'title']) {
+    const link = findRecipeUrl(params.get(key));
+    if (link) return link;
+  }
+  return null;
+}
+
+/**
  * What to tell a person when a link import fails, from the function's error.
  * The import-url function says "Could not fetch that URL" when the site can't
  * be reached or refuses us; anything else is our side.
  */
 export function linkErrorMessage(detail) {
-  if (/no recipe in the tiktok/i.test(detail || '')) {
-    return "That TikTok's description doesn't have the recipe written out. Try screenshots of the recipe instead.";
+  if (/no recipe in the (tiktok|instagram|facebook)/i.test(detail || '')) {
+    return "That post's description doesn't have the recipe written out. Try screenshots of the recipe instead.";
   }
   if (/could not fetch/i.test(detail || '')) {
     return "We couldn't open that page. Check the link is complete, or try a screenshot instead.";
