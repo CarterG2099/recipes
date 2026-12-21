@@ -151,3 +151,38 @@ test('edit: with no numbers yet the button still says Estimate from ingredients'
   await expect(page.getByRole('button', { name: '✨ Estimate from ingredients' })).toBeVisible();
   await expect(page.getByRole('button', { name: '↻ Re-estimate' })).toHaveCount(0);
 });
+
+test('edit: changing an ingredient marks the nutrition out of date until it is re-estimated', async ({ page }) => {
+  const COCONUT = {
+    ...SAVED, id: 71, title: 'Coconut Lime Chicken', servings: '4', servings_count: 4,
+    ingredients: ['4 chicken breasts', '3 tbsp butter'], ingredient_items: null,
+    calories: 675, protein_g: 56.6, carbs_g: 61.9, fat_g: 20.7, fiber_g: 1.8, sodium_mg: 768, nutrition_source: 'lookup',
+  };
+  await setUp(page, {
+    recipes: [COCONUT],
+    estimate: { servings_count: 4, source: 'lookup', lines: [],
+      per_serving: { calories: 637, protein_g: 56.6, carbs_g: 61.9, fat_g: 16.4, fiber_g: 1.8, sodium_mg: 734 } },
+  });
+  await page.goto(`${ORIGIN}/edit.html?id=71`);
+  const stale = page.locator('.nutrition-stale');
+  await expect(box(page, 1)).toHaveValue('3 tbsp butter');
+  await expect(stale).toBeHidden();
+
+  await box(page, 1).fill('1.5 tbsp butter');
+  await expect(stale).toBeVisible();
+  await expect(stale).toContainText('Out of date');
+  await expect(page.locator('.field-grid.is-stale')).toHaveCount(1);
+
+  await box(page, 1).fill('3 tbsp butter');    // put back as it was
+  await expect(stale).toBeHidden();
+
+  await box(page, 1).fill('1.5 tbsp butter');
+  await expect(stale).toBeVisible();
+  await page.getByRole('button', { name: '↻ Re-estimate' }).click();
+  await expect(stale).toBeHidden();
+  await expect(page.locator('.field-grid.is-stale')).toHaveCount(0);
+
+  // Changed again after re-estimating: out of date again.
+  await box(page, 1).fill('1 tbsp butter');
+  await expect(stale).toBeVisible();
+});

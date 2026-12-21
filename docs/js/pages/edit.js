@@ -8,7 +8,7 @@
  */
 
 import { supabase } from '../supabase.js';
-import { MACROS, servingsCountFrom, hasNutrition, nutritionChanged } from '../nutrition.js';
+import { MACROS, servingsCountFrom, hasNutrition, nutritionChanged, nutritionBasis, nutritionStale } from '../nutrition.js';
 import { canEditRecipe } from '../access.js';
 import { shouldImportOnSave, findRecipeUrl, isEmptyDraft, linkErrorMessage } from '../importing.js';
 import { prepImage, uploadBlob, invokeFunction, readFiles, blobToBase64 } from '../reading.js';
@@ -92,6 +92,9 @@ window.editPage = function editPage() {
     _nutritionBefore: null,
     _estimated: null,
     _estimatedSource: null,
+    // What the numbers on the form were worked out from, to say when they are
+    // out of date (see nutritionStale).
+    _basis: null,
 
     get id() {
       return new URLSearchParams(window.location.search).get('id');
@@ -147,6 +150,7 @@ window.editPage = function editPage() {
         nutrition_source: data.nutrition_source ?? null,
       };
       this._nutritionBefore = nutritionOf(this.form);
+      this._basis = nutritionBasis(this.form);
       this.importUrlValue = this.form.source_url;
       this.itemFixes = fixesFromStored(data.ingredients, data.ingredient_items);
       this._restoreDraft();
@@ -220,6 +224,11 @@ window.editPage = function editPage() {
     },
 
     /** "estimated" / "entered by hand" / nothing, for the label beside the fields. */
+    /** The ingredients or servings changed since these numbers were worked out. */
+    get nutritionOutOfDate() {
+      return this.form.nutrition_source !== 'ingredients' && nutritionStale(this._basis, this.form);
+    },
+
     /** Re-estimate once there are numbers, so a changed recipe can be worked out again. */
     get estimateLabel() {
       if (this.estimating) return 'Estimating…';
@@ -290,6 +299,7 @@ window.editPage = function editPage() {
           this.form.nutrition_source = data.source || 'gemini';
           this._estimatedSource = this.form.nutrition_source;
           this._estimated = nutritionOf(this.form);
+          this._basis = nutritionBasis(this.form);
           Alpine.store('ui').showToast('Estimated — check the numbers, then save.');
         } else {
           this.importWarning = data.warning || 'Enter how many servings this makes, then estimate again.';
