@@ -1,6 +1,7 @@
 // import-url — fetches a recipe page server-side (browsers can't, due to CORS)
 // and extracts a draft from its schema.org/Recipe JSON-LD. When the site refuses,
-// it tries the Internet Archive's copy, then Gemini reading the page (page.js). Returns the draft for
+// it tries the Internet Archive's copy, then Gemini reading the page (page.js). A TikTok
+// link is read from the video's description instead (tiktok.js). Returns the draft for
 // the edit form to pre-fill; it never writes to the database.
 //
 // Restricted to allowlisted editors: we call is_editor() with the caller's JWT
@@ -8,6 +9,7 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { decodeEntities } from "./entities.js";
 import { archivedPage, fetchPage, geminiReadsPage } from "./page.js";
+import { isTikTok, readTikTok } from "./tiktok.js";
 
 const MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-flash-latest";
 const MODELS = [...new Set([MODEL, "gemini-2.5-flash", "gemini-2.5-flash-lite"])];
@@ -87,6 +89,12 @@ Deno.serve(async (req) => {
     if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error();
   } catch {
     return json({ error: "URL must be an http(s) link" }, 400);
+  }
+
+  if (isTikTok(url)) {
+    const r = await readTikTok(url, { apiKey: Deno.env.get("GEMINI_API_KEY"), models: MODELS });
+    if (r.status !== 200) console.error("import-url tiktok", url, r.body.error);
+    return json(r.body, r.status);
   }
 
   const host = new URL(url).hostname;

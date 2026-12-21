@@ -380,7 +380,7 @@ p.fold-head { cursor: default; font-size: var(--text-sm); line-height: 1.5; }
 .edit-form { max-width: 760px; margin: 0 auto; }
 .edit-form h1 { font-family: var(--font-display); font-weight: 700; }
 .form-section { margin-bottom: var(--space-8); }
-.import-warning { background: #fff3cd; border: 1px solid #ffe08a; color: #6b5300; border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); font-size: var(--text-sm); margin-bottom: var(--space-4); }
+.import-warning, .nutrition-stale { background: #fff3cd; border: 1px solid #ffe08a; color: #6b5300; border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4); font-size: var(--text-sm); margin-bottom: var(--space-4); }
 .field-grid.is-stale input:not([x-model\.number="form.servings_count"]) { color: var(--color-text-muted); text-decoration: line-through; }
 
 /* New-recipe steps: big friendly cards, one question per screen. */

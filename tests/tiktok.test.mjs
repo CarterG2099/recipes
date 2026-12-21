@@ -1,0 +1,107 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { isTikTok, captionFromPage, tiktokCaption, recipeFromCaption, readTikTok } from '../supabase/functions/import-url/tiktok.js';
+import { linkErrorMessage } from '../docs/js/importing.js';
+
+const VIDEO = 'https://www.tiktok.com/@rae/video/7421234567890123456';
+const CAPTION = 'Creamy coconut lime chicken & rice\n\nServes 4\n\nIngredients\n•4 boneless, skinless chicken breasts\n•3 tablespoons butter\n•1 can coconut milk\n\nSear in butter. Make the sauce. Simmer.\n#easydinnerideas #highproteinmeals';
+const DRAFT = {
+  title: 'Creamy Coconut Lime Chicken & Rice',
+  ingredients: ['4 boneless, skinless chicken breasts', '3 tablespoons butter', '1 can coconut milk'],
+  instructions: ['Sear in butter.', 'Make the sauce.', 'Simmer.'],
+  servings: '4', prep_time_minutes: null, cook_time_minutes: null,
+};
+
+const reply = (status, body, extra = {}) => ({
+  ok: status >= 200 && status < 300, status,
+  json: async () => body, text: async () => (typeof body === 'string' ? body : JSON.stringify(body)), ...extra,
+});
+const gemini = (read) => reply(200, { candidates: [{ content: { parts: [{ text: JSON.stringify(read) }] } }] });
+
+/** A stand-in fetch: each route is [test(url) → boolean, (url, opts) → reply]; it records every call. */
+function fakeFetch(routes) {
+  const calls = [];
+  const fn = async (url, opts) => {
+    calls.push({ url: String(url), body: opts?.body ? JSON.parse(opts.body) : null });
+    for (const [match, answer] of routes) if (match(String(url))) return answer(String(url), opts);
+    throw new Error(`no route for ${url}`);
+  };
+  fn.calls = calls;
+  return fn;
+}
+const isOembed = (u) => u.startsWith('https://www.tiktok.com/oembed?');
+const isGemini = (u) => u.startsWith('https://generativelanguage.googleapis.com/');
+
+test('isTikTok: video links and the share button\'s short links, nothing else', () => {
+  assert.equal(isTikTok(VIDEO), true);
+  assert.equal(isTikTok('https://vm.tiktok.com/ZMabc123/'), true);
+  assert.equal(isTikTok('https://tiktok.com/@rae/video/1'), true);
+  assert.equal(isTikTok('https://www.allrecipes.com/recipe/1/'), false);
+  assert.equal(isTikTok('https://nottiktok.com/x'), false);
+  assert.equal(isTikTok('not a link'), false);
+});
+
+test('captionFromPage: the description from the page\'s embedded data, else its og:description', () => {
+  const data = { __DEFAULT_SCOPE__: { 'webapp.video-detail': { itemInfo: { itemStruct: { desc: CAPTION, author: { nickname: 'Rae' } } } } } };
+  const html = `<html><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify(data)}</script></html>`;
+  assert.deepEqual(captionFromPage(html), { caption: CAPTION, author: 'Rae' });
+  assert.deepEqual(captionFromPage('<meta property="og:description" content="Easy pasta">'), { caption: 'Easy pasta', author: null });
+  assert.deepEqual(captionFromPage('<html></html>'), { caption: '', author: null });
+});
+
+test('tiktokCaption: oEmbed first; a short link is followed to the video first', async () => {
+  const fetch = fakeFetch([
+    [(u) => u.startsWith('https://vm.tiktok.com/'), () => reply(200, '', { url: VIDEO })],
+    [isOembed, () => reply(200, { title: CAPTION, author_name: 'Rae' })],
+  ]);
+  assert.deepEqual(await tiktokCaption('https://vm.tiktok.com/ZMabc123/', { fetch }), { caption: CAPTION, author: 'Rae', link: VIDEO });
+  assert.equal(fetch.calls[1].url, `https://www.tiktok.com/oembed?url=${encodeURIComponent(VIDEO)}`);
+});
+
+test('tiktokCaption: when oEmbed refuses, the description is read from the video page', async () => {
+  const data = { __DEFAULT_SCOPE__: { 'webapp.video-detail': { itemInfo: { itemStruct: { desc: CAPTION, author: { uniqueId: 'rae' } } } } } };
+  const fetch = fakeFetch([
+    [isOembed, () => reply(400, {})],
+    [(u) => u === VIDEO, () => reply(200, `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">${JSON.stringify(data)}</script>`)],
+  ]);
+  assert.deepEqual(await tiktokCaption(VIDEO, { fetch }), { caption: CAPTION, author: 'rae', link: VIDEO });
+});
+
+test('tiktokCaption: nothing from either gives an empty caption', async () => {
+  const fetch = fakeFetch([[isOembed, () => reply(404, {})], [(u) => u === VIDEO, () => reply(403, '')]]);
+  assert.equal((await tiktokCaption(VIDEO, { fetch })).caption, '');
+});
+
+test('recipeFromCaption: the description goes to Gemini and comes back as a draft; a busy model is skipped', async () => {
+  let n = 0;
+  const fetch = fakeFetch([[isGemini, () => (n++ === 0 ? reply(503, {}) : gemini(DRAFT))]]);
+  assert.deepEqual(await recipeFromCaption(CAPTION, { apiKey: 'k', models: ['a', 'b'], fetch }), DRAFT);
+  assert.equal(fetch.calls.length, 2);
+  assert.equal(fetch.calls[1].body.contents[0].parts[1].text, CAPTION);
+});
+
+test('recipeFromCaption: a description with no recipe is null; Gemini down throws', async () => {
+  const none = fakeFetch([[isGemini, () => gemini({ title: 'Recipe in bio', ingredients: [], instructions: [] })]]);
+  assert.equal(await recipeFromCaption('Recipe in bio!', { apiKey: 'k', models: ['a'], fetch: none }), null);
+  const down = fakeFetch([[isGemini, () => reply(503, {})]]);
+  await assert.rejects(recipeFromCaption(CAPTION, { apiKey: 'k', models: ['a'], fetch: down }), /busy/);
+});
+
+test('readTikTok: a draft crediting the creator, with the video as its source', async () => {
+  const fetch = fakeFetch([[isOembed, () => reply(200, { title: CAPTION, author_name: 'Rae' })], [isGemini, () => gemini(DRAFT)]]);
+  const r = await readTikTok(VIDEO, { apiKey: 'k', models: ['a'], fetch });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ...DRAFT, tags: [], description: 'From Rae on TikTok.', source_url: VIDEO });
+});
+
+test('readTikTok: no recipe in the description, or no description, says so in words the app turns into advice', async () => {
+  const none = fakeFetch([[isOembed, () => reply(200, { title: 'Recipe in bio!', author_name: 'Rae' })], [isGemini, () => gemini({ title: '', ingredients: [], instructions: [] })]]);
+  const r = await readTikTok(VIDEO, { apiKey: 'k', models: ['a'], fetch: none });
+  assert.equal(r.status, 422);
+  assert.match(linkErrorMessage(r.body.error), /description doesn't have the recipe written out\. Try screenshots/);
+
+  const gone = fakeFetch([[isOembed, () => reply(404, {})], [(u) => u === VIDEO, () => reply(404, '')]]);
+  const g = await readTikTok(VIDEO, { apiKey: 'k', models: ['a'], fetch: gone });
+  assert.equal(g.status, 502);
+  assert.match(linkErrorMessage(g.body.error), /couldn't open that page/);
+});
