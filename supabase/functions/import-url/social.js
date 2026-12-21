@@ -66,6 +66,28 @@ export function instagramCode(url) {
   return n ? n[1] : null;
 }
 
+/**
+ * The post's code from inside an Instagram page that names it, and where it was
+ * found: { code, from }, or null. A share link (/share/…) answers with the web
+ * app's shell rather than redirecting, so the address has no code but the page
+ * usually does: its canonical link or og:url, else the shortcode in its data.
+ */
+export function instagramCodeInPage(html) {
+  const page = String(html);
+  for (const key of ["canonical", "og:url"]) {
+    const tag = key === "canonical"
+      ? page.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i) ||
+        page.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']/i)
+      : page.match(/<meta[^>]+property=["']og:url["'][^>]+content=["']([^"']+)["']/i) ||
+        page.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:url["']/i);
+    const code = tag ? instagramCode(decodeEntities(tag[1])) : null;
+    if (code) return { code, from: key };
+  }
+  const data = page.match(/\\?"(?:shortcode|code)\\?"\s*:\s*\\?"([A-Za-z0-9_-]{6,})\\?"/);
+  if (data) return { code: data[1], from: "data" };
+  return null;
+}
+
 export const embedUrl = (code) => `https://www.instagram.com/p/${code}/embed/captioned/`;
 
 /** The caption and account from an Instagram embed page, or an empty caption. */
@@ -84,7 +106,7 @@ export function captionFromEmbed(html) {
 /** An Instagram or Facebook link read into a reply for import-url (see replyFromCaption). */
 export async function readMetaPost(url, { apiKey, models, fetch = globalThis.fetch }) {
   const site = metaSite(url);
-  let caption = "", author = null, link = url, landed = url;
+  let caption = "", author = null, link = url, landed = url, found = null;
   try {
     const r = await fetch(url, { headers: BROWSER_HEADERS, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
     landed = r.url || url;
@@ -93,11 +115,16 @@ export async function readMetaPost(url, { apiKey, models, fetch = globalThis.fet
       ({ caption, author } = captionFromPreview(html));
       const title = (html.match(/<title[^>]*>([^<]*)/i)?.[1] ?? "").trim();
       console.error("import-url", site, `page ${r.status} at ${landed}, ${html.length} chars, title "${title}", preview ${caption ? "found" : "missing"}`);
+      if (site === "Instagram" && !caption && !instagramCode(landed)) {
+        found = instagramCodeInPage(html);
+        const paths = [...new Set([...html.matchAll(/\/(?:p|reels?|tv)\/([A-Za-z0-9_-]{6,})/g)].map((m) => m[1]))].slice(0, 5);
+        console.error("import-url", site, `code in page: ${found ? `${found.code} (${found.from})` : "none"}; post paths seen: ${paths.join(", ") || "none"}`);
+      }
     } else console.error("import-url", site, `the site answered ${r.status} at ${landed}`);
   } catch (e) {
     console.error("import-url", site, `no answer (${e?.name ?? "error"})`);
   }
-  const code = site === "Instagram" && !caption ? instagramCode(landed) || instagramCode(url) : null;
+  const code = site === "Instagram" && !caption ? instagramCode(landed) || instagramCode(url) || found?.code : null;
   if (code) {
     try {
       const r = await fetch(embedUrl(code), { headers: BROWSER_HEADERS, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
