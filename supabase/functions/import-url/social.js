@@ -2,8 +2,9 @@
 // post's caption to registered apps, and usually wants a server to log in, so
 // this reads the preview text the post's page carries for link previews
 // (og:description), which often holds the caption, sometimes cut short. When
-// Instagram sends its log-in page instead, the post's embed page (the one other
-// sites show a post with) is tried, as it carries the caption without a login.
+// Instagram sends its web app's shell instead (as it does for /share/ links),
+// the post is found (see askAsImporter) and its caption looked for on its own
+// page and its embed page (see postCaption).
 // Gemini turns it into a draft (caption.js). Kept apart from index.ts so the
 // tests can run it.
 
@@ -131,6 +132,80 @@ export function captionFromEmbed(html) {
   return { caption, author: user ? decodeEntities(user[1].replace(/<[^>]+>/g, "")) || null : null };
 }
 
+/** A JSON string's raw contents (between the quotes) turned back into text. */
+function jsonText(raw) {
+  try {
+    return JSON.parse(`"${raw}"`);
+  } catch (_) {
+    return "";
+  }
+}
+
+/**
+ * The caption from the data Instagram puts in its pages, or "": the post's
+ * edge_media_to_caption, or a caption object's text. The data is sometimes
+ * itself inside a JavaScript string, so its quotes come escaped; that is
+ * undone first.
+ */
+export function captionFromData(html) {
+  const pages = [String(html)];
+  if (pages[0].includes('\\"')) pages.push(pages[0].replace(/\\"/g, '"').replace(/\\\\/g, "\\"));
+  const text = '"text"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"';
+  for (const page of pages) {
+    for (const re of [
+      new RegExp(`"edge_media_to_caption"\\s*:\\s*\\{\\s*"edges"\\s*:\\s*\\[\\s*\\{\\s*"node"\\s*:\\s*\\{[^{}]*?${text}`),
+      new RegExp(`"caption"\\s*:\\s*\\{[^{}]*?${text}`),
+    ]) {
+      const m = page.match(re);
+      const caption = m ? jsonText(m[1]).trim() : "";
+      if (caption) return caption;
+    }
+  }
+  return "";
+}
+
+/** What a post page held, for the log: its size and which kinds of caption it had. */
+function described(html) {
+  const page = String(html);
+  return `${page.length} chars, preview ${captionFromPreview(page).caption ? "yes" : "no"}, Caption block ${/class=["']Caption["']/.test(page) ? "yes" : "no"}, caption data ${captionFromData(page) ? "yes" : "no"}`;
+}
+
+/**
+ * The caption of the post with this code: its own page asked for as an
+ * importer, then as a browser (each may carry the preview text or the data),
+ * then its embed page. { caption, author }, the caption "" when none had it.
+ */
+export async function postCaption(code, fetch) {
+  const post = `https://www.instagram.com/p/${code}/`;
+  const tries = [
+    ["post as importer", post, IMPORTER_HEADERS],
+    ["post as browser", post, BROWSER_HEADERS],
+    ["embed", embedUrl(code), BROWSER_HEADERS],
+  ];
+  for (const [name, address, headers] of tries) {
+    let r;
+    try {
+      r = await fetch(address, { headers, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    } catch (e) {
+      console.error("import-url Instagram", `${name}: no answer (${e?.name ?? "error"})`);
+      continue;
+    }
+    if (!r.ok) {
+      console.error("import-url Instagram", `${name}: ${r.status}`);
+      continue;
+    }
+    const html = await r.text();
+    console.error("import-url Instagram", `${name}: ${r.status} at ${r.url || address}, ${described(html)}`);
+    const preview = captionFromPreview(html);
+    if (preview.caption) return preview;
+    const embedded = captionFromEmbed(html);
+    if (embedded.caption) return embedded;
+    const data = captionFromData(html);
+    if (data) return { caption: data, author: embedded.author };
+  }
+  return { caption: "", author: null };
+}
+
 /** An Instagram or Facebook link read into a reply for import-url (see replyFromCaption). */
 export async function readMetaPost(url, { apiKey, models, fetch = globalThis.fetch }) {
   const site = metaSite(url);
@@ -159,13 +234,7 @@ export async function readMetaPost(url, { apiKey, models, fetch = globalThis.fet
     code = caption ? null : asked.code;
   }
   if (code) {
-    try {
-      const r = await fetch(embedUrl(code), { headers: BROWSER_HEADERS, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (r.ok) ({ caption, author } = captionFromEmbed(await r.text()));
-      console.error("import-url", site, `embed ${r.status}, caption ${caption ? "found" : "missing"}`);
-    } catch (e) {
-      console.error("import-url", site, `embed: no answer (${e?.name ?? "error"})`);
-    }
+    ({ caption, author } = await postCaption(code, fetch));
     link = `https://www.instagram.com/p/${code}/`;
   }
   if (site === "Instagram" && !caption) {

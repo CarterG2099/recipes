@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { metaSite, captionFromPreview, readMetaPost, instagramCode, instagramCodeInPage, captionFromEmbed, embedUrl, IMPORTER_HEADERS } from '../supabase/functions/import-url/social.js';
+import { metaSite, captionFromPreview, readMetaPost, instagramCode, instagramCodeInPage, captionFromEmbed, embedUrl, IMPORTER_HEADERS, captionFromData, postCaption } from '../supabase/functions/import-url/social.js';
 import { sharedLink, linkErrorMessage } from '../docs/js/importing.js';
 
 const POST = 'https://www.instagram.com/reel/C1abcDEF/';
@@ -111,7 +111,7 @@ test('readMetaPost: a share link that lands on the log-in page is read from the 
   const r = await readMetaPost(SHARE, { apiKey: 'k', models: ['a'], fetch });
   assert.equal(r.status, 200);
   assert.deepEqual(r.body, { ...DRAFT, tags: [], description: 'From raecooks on Instagram.', source_url: 'https://www.instagram.com/p/C1abcDEF/' });
-  assert.match(fetch.calls[2].body.contents[0].parts[1].text, /^Creamy coconut lime chicken\n\nIngredients\n4 chicken breasts/);
+  assert.match(fetch.calls.find((c) => isGemini(c.url)).body.contents[0].parts[1].text, /^Creamy coconut lime chicken\n\nIngredients\n4 chicken breasts/);
 });
 
 test('readMetaPost: the embed page is skipped when the preview already had the caption', async () => {
@@ -185,4 +185,58 @@ test('readMetaPost: a share link nobody will name the post for says to use scree
   assert.equal(r.status, 422);
   assert.equal(linkErrorMessage(r.body.error), "Instagram didn't let us read that post. Take screenshots of the recipe and add those instead.");
   assert.equal(fetch.calls.some((c) => c.url.includes('generativelanguage')), false);
+});
+
+const REEL = 'DSF-X0yk3AN';
+const POST_PAGE = `https://www.instagram.com/p/${REEL}/`;
+const DATA_CAPTION = 'Creamy coconut lime chicken\n\nIngredients\n4 chicken breasts\n"3" tbsp butter';
+
+test('captionFromData: the caption in the page data, plain or inside a JavaScript string; else ""', () => {
+  const data = { shortcode_media: { edge_media_to_caption: { edges: [{ node: { created_at: '1', text: DATA_CAPTION } }] } } };
+  assert.equal(captionFromData(`<script type="application/json">${JSON.stringify(data)}</script>`), DATA_CAPTION);
+  const item = { items: [{ caption: { pk: '9', text: DATA_CAPTION } }] };
+  assert.equal(captionFromData(`<script>{"x":1,${JSON.stringify(item).slice(1)}</script>`), DATA_CAPTION);
+  // Inside a JS string the quotes are escaped once more.
+  assert.equal(captionFromData(`<script>s.handle(${JSON.stringify(JSON.stringify(data))})</script>`), DATA_CAPTION);
+  assert.equal(captionFromData('<script>{"caption":null,"text":"x"}</script>'), '');
+  assert.equal(captionFromData('<html></html>'), '');
+});
+
+test('postCaption: the post page as importer first; then as browser; then the embed page', async () => {
+  const preview = igPage(CAPTION);
+  const asImp = (u, o) => u === POST_PAGE && o.headers['User-Agent'] === IMPORTER_HEADERS['User-Agent'];
+  const asBrw = (u, o) => u === POST_PAGE && o.headers['User-Agent'] !== IMPORTER_HEADERS['User-Agent'];
+  const isEmbed = (u) => u === embedUrl(REEL);
+  const data = `<script>${JSON.stringify({ edge_media_to_caption: { edges: [{ node: { text: DATA_CAPTION } }] } })}</script>`;
+
+  let fetch = fakeFetch([[asImp, () => reply(200, preview)]]);
+  assert.deepEqual(await postCaption(REEL, fetch), { caption: CAPTION, author: 'raecooks' });
+  assert.equal(fetch.calls.length, 1);
+
+  fetch = fakeFetch([[asImp, () => reply(403, '')], [asBrw, () => reply(200, data)]]);
+  assert.deepEqual(await postCaption(REEL, fetch), { caption: DATA_CAPTION, author: null });
+
+  fetch = fakeFetch([[asImp, () => reply(200, LOGIN)], [asBrw, () => reply(200, LOGIN)], [isEmbed, () => reply(200, EMBED)]]);
+  assert.equal((await postCaption(REEL, fetch)).author, 'raecooks');
+  assert.equal(fetch.calls.length, 3);
+
+  fetch = fakeFetch([[asImp, () => reply(200, LOGIN)], [asBrw, () => reply(200, LOGIN)], [isEmbed, () => reply(200, `<html>${data}</html>`)]]);
+  assert.equal((await postCaption(REEL, fetch)).caption, DATA_CAPTION);
+
+  fetch = fakeFetch([[asImp, () => reply(200, LOGIN)], [asBrw, () => reply(200, LOGIN)], [isEmbed, () => reply(200, LOGIN)]]);
+  assert.deepEqual(await postCaption(REEL, fetch), { caption: '', author: null });
+});
+
+test('readMetaPost: the share link from the log, end to end: redirect for the importer, caption from the post page', async () => {
+  const SHARE = 'https://www.instagram.com/share/GMa7QyZLX';
+  const fetch = fakeFetch([
+    [(u, o) => u === SHARE && o.headers['User-Agent'] !== IMPORTER_HEADERS['User-Agent'], () => reply(200, SHELL(''), { url: SHARE })],
+    [(u, o) => u === SHARE, () => reply(302, '', { headers: { location: `https://www.instagram.com/reel/${REEL}/?gwpx=NTc4&utm_source=ig_web_copy_link` } })],
+    [(u, o) => u === POST_PAGE && o.headers['User-Agent'] === IMPORTER_HEADERS['User-Agent'], () => reply(200, igPage(CAPTION))],
+    [isGemini, () => gemini(DRAFT)],
+  ]);
+  const r = await readMetaPost(SHARE, { apiKey: 'k', models: ['a'], fetch });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.source_url, POST_PAGE);
+  assert.equal(r.body.description, 'From raecooks on Instagram.');
 });
