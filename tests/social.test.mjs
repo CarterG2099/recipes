@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { metaSite, captionFromPreview, readMetaPost } from '../supabase/functions/import-url/social.js';
+import { metaSite, captionFromPreview, readMetaPost, instagramCode, captionFromEmbed, embedUrl } from '../supabase/functions/import-url/social.js';
 import { sharedLink, linkErrorMessage } from '../docs/js/importing.js';
 
 const POST = 'https://www.instagram.com/reel/C1abcDEF/';
@@ -12,7 +12,7 @@ const DRAFT = {
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/\n/g, '&#10;');
 const igPage = (caption) => `<html><head><meta property="og:title" content="Rae on Instagram"><meta property="og:description" content="${esc(`1,234 likes, 56 comments - raecooks on December 1, 2026: "${caption}"`)}" /></head></html>`;
 
-const reply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => body });
+const reply = (status, body, extra = {}) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => body, ...extra });
 const gemini = (read) => reply(200, { candidates: [{ content: { parts: [{ text: JSON.stringify(read) }] } }] });
 function fakeFetch(routes) {
   const calls = [];
@@ -78,4 +78,44 @@ test('sharedLink: the link from whichever field the sharing app filled', () => {
   assert.equal(sharedLink(p('title=https%3A%2F%2Fwww.instagram.com%2Freel%2FC1%2F')), 'https://www.instagram.com/reel/C1/');
   assert.equal(sharedLink(p('text=just+words')), null);
   assert.equal(sharedLink(p('')), null);
+});
+
+const EMBED = `<html><body><div class="Caption"><a class="CaptionUsername" href="https://www.instagram.com/raecooks/">raecooks</a><br /><br />Creamy coconut lime chicken<br /><br />Ingredients<br />4 chicken breasts<br />3 tbsp butter<br /><br />Sear, simmer, serve. #dinner &amp; more<div class="CaptionComments"><a>View all 56 comments</a></div></div></body></html>`;
+const LOGIN = '<html><head><title>Instagram</title></head><body>Log in</body></html>';
+
+test('instagramCode: the post code from post, reel and tv links and the log-in page next; none from a share link', () => {
+  assert.equal(instagramCode('https://www.instagram.com/reel/C1abcDEF/?igsh=x'), 'C1abcDEF');
+  assert.equal(instagramCode('https://www.instagram.com/p/Cx_9-a/'), 'Cx_9-a');
+  assert.equal(instagramCode('https://www.instagram.com/raecooks/reel/C1abc/'), 'C1abc');
+  assert.equal(instagramCode('https://instagram.com/tv/Bq1/'), 'Bq1');
+  assert.equal(instagramCode('https://www.instagram.com/share/GqGiJSzHh'), null);
+  assert.equal(instagramCode('https://www.instagram.com/accounts/login/?next=%2Freel%2FC1abc%2F%3Figsh%3Dx'), 'C1abc');
+  assert.equal(instagramCode('https://www.instagram.com/accounts/login/?next=%2Fraecooks%2F'), null);
+});
+
+test('captionFromEmbed: the caption, line breaks kept, and the account; nothing from another page', () => {
+  assert.deepEqual(captionFromEmbed(EMBED), {
+    caption: 'Creamy coconut lime chicken\n\nIngredients\n4 chicken breasts\n3 tbsp butter\n\nSear, simmer, serve. #dinner & more',
+    author: 'raecooks',
+  });
+  assert.deepEqual(captionFromEmbed(LOGIN), { caption: '', author: null });
+});
+
+test('readMetaPost: a share link that lands on the log-in page is read from the post\'s embed page', async () => {
+  const SHARE = 'https://www.instagram.com/share/GqGiJSzHh';
+  const fetch = fakeFetch([
+    [(u) => u === SHARE, () => reply(200, LOGIN, { url: 'https://www.instagram.com/reel/C1abcDEF/?igsh=x' })],
+    [(u) => u === embedUrl('C1abcDEF'), () => reply(200, EMBED)],
+    [isGemini, () => gemini(DRAFT)],
+  ]);
+  const r = await readMetaPost(SHARE, { apiKey: 'k', models: ['a'], fetch });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ...DRAFT, tags: [], description: 'From raecooks on Instagram.', source_url: 'https://www.instagram.com/p/C1abcDEF/' });
+  assert.match(fetch.calls[2].body.contents[0].parts[1].text, /^Creamy coconut lime chicken\n\nIngredients\n4 chicken breasts/);
+});
+
+test('readMetaPost: the embed page is skipped when the preview already had the caption', async () => {
+  const fetch = fakeFetch([[(u) => u === POST, () => reply(200, igPage(CAPTION))], [isGemini, () => gemini(DRAFT)]]);
+  await readMetaPost(POST, { apiKey: 'k', models: ['a'], fetch });
+  assert.equal(fetch.calls.some((c) => c.url.includes('/embed/')), false);
 });

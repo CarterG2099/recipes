@@ -1,7 +1,9 @@
 // social.js — a recipe from an Instagram or Facebook post. Meta only gives a
 // post's caption to registered apps, and usually wants a server to log in, so
 // this reads the preview text the post's page carries for link previews
-// (og:description), which often holds the caption, sometimes cut short.
+// (og:description), which often holds the caption, sometimes cut short. When
+// Instagram sends its log-in page instead, the post's embed page (the one other
+// sites show a post with) is tried, as it carries the caption without a login.
 // Gemini turns it into a draft (caption.js). Kept apart from index.ts so the
 // tests can run it.
 
@@ -45,16 +47,68 @@ export function captionFromPreview(html) {
   return { caption: text.trim(), author: null };
 }
 
+/**
+ * The post's code in an Instagram link (/p/CODE, /reel/CODE, /tv/CODE), or
+ * null. The log-in page names the post it was sent from (?next=/reel/CODE/).
+ */
+export function instagramCode(url) {
+  const m = String(url ?? "").match(/instagram\.com\/(?:[^/?#]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i);
+  if (m) return m[1];
+  const next = String(url ?? "").match(/[?&]next=([^&#]+)/);
+  if (!next) return null;
+  let path;
+  try {
+    path = decodeURIComponent(next[1]);
+  } catch (_) {
+    return null;
+  }
+  const n = path.match(/^\/(?:[^/?#]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i);
+  return n ? n[1] : null;
+}
+
+export const embedUrl = (code) => `https://www.instagram.com/p/${code}/embed/captioned/`;
+
+/** The caption and account from an Instagram embed page, or an empty caption. */
+export function captionFromEmbed(html) {
+  const block = String(html).match(/<div class=["']Caption["'][^>]*>([\s\S]*?)<div class=["']CaptionComments["']/i);
+  if (!block) return { caption: "", author: null };
+  const user = block[1].match(/<a[^>]+class=["']CaptionUsername["'][^>]*>([\s\S]*?)<\/a>/i);
+  const text = block[1]
+    .replace(/<a[^>]+class=["']CaptionUsername["'][^>]*>[\s\S]*?<\/a>/i, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "");
+  const caption = text.split("\n").map((l) => decodeEntities(l)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return { caption, author: user ? decodeEntities(user[1].replace(/<[^>]+>/g, "")) || null : null };
+}
+
 /** An Instagram or Facebook link read into a reply for import-url (see replyFromCaption). */
 export async function readMetaPost(url, { apiKey, models, fetch = globalThis.fetch }) {
   const site = metaSite(url);
-  let caption = "", author = null, link = url;
+  let caption = "", author = null, link = url, landed = url;
   try {
     const r = await fetch(url, { headers: BROWSER_HEADERS, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (r.ok) ({ caption, author } = captionFromPreview(await r.text()));
-    else console.error("import-url", site, `the site answered ${r.status}`);
+    landed = r.url || url;
+    if (r.ok) {
+      const html = await r.text();
+      ({ caption, author } = captionFromPreview(html));
+      const title = (html.match(/<title[^>]*>([^<]*)/i)?.[1] ?? "").trim();
+      console.error("import-url", site, `page ${r.status} at ${landed}, ${html.length} chars, title "${title}", preview ${caption ? "found" : "missing"}`);
+    } else console.error("import-url", site, `the site answered ${r.status} at ${landed}`);
   } catch (e) {
     console.error("import-url", site, `no answer (${e?.name ?? "error"})`);
+  }
+  const code = site === "Instagram" && !caption ? instagramCode(landed) || instagramCode(url) : null;
+  if (code) {
+    try {
+      const r = await fetch(embedUrl(code), { headers: BROWSER_HEADERS, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
+      if (r.ok) ({ caption, author } = captionFromEmbed(await r.text()));
+      console.error("import-url", site, `embed ${r.status}, caption ${caption ? "found" : "missing"}`);
+    } catch (e) {
+      console.error("import-url", site, `embed: no answer (${e?.name ?? "error"})`);
+    }
+    link = `https://www.instagram.com/p/${code}/`;
+  } else if (site === "Instagram" && !caption) {
+    console.error("import-url", site, `no post code in ${landed}`);
   }
   return replyFromCaption({ caption, author, link, site }, { apiKey, models, fetch });
 }
