@@ -88,6 +88,34 @@ export function instagramCodeInPage(html) {
   return null;
 }
 
+/**
+ * A share link (/share/…) asked again as what we are, a recipe importer, and
+ * without following redirects: link previews in messaging apps show these
+ * posts, so Instagram answers some non-browser requests with a redirect to the
+ * post or with its preview text. { code, caption, author } from whichever it gave.
+ */
+export const IMPORTER_HEADERS = {
+  "User-Agent": "MomsKitchenRecipeImporter/1.0 (+https://recipes.cartergividen.com)",
+  "Accept": "text/html,application/xhtml+xml",
+};
+
+export async function askAsImporter(url, fetch) {
+  let r;
+  try {
+    r = await fetch(url, { headers: IMPORTER_HEADERS, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (e) {
+    console.error("import-url Instagram", `as importer: no answer (${e?.name ?? "error"})`);
+    return { code: null, caption: "", author: null };
+  }
+  const location = r.headers?.get?.("location") ?? "";
+  let html = "";
+  if (r.ok) html = await r.text();
+  const { caption, author } = html ? captionFromPreview(html) : { caption: "", author: null };
+  const code = instagramCode(location) || (html ? instagramCodeInPage(html)?.code ?? null : null);
+  console.error("import-url Instagram", `as importer: ${r.status}${location ? ` to ${location}` : ""}, ${html.length} chars, preview ${caption ? "found" : "missing"}, code ${code ?? "none"}`);
+  return { code, caption, author };
+}
+
 export const embedUrl = (code) => `https://www.instagram.com/p/${code}/embed/captioned/`;
 
 /** The caption and account from an Instagram embed page, or an empty caption. */
@@ -124,7 +152,12 @@ export async function readMetaPost(url, { apiKey, models, fetch = globalThis.fet
   } catch (e) {
     console.error("import-url", site, `no answer (${e?.name ?? "error"})`);
   }
-  const code = site === "Instagram" && !caption ? instagramCode(landed) || instagramCode(url) || found?.code : null;
+  let code = site === "Instagram" && !caption ? instagramCode(landed) || instagramCode(url) || found?.code : null;
+  if (site === "Instagram" && !caption && !code) {
+    const asked = await askAsImporter(url, fetch);
+    ({ caption, author } = asked);
+    code = caption ? null : asked.code;
+  }
   if (code) {
     try {
       const r = await fetch(embedUrl(code), { headers: BROWSER_HEADERS, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -134,8 +167,9 @@ export async function readMetaPost(url, { apiKey, models, fetch = globalThis.fet
       console.error("import-url", site, `embed: no answer (${e?.name ?? "error"})`);
     }
     link = `https://www.instagram.com/p/${code}/`;
-  } else if (site === "Instagram" && !caption) {
-    console.error("import-url", site, `no post code in ${landed}`);
+  }
+  if (site === "Instagram" && !caption) {
+    return { status: 422, body: { error: "Instagram didn't let us read that post" } };
   }
   return replyFromCaption({ caption, author, link, site }, { apiKey, models, fetch });
 }
