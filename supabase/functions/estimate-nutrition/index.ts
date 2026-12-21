@@ -142,6 +142,7 @@ Deno.serve(async (req) => {
   let servingsCount: number | null = null;
   let save = false;
   let recipeId: number | null = null;
+  let items: unknown[] | null = null;
   try {
     const body = await req.json();
     title = String(body?.title ?? "").trim();
@@ -151,11 +152,20 @@ Deno.serve(async (req) => {
     servingsCount = num(body?.servings_count);
     save = body?.save === true;
     recipeId = num(body?.recipe_id);
+    items = Array.isArray(body?.ingredient_items) ? body.ingredient_items : null;
   } catch (_) { /* falls through to the empty check */ }
   if (!ingredients.length) return json({ error: "No ingredients to estimate from." }, 400);
   if (save && recipeId == null) return json({ error: "Which recipe? (recipe_id is missing)" }, 400);
 
   if (!save) {
+    // The edit page's Re-estimate sends the form's lines read into amounts
+    // (ingredient_items, one per line): they are added up the way Calculate
+    // does, unsaved, for the person to check. Without them, or without the
+    // servings, the AI estimates the whole recipe as before.
+    if (items && items.length === ingredients.length && servingsCount) {
+      const r = await addUp({ title, ingredients, ingredient_items: items }, servingsCount, authHeader, apiKey, title);
+      if (r) return json(r.body, r.status);
+    }
     const r = await estimate(apiKey, title, ingredients, servingsCount);
     return json(r.body, r.status);
   }
@@ -187,38 +197,49 @@ async function calculate(
   const { data: recipe } = await supabase.from("recipes")
     .select("id, title, ingredients, ingredient_items").eq("id", recipeId).maybeSingle();
   if (recipe && servingsCount) {
-    const asCaller = {
-      url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/lookup-usda`,
-      authorization: authHeader,
-      apikey: Deno.env.get("SUPABASE_ANON_KEY")!,
-    };
-    const lookUp = ingredientLookup(asCaller);
-    const reference = referenceLoader(asCaller);
-    const estimateLines = async (texts: string[]) => {
-      const r = await estimate(apiKey, recipe.title || title, texts, servingsCount);
-      if (r.status !== 200) throw new Error(String(r.body.error ?? "The estimator failed."));
-      return r.body.ingredients as Record<string, number | null>[];
-    };
-    let worked;
-    try {
-      worked = await workOut(recipe, servingsCount, { m: measures, reference, lookUp, estimateLines });
-    } catch (e) {
-      return reply({ error: (e as Error).message }, 502);
-    }
-    if (worked) {
-      return save({
-        servings_count: servingsCount,
-        per_serving: worked.perServing,
-        source: worked.source,
-        lines: worked.lines,
-      });
-    }
+    const r = await addUp(recipe, servingsCount, authHeader, apiKey, title);
+    if (r) return r.status === 200 ? save(r.body) : r;
   }
 
   // No lines read into amounts, or the servings not known: the AI estimates the
   // whole recipe (and guesses the servings), as before.
   const r = await estimate(apiKey, title, ingredients, servingsCount);
   return r.status === 200 ? save(r.body) : r;
+}
+
+/**
+ * Plates' add-up (lookup.js) on a recipe's lines: the per-serving draft, a
+ * failure, or null when none of its lines were read into amounts.
+ */
+async function addUp(
+  // deno-lint-ignore no-explicit-any
+  recipe: any, servingsCount: number, authHeader: string, apiKey: string, title: string,
+): Promise<Reply | null> {
+  const asCaller = {
+    url: `${Deno.env.get("SUPABASE_URL")}/functions/v1/lookup-usda`,
+    authorization: authHeader,
+    apikey: Deno.env.get("SUPABASE_ANON_KEY")!,
+  };
+  const lookUp = ingredientLookup(asCaller);
+  const reference = referenceLoader(asCaller);
+  const estimateLines = async (texts: string[]) => {
+    const r = await estimate(apiKey, recipe.title || title, texts, servingsCount);
+    if (r.status !== 200) throw new Error(String(r.body.error ?? "The estimator failed."));
+    return r.body.ingredients as Record<string, number | null>[];
+  };
+  let worked;
+  try {
+    worked = await workOut(recipe, servingsCount, { m: measures, reference, lookUp, estimateLines });
+  } catch (e) {
+    return reply({ error: (e as Error).message }, 502);
+  }
+  if (!worked) return null;
+  return reply({
+    servings_count: servingsCount,
+    per_serving: worked.perServing,
+    source: worked.source,
+    lines: worked.lines,
+  });
 }
 
 async function estimate(
