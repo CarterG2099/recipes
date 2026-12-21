@@ -172,8 +172,9 @@ function described(html) {
 
 /**
  * The caption of the post with this code: its own page asked for as an
- * importer, then as a browser (each may carry the preview text or the data),
- * then its embed page. { caption, author }, the caption "" when none had it.
+ * importer, then as a browser, then its embed page; from each, the full
+ * caption in its data, else its caption block, else its preview text.
+ * { caption, author }, the caption "" when none had it.
  */
 export async function postCaption(code, fetch) {
   const post = `https://www.instagram.com/p/${code}/`;
@@ -196,12 +197,15 @@ export async function postCaption(code, fetch) {
     }
     const html = await r.text();
     console.error("import-url Instagram", `${name}: ${r.status} at ${r.url || address}, ${described(html)}`);
+    // The full caption in the page data first: the preview text is a copy
+    // made for link previews, sometimes cut short, so it is only the fallback
+    // (and where the account name comes from).
     const preview = captionFromPreview(html);
-    if (preview.caption) return preview;
     const embedded = captionFromEmbed(html);
-    if (embedded.caption) return embedded;
     const data = captionFromData(html);
-    if (data) return { caption: data, author: embedded.author };
+    if (data) return { caption: data, author: preview.author || embedded.author };
+    if (embedded.caption) return embedded;
+    if (preview.caption) return preview;
   }
   return { caption: "", author: null };
 }
