@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   servingsCountFrom, perServing, hasNutrition, nutritionChanged, nutritionLine, MACROS, macroSplit,
+  nutritionBasis, nutritionStale,
 } from '../docs/js/nutrition.js';
 
 // ---- servings ---------------------------------------------------------------
@@ -126,4 +127,21 @@ test('macroSplit: null unless protein, carbs and fat are all known', () => {
 
 test('MACROS is the six columns the schema has, in the order the form shows them', () => {
   assert.deepEqual(MACROS, ['calories', 'protein_g', 'carbs_g', 'fat_g', 'fiber_g', 'sodium_mg']);
+});
+
+test('nutritionStale: out of date once the ingredients or servings change, current again after new numbers', () => {
+  const form = { ingredients: ['4 chicken breasts', '3 tbsp butter', ''], servings_count: 4, calories: 675, protein_g: 56.6, carbs_g: 61.9, fat_g: 20.7, fiber_g: 1.8, sodium_mg: 768 };
+  const basis = nutritionBasis(form);
+  assert.equal(nutritionStale(basis, form), false);
+  assert.equal(nutritionStale(basis, { ...form, ingredients: ['4 chicken breasts', '3 tbsp butter'] }), false);   // blank lines don't count
+  assert.equal(nutritionStale(basis, { ...form, ingredients: [' 4 chicken breasts ', '3 tbsp butter'] }), false); // nor spaces
+  assert.equal(nutritionStale(basis, { ...form, ingredients: ['4 chicken breasts', '1.5 tbsp butter'] }), true);
+  assert.equal(nutritionStale(basis, { ...form, ingredients: ['4 chicken breasts'] }), true);
+  assert.equal(nutritionStale(basis, { ...form, servings_count: 6 }), true);
+  assert.equal(nutritionStale(basis, { ...form, servings_count: '4' }), false);
+  // New numbers typed in by hand are taken as current.
+  assert.equal(nutritionStale(basis, { ...form, ingredients: ['4 chicken breasts'], calories: 600 }), false);
+  // No numbers, nothing to be out of date; no basis (a new recipe), likewise.
+  assert.equal(nutritionStale(basis, { ...form, ingredients: ['x'], calories: null, protein_g: null, carbs_g: null, fat_g: null, fiber_g: null, sodium_mg: null }), false);
+  assert.equal(nutritionStale(null, form), false);
 });

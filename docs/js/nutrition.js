@@ -53,6 +53,35 @@ export function hasNutrition(row) {
 }
 
 /**
+ * What the numbers were worked out from: the ingredient lines and the serving
+ * count, plus the numbers themselves. Taken when the edit page loads a recipe
+ * and again after each estimate.
+ */
+export function nutritionBasis(form) {
+  const norm = (v) => (v == null || v === '' ? null : Number(v));
+  const numbers = {};
+  for (const m of MACROS) numbers[m] = norm(form?.[m]);
+  return {
+    lines: (form?.ingredients || []).map((s) => String(s).trim()).filter(Boolean),
+    servings: norm(form?.servings_count),
+    numbers,
+  };
+}
+
+/**
+ * Whether the numbers on the form are out of date: the ingredients or the
+ * serving count changed since `basis` was taken, and the numbers didn't
+ * (typing new ones in by hand makes them current again).
+ */
+export function nutritionStale(basis, form) {
+  if (!basis || !hasNutrition(form)) return false;
+  const now = nutritionBasis(form);
+  const linesChanged = JSON.stringify(now.lines) !== JSON.stringify(basis.lines) || now.servings !== basis.servings;
+  const numbersChanged = MACROS.some((m) => now.numbers[m] !== basis.numbers[m]);
+  return linesChanged && !numbersChanged;
+}
+
+/**
  * Did any nutrition field change between two forms?
  *
  * Compared as numbers, so "12" and 12 are the same value and an untouched form
