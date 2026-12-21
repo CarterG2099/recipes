@@ -55,6 +55,9 @@ export function isEmptyDraft(draft) {
  * be reached or refuses us; anything else is our side.
  */
 export function linkErrorMessage(detail) {
+  if (/no recipe in the tiktok/i.test(detail || '')) {
+    return "That TikTok's description doesn't have the recipe written out. Try screenshots of the recipe instead.";
+  }
   if (/could not fetch/i.test(detail || '')) {
     return "We couldn't open that page. Check the link is complete, or try a screenshot instead.";
   }

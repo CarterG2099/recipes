@@ -111,6 +111,17 @@ test('new recipe: a page that cannot be opened stays on the link step and explai
   await expect(titleInput(page)).toBeHidden();
 });
 
+test('new recipe: a TikTok whose description has no recipe says to use screenshots', async ({ page }) => {
+  const TIKTOK = 'https://www.tiktok.com/@rae/video/7421234567890123456';
+  const calls = await setUp(page, { urlError: 'No recipe in the TikTok description' });
+  await choose(page, 'A link');
+  await linkInput(page).fill(TIKTOK);
+  await nextButton(page).click();
+  await expect(stepError(page)).toContainText("That TikTok's description doesn't have the recipe written out. Try screenshots");
+  expect(calls.imports.at(-1)).toEqual({ url: TIKTOK });
+  await expect(titleInput(page)).toBeHidden();
+});
+
 test('new recipe: a page with no recipe on it says so, and "Type it in instead" keeps the link', async ({ page }) => {
   await setUp(page, { draft: EMPTY_DRAFT });
   await choose(page, 'A link');
