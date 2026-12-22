@@ -109,6 +109,10 @@ test('Gemini is told the food, how recipes word it, and the product already boug
   const [prompt, asked] = pickRequest(food, PRODUCTS);
   assert.equal(prompt.text, PICK_PROMPT);
   assert.match(PICK_PROMPT, /Prefer the store's own brand \(store_brand: true\)/);
+  assert.match(PICK_PROMPT, /Prefer a regular product over an organic one, unless the recipe asks for organic/);
+  assert.match(PICK_PROMPT, /a gallon of milk, a tub of yogurt/);
+  assert.match(PICK_PROMPT, /not a single-serve cup or snack pack, and not a bulk or multi-pack one/);
+  assert.doesNotMatch(PICK_PROMPT, /ordinary household size/);
   const said = JSON.parse(asked.text);
   assert.equal(said.ingredient, 'black bean');
   assert.deepEqual(said.in_recipes, ['1 can black beans']);
@@ -330,7 +334,7 @@ test("krogerProducts: Kroger's products in the lookup's shape, sale price first,
     { name: 'Kroger Black Beans, 15.5 oz', price: 0.79, unit_price: null, in_stock: true, store_brand: true },
     { name: "Bush's Black Beans, 16 oz", price: 1.49, unit_price: null, in_stock: true, store_brand: false },
     { name: 'Chicken Breast, 1 lb', price: 3.49, unit_price: '$3.49/lb', in_stock: true, store_brand: true },
-    { name: 'Simple Truth Organic Beans, 15 oz', price: 1.29, unit_price: null, in_stock: false, store_brand: true },
+    { name: 'Simple Truth Organic Beans, 15 oz', price: 1.29, unit_price: null, in_stock: false, store_brand: false },
   ]);
   assert.deepEqual(krogerProducts({}), []);
   // A pick from them is checked against the size in the name, as for Walmart.

@@ -28,7 +28,10 @@ export const PICK_PROMPT =
   "3. Prefer products in stock.\n" +
   "4. Prefer the store's own brand (store_brand: true) whenever it has one that fits. " +
   "For fresh produce and meat, where it has none, take the plain store one.\n" +
-  "5. Prefer an ordinary household size over a bulk or multi-pack one.\n" +
+  "5. Prefer a regular product over an organic one, unless the recipe asks for organic.\n" +
+  "6. Pick the size a household buys to keep on hand: a gallon of milk, a tub of " +
+  "yogurt, a full bag, box or jar; not a single-serve cup or snack pack, and not a " +
+  "bulk or multi-pack one.\n" +
   "Use null when nothing fits, or it isn't something you buy (\"reserved pasta water\").\n\n" +
   "Return ONLY a JSON object: {\"pick\": number or null, \"by_weight\": boolean, \"size\": string or null}. " +
   "by_weight is true when the product is sold by weight, so its weight varies " +
