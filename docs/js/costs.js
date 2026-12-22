@@ -28,7 +28,25 @@ function wordRe(w) {
 }
 
 /**
- * The price for food `key`: the one linked to it (Walmart's when there is one,
+ * A food's key with words that mean the same food made alike, so a price for
+ * "plain nonfat greek yogurt" serves "plain fat-free greek yogurt": fat-free,
+ * fat free, non-fat and skim are nonfat; 2% milk is reduced-fat milk and 1%
+ * milk low-fat milk. The database does the same (public.food_canon).
+ */
+export function sameFoodKey(key) {
+  return String(key ?? '').toLowerCase()
+    .replace(/\bskim milk\b/g, 'nonfat milk')
+    .replace(/\b(?:fat[- ]?free|non[- ]?fat)\b/g, 'nonfat')
+    .replace(/\blow[- ]fat\b/g, 'low-fat')
+    .replace(/\breduced[- ]fat\b/g, 'reduced-fat')
+    .replace(/(^|\s)2% milk\b/g, '$1reduced-fat milk')
+    .replace(/(^|\s)1% milk\b/g, '$1low-fat milk')
+    .replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * The price for food `key`: the one linked to it or to the same food in other
+ * words (sameFoodKey; Walmart's when there is one,
  * as most shopping is there, else the latest seen),
  * else one linked to nothing whose name has each word of the food's (3+
  * letters: "frozen corn" matches "Frozen Sweet Corn", not "Cornstarch"). Names
@@ -38,7 +56,8 @@ function wordRe(w) {
 export function matchPrice(key, prices) {
   const list = prices || [];
   const walmartFirst = (p) => (/^\s*walmart\b/i.test(String(p.store ?? '')) ? 0 : 1);
-  const linked = list.filter((p) => p.ingredient_key === key).sort((a, b) => walmartFirst(a) - walmartFirst(b) || newest(a, b));
+  const same = sameFoodKey(key);
+  const linked = list.filter((p) => p.ingredient_key != null && sameFoodKey(p.ingredient_key) === same).sort((a, b) => walmartFirst(a) - walmartFirst(b) || newest(a, b));
   if (linked.length) return linked[0];
   const words = key.split(/[^a-zà-ÿ0-9]+/).filter((w) => w.length >= 3);
   if (!words.length) return null;

@@ -706,6 +706,25 @@ $$;
 -- staple, not settled there, not tried in the last 10 minutes nor 3 times
 -- already, and not already linked to a price looked up there. `lines` is how
 -- the recipes word them.
+-- A food's key with words that mean the same food made alike, as costs.js
+-- sameFoodKey does: fat-free, non-fat and skim are nonfat; 2% milk is
+-- reduced-fat milk and 1% milk low-fat milk. A price under one wording
+-- serves the other, so it isn't looked up twice.
+create or replace function public.food_canon(k text)
+returns text language sql immutable set search_path = '' as $$
+    select btrim(regexp_replace(
+        regexp_replace(regexp_replace(
+        regexp_replace(regexp_replace(
+        regexp_replace(regexp_replace(lower(coalesce(k, '')),
+            '\yskim milk\y', 'nonfat milk', 'g'),
+            '\y(fat[- ]?free|non[- ]?fat)\y', 'nonfat', 'g'),
+            '\ylow[- ]fat\y', 'low-fat', 'g'),
+            '\yreduced[- ]fat\y', 'reduced-fat', 'g'),
+            '(^|\s)2% milk\y', '\1reduced-fat milk', 'g'),
+            '(^|\s)1% milk\y', '\1low-fat milk', 'g'),
+        '\s+', ' ', 'g'));
+$$;
+
 create or replace function public.price_lookup_waiting(p_stores text[])
 returns table (book text, store text, store_id text, ingredient_key text, lines jsonb)
 language sql stable security definer set search_path = '' as $$
@@ -716,12 +735,12 @@ language sql stable security definer set search_path = '' as $$
                         where l.book = f.book and l.store = f.store and l.ingredient_key = f.food
                           and (l.status <> 'looking' or l.tries >= 3 or l.looked_at > now() - interval '10 minutes'))
        and not exists (select 1 from public.prices p
-                        where p.book = f.book and p.ingredient_key = f.food and p.store = f.store
+                        where p.book = f.book and public.food_canon(p.ingredient_key) = public.food_canon(f.food) and p.store = f.store
                           and p.source in ('serpapi', 'kroger'))
      group by f.book, f.store, f.store_id, f.food
      -- Foods with no price at all go first, so a newly added or renamed
      -- ingredient is priced in minutes rather than behind a backlog.
-     order by exists (select 1 from public.prices p where p.book = f.book and p.ingredient_key = f.food),
+     order by exists (select 1 from public.prices p where p.book = f.book and public.food_canon(p.ingredient_key) = public.food_canon(f.food)),
               min(f.recipe_id), f.food, f.store;
 $$;
 
