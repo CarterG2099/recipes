@@ -240,3 +240,11 @@ test('readMetaPost: the share link from the log, end to end: redirect for the im
   assert.equal(r.body.source_url, POST_PAGE);
   assert.equal(r.body.description, 'From raecooks on Instagram.');
 });
+
+test('postCaption: the full caption in the page data wins over the shortened preview, which still names the account', async () => {
+  const SHORT = 'Creamy coconut lime chicken Ingredients 4 chicken breasts 3 tbsp butter 1 can coconut...';
+  const data = JSON.stringify({ edge_media_to_caption: { edges: [{ node: { text: DATA_CAPTION } }] } });
+  const page = igPage(SHORT).replace('</head>', `</head><body><script>${data}</script></body>`);
+  const fetch = fakeFetch([[(u) => u === POST_PAGE, () => reply(200, page)]]);
+  assert.deepEqual(await postCaption(REEL, fetch), { caption: DATA_CAPTION, author: 'raecooks' });
+});
