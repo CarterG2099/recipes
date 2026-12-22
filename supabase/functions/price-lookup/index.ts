@@ -53,17 +53,20 @@ Deno.serve(async (req) => {
     check(await supabase.from("price_lookups").update(change).eq("book", f.book).eq("store", f.store).eq("ingredient_key", f.ingredient_key));
   const until = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
   const everyBook = async (change: Row) => check(await supabase.from("price_lookup_books").update(change).neq("book", ""));
+  // Each store's pause has its own column: Walmart's plain, Smith's with smiths_.
+  const pauseAt = (column: string, minutes: number, stores: string[]) =>
+    everyBook(Object.fromEntries(stores.map((s) => [s === "Smith's" ? `smiths_${column}` : column, until(minutes)])));
   const db = {
     claim: async (stores: string[]) => check(await supabase.rpc("price_lookup_claim", { p_stores: stores }))?.[0] ?? null,
     save: async (f: Row, p: Row) =>
       check(await supabase.rpc("price_lookup_save", { p_book: f.book, p_store: f.store, p_food: f.ingredient_key, p_name: p.name, p_size: p.size, p_price: p.price })),
     none: (f: Row, note: string) => settle(f, { status: "none", note }),
     giveBack: (f: Row) => settle(f, { tries: 0 }),
-    pause: (minutes: number) => everyBook({ paused_until: until(minutes) }),
+    pause: (minutes: number, stores: string[]) => pauseAt("paused_until", minutes, stores),
     claimRefresh: async (stores: string[]) => check(await supabase.rpc("price_refresh_claim", { p_stores: stores }))?.[0] ?? null,
     saveRefresh: async (p: Row, price: number) =>
       check(await supabase.rpc("price_refresh_save", { p_store: p.store, p_store_id: p.store_id, p_name: p.name, p_size: p.size, p_price: price })),
-    pauseRefresh: (minutes: number) => everyBook({ refresh_paused_until: until(minutes) }),
+    pauseRefresh: (minutes: number, stores: string[]) => pauseAt("refresh_paused_until", minutes, stores),
   };
 
   try {

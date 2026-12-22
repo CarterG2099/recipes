@@ -184,7 +184,7 @@ test('at the floor nothing is searched, and it waits a day', async () => {
   const low = world({ left: SEARCH_FLOOR });
   assert.equal((await low.go()).status, 'low');
   assert.deepEqual(low.searched, []);
-  assert.deepEqual(low.did, [['pause', LOW_PAUSE_MINUTES]]);
+  assert.deepEqual(low.did, [['pause', LOW_PAUSE_MINUTES, ['Walmart']]]);
   const above = world({ left: SEARCH_FLOOR + 1 });
   await above.go();
   assert.equal(above.searched.length, 1);
@@ -222,7 +222,7 @@ test('a new food goes before any refresh', async () => {
 test('refreshing stops at its own floor, where new foods still get looked up', async () => {
   const w = world({ food: null, product: SAVED, left: REFRESH_FLOOR });
   assert.equal((await w.go()).status, 'low for refreshing');
-  assert.deepEqual(w.did, [['claim', ['Walmart']], ['pauseRefresh', LOW_PAUSE_MINUTES]]);
+  assert.deepEqual(w.did, [['claim', ['Walmart']], ['pauseRefresh', LOW_PAUSE_MINUTES, ['Walmart']]]);
   assert.deepEqual(w.searched, []);
   assert.equal((await world({ left: REFRESH_FLOOR }).go()).status, 'found');
   assert.equal((await world({ food: null, product: SAVED, left: REFRESH_FLOOR + 1 }).go()).status, 'refreshed');
@@ -235,7 +235,7 @@ test('a product that is gone, or a search that fails, leaves the saved price alo
   for (const [kind, minutes] of [['error', ERROR_PAUSE_MINUTES], ['store', LOW_PAUSE_MINUTES]]) {
     const down = world({ food: null, product: SAVED, search: boom(kind) });
     assert.equal((await down.go()).status, 'refresh failed');
-    assert.deepEqual(down.did, [['claim', ['Walmart']], ['claimRefresh', ['Walmart']], ['pause', minutes]]);
+    assert.deepEqual(down.did, [['claim', ['Walmart']], ['claimRefresh', ['Walmart']], ['pause', minutes, ['Walmart']]]);
   }
 });
 
@@ -257,13 +257,13 @@ test("nothing found, or nothing that fits, is settled so it isn't searched again
 test('trouble waits: a day for the wrong store, less for the rest, saving nothing', async () => {
   const store = world({ search: boom('store') });
   assert.equal((await store.go()).status, 'failed');
-  assert.deepEqual(store.did, [['claim', ['Walmart']], ['giveBack', 'black bean'], ['pause', LOW_PAUSE_MINUTES]]);
+  assert.deepEqual(store.did, [['claim', ['Walmart']], ['giveBack', 'black bean'], ['pause', LOW_PAUSE_MINUTES, ['Walmart']]]);
   const down = world({ search: boom('error') });
   await down.go();
-  assert.deepEqual(down.did, [['claim', ['Walmart']], ['pause', ERROR_PAUSE_MINUTES]]);
+  assert.deepEqual(down.did, [['claim', ['Walmart']], ['pause', ERROR_PAUSE_MINUTES, ['Walmart']]]);
   const busy = world({ pick: boom('busy') });
   assert.equal((await busy.go()).status, 'busy');
-  assert.deepEqual(busy.did, [['claim', ['Walmart']], ['giveBack', 'black bean'], ['pause', BUSY_PAUSE_MINUTES]]);
+  assert.deepEqual(busy.did, [['claim', ['Walmart']], ['giveBack', 'black bean'], ['pause', BUSY_PAUSE_MINUTES, ['Walmart']]]);
   const odd = world({ pick: boom('error') });
   assert.equal((await odd.go()).status, 'failed');
   assert.deepEqual(odd.did, [['claim', ['Walmart']]], 'counts as a try, so it ends after three');
@@ -302,6 +302,17 @@ test('low on SerpApi searches, Smith\'s lookups go on and Walmart waits', async 
   const plenty = world({ stores: both });
   await plenty.go();
   assert.deepEqual(plenty.did[0], ['claim', both]);
+  // A store's own trouble pauses only that store; Gemini being busy pauses both.
+  const smiths = { ...FOOD, store: "Smith's", store_id: '70100' };
+  const down = world({ stores: both, food: smiths, search: boom('error') });
+  await down.go();
+  assert.deepEqual(down.did.at(-1), ['pause', ERROR_PAUSE_MINUTES, ["Smith's"]]);
+  const gone = world({ stores: both, food: null, product: { ...SAVED, store: "Smith's" }, search: boom('error') });
+  await gone.go();
+  assert.deepEqual(gone.did.at(-1), ['pause', ERROR_PAUSE_MINUTES, ["Smith's"]]);
+  const busy = world({ stores: both, food: smiths, pick: async () => { throw new PickError('busy', 'Gemini 429'); } });
+  await busy.go();
+  assert.deepEqual(busy.did.at(-1), ['pause', BUSY_PAUSE_MINUTES, both]);
 });
 
 const KROGER = {

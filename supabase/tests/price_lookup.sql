@@ -126,6 +126,13 @@ insert into results select 'and nothing else', count(*) = 3 from public.prices
 delete from public.prices where book = 'household:t-house';
 delete from public.price_lookups;
 update public.price_lookup_books set kroger_location = '70100' where book = 'household:t-house';
+update public.price_lookup_books set paused_until = now() + interval '1 hour';
+insert into results select 'Walmart''s pause leaves Smith''s looking',
+    (select count(*) from public.price_lookup_waiting(array['Walmart'])) = 0 and (select count(*) from public.price_lookup_waiting(array['Smith''s'])) = 3;
+update public.price_lookup_books set paused_until = null, smiths_paused_until = now() + interval '1 hour';
+insert into results select 'and Smith''s own pause leaves Walmart looking',
+    (select count(*) from public.price_lookup_waiting(array['Walmart'])) > 0 and (select count(*) from public.price_lookup_waiting(array['Smith''s'])) = 0;
+update public.price_lookup_books set smiths_paused_until = null;
 insert into results select 'Smith''s waits for its own foods, with its store',
     array_agg(ingredient_key || '@' || store_id order by ingredient_key) = array['chicken breast@70100', 'vanilla@70100', 'vanilla extract@70100']
     from public.price_lookup_waiting(array['Smith''s']);
@@ -151,6 +158,13 @@ update public.prices set seen_on = current_date - 40 where book = 'household:t-h
 insert into results select 'refreshing is per store',
     (select array_agg(name) from public.price_refresh_due(array['Smith''s'])) = array['t-sm2']
     and (select array_agg(name) from public.price_refresh_due(array['Walmart'])) = array['t-wm'];
+update public.price_lookup_books set refresh_paused_until = now() + interval '1 hour';
+insert into results select 'Walmart''s refresh pause leaves Smith''s due',
+    (select count(*) from public.price_refresh_due(array['Walmart'])) = 0 and (select count(*) from public.price_refresh_due(array['Smith''s'])) = 1;
+update public.price_lookup_books set refresh_paused_until = null, smiths_refresh_paused_until = now() + interval '1 hour';
+insert into results select 'and Smith''s own pause leaves Walmart due',
+    (select count(*) from public.price_refresh_due(array['Walmart'])) = 1 and (select count(*) from public.price_refresh_due(array['Smith''s'])) = 0;
+update public.price_lookup_books set smiths_refresh_paused_until = null;
 select public.price_refresh_save('Smith''s', '70100', 't-sm2', '1 lb', 2.2);
 insert into results select 'a Smith''s refresh leaves Walmart''s price alone',
     array_agg(price order by store) = array[2.20, 3.00]::numeric[] from public.prices where book = 'household:t-house' and ingredient_key = 'chicken breast';
