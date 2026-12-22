@@ -839,8 +839,9 @@ grant execute on function public.price_lookup_shops(), public.price_lookup_foods
     public.price_refresh_due(text[]), public.price_refresh_claim(text[]),
     public.price_refresh_save(text, text, text, text, numeric) to service_role;
 
--- One food or refresh every 2 minutes, so at most 30 searches an hour (SerpApi allows 50).
-select cron.schedule('price-lookup', '*/2 * * * *', $cron$
+-- Every minute, a few foods or refreshes each time; the function keeps Walmart
+-- to one every other minute, so at most 30 SerpApi searches an hour (it allows 50).
+select cron.schedule('price-lookup', '* * * * *', $cron$
     select net.http_post(
         url := 'https://hyxttezhchkihuubyprb.supabase.co/functions/v1/price-lookup',
         headers := jsonb_build_object('Content-Type', 'application/json',

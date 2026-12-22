@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { searchesLeft, searchWalmart, WalmartError } from '../supabase/functions/recipes-mcp/walmart.js';
 import {
-  askPick, lookNext, perUnit, priceNow, pickRequest, pricedPick, PickError, PICK_PROMPT,
+  askPick, lookNext, lookMany, PER_RUN, RUN_BUDGET_MS, perUnit, priceNow, pickRequest, pricedPick, PickError, PICK_PROMPT,
   SEARCH_FLOOR, REFRESH_FLOOR, LOW_PAUSE_MINUTES, BUSY_PAUSE_MINUTES, ERROR_PAUSE_MINUTES,
 } from '../supabase/functions/price-lookup/lookup.js';
 
@@ -365,4 +365,45 @@ test('kroger: a failure says why, without the secret, and no token is an error',
   await assert.rejects(searchKroger('beans', '1', { token: 'T', fetch: down }), (e) => e.kind === 'error' && !/SECRET/.test(e.message));
   const empty = async () => ({ ok: true, status: 200, json: async () => ({}) });
   await assert.rejects(krogerToken({ clientId: 'id', clientSecret: 's', fetch: empty }), /no token/);
+});
+
+// ── several a run ──
+
+function run({ stores = ['Walmart', "Smith's"], waiting = 9, left = 200, results } = {}) {
+  const did = [];
+  let n = 0;
+  let asked = 0;
+  const db = {
+    claim: async (open) => { did.push(['claim', open]); return n++ < waiting ? { ...FOOD, store: open.at(-1), ingredient_key: `food ${n}` } : null; },
+    save: async () => {}, none: async () => {}, giveBack: async () => {}, pause: async (...a) => did.push(['pause', ...a]),
+    claimRefresh: async () => null, saveRefresh: async () => {}, pauseRefresh: async () => {},
+  };
+  const steps = { stores, left: async () => { asked++; return left; }, search: async () => PRODUCTS, pick: async () => ({ pick: 2, size: '15.5 oz' }) };
+  return { did, go: (opts) => lookMany(db, results ? { ...steps, search: results } : steps, opts), asked: () => asked };
+}
+
+test('lookMany: up to 5 a run, Walmart only first and only on its turn, searches left asked once', async () => {
+  const turn = run();
+  const out = await turn.go({ serpTurn: true });
+  assert.equal(out.length, PER_RUN);
+  assert.deepEqual(turn.did.map(([, open]) => open), [['Walmart', "Smith's"], ...Array(PER_RUN - 1).fill(["Smith's"])]);
+  assert.equal(turn.asked(), 1);
+  const off = run();
+  await off.go({ serpTurn: false });
+  assert.deepEqual(off.did.map(([, open]) => open), Array(PER_RUN).fill(["Smith's"]));
+  // Walmart alone, off its turn: nothing at all.
+  const alone = run({ stores: ['Walmart'] });
+  assert.deepEqual(await alone.go({ serpTurn: false }), []);
+  assert.deepEqual((await run({ stores: ['Walmart'] }).go({ serpTurn: true })).length, 1);
+});
+
+test('lookMany: stops when nothing is left to do, on trouble, or out of time', async () => {
+  const few = run({ waiting: 2 });
+  assert.deepEqual((await few.go()).map((r) => r.status), ['found', 'found', 'idle']);
+  const down = run({ results: boom('error') });
+  assert.deepEqual((await down.go()).map((r) => r.status), ['failed']);
+  let t = 0;
+  const slow = run();
+  const out = await slow.go({ now: () => (t += RUN_BUDGET_MS / 2) });
+  assert.equal(out.length, 1, 'the second would start at the budget');
 });

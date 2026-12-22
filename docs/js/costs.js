@@ -28,7 +28,8 @@ function wordRe(w) {
 }
 
 /**
- * The price for food `key`: the one linked to it (the latest seen, if several),
+ * The price for food `key`: the one linked to it (Walmart's when there is one,
+ * as most shopping is there, else the latest seen),
  * else one linked to nothing whose name has each word of the food's (3+
  * letters: "frozen corn" matches "Frozen Sweet Corn", not "Cornstarch"). Names
  * that end in the food's last word come first ("cream" is "Heavy Cream" before
@@ -36,7 +37,8 @@ function wordRe(w) {
  */
 export function matchPrice(key, prices) {
   const list = prices || [];
-  const linked = list.filter((p) => p.ingredient_key === key).sort(newest);
+  const walmartFirst = (p) => (/^\s*walmart\b/i.test(String(p.store ?? '')) ? 0 : 1);
+  const linked = list.filter((p) => p.ingredient_key === key).sort((a, b) => walmartFirst(a) - walmartFirst(b) || newest(a, b));
   if (linked.length) return linked[0];
   const words = key.split(/[^a-zà-ÿ0-9]+/).filter((w) => w.length >= 3);
   if (!words.length) return null;

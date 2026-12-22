@@ -235,3 +235,14 @@ test('servingCost: per serving, a "+" when some foods have no price, nothing wit
   assert.equal(servingCost(R(['2 lb chicken breast'], null), prices, m), '');
   assert.equal(servingCost(R(['2 lemons'], 4), prices, m), '');
 });
+
+test("matchPrice: of a food's linked prices, Walmart's wins, else the latest seen", () => {
+  const linked = (id, store, seen_on) => ({ id, name: `t-${id}`, size: '1 lb', price: id, store, seen_on, ingredient_key: 'beef' });
+  const smiths = linked(1, "Smith's", '2026-12-20');
+  const walmart = linked(2, 'Walmart', '2026-11-01');
+  const costco = linked(3, 'Costco', '2026-12-21');
+  assert.equal(matchPrice('beef', [smiths, walmart, costco]).id, 2, 'older, but Walmart');
+  assert.equal(matchPrice('beef', [smiths, costco]).id, 3, 'no Walmart: the latest');
+  assert.equal(matchPrice('beef', [smiths, linked(4, 'Walmart', '2026-10-01'), walmart]).id, 2, 'two Walmart: the latest of them');
+  assert.equal(matchPrice('beef', [smiths, linked(5, 'Walmart Supercenter', '2026-01-01')]).id, 5);
+});
