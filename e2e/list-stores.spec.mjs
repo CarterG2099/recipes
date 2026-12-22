@@ -283,3 +283,27 @@ test('swipe: a hand-added line swiped left is gone', async ({ page }) => {
   await expect(line(page, 'Foil')).toHaveCount(0);
   expect(calls.listWrites).toContainEqual({ table: 'items', delete: { item: 'eq.extra:foil' } });
 });
+
+test('edit: an edited line stays at its store, priced there, and a typed-in item edited gets a price too', async ({ page }) => {
+  const chicken = (id, price, store, seen_on) => ({ id, name: 'Chicken Breast', size: '1 lb', price, store, seen_on, ingredient_key: null });
+  await setUp(page, {
+    recipes: [BARS],
+    list: { ...ON, stores: ['Costco'], items: [{ id: 9, item: 'extra:chicken', name: 'chicken' }], foods: [{ food: 'extra:chicken', store: 'Costco' }, { food: 'egg', store: 'Costco' }] },
+    // Walmart's is the newer, so only being at Costco gives Costco's price.
+    prices: [chicken(1, 4, 'Walmart', '2026-12-10'), chicken(2, 3, 'Costco', '2026-11-01')],
+  });
+  await page.goto(`${ORIGIN}/list.html`);
+  const costco = store(page, 'Costco');
+  await expect(costco.locator('.list-line', { hasText: 'chicken' }).locator('.list-price')).toBeHidden();
+  await costco.locator('.list-line', { hasText: 'chicken' }).locator('.list-name').dblclick();
+  await page.getByLabel('Edit chicken').fill('2 lb chicken breast');
+  await page.getByLabel('Edit chicken').press('Enter');
+  const edited = costco.locator('.list-line', { hasText: 'chicken breast' });
+  await expect(edited.locator('.list-price')).toBeVisible();
+  await expect(edited.locator('.list-price')).toHaveText('$6.00');
+  // A staple typed in is still something to buy, not put with the staples.
+  await costco.locator('.list-line', { hasText: 'egg' }).locator('.list-name').dblclick();
+  await page.getByLabel('Edit eggs').fill('1 tsp salt');
+  await page.getByLabel('Edit eggs').press('Enter');
+  await expect(costco.locator('.list-line', { hasText: 'salt' }).locator('.list-name strong')).toHaveText('1 tsp');
+});

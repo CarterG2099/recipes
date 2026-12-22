@@ -17,6 +17,7 @@ import { invokeFunction } from '../reading.js';
 import { MEASURES_URL } from '../costs.js';
 import { fmtMoney } from '../prices.js';
 import { buildList, byStore, foodOf, listTotal, stepTimes, OTHER } from '../shopping.js';
+import { storedItem } from '../ingredients.js';
 import { savedList, saveList, pendingItems, queueItem, forgetPending, isOffline } from '../offline.js';
 
 const batchText = (n) => {
@@ -34,6 +35,9 @@ window.listPage = function listPage() {
     error: '',
     offline: false,     // showing the copy kept on this phone; changes wait to be sent
     swipe: null,        // a line being swiped: { id, x0, y0, dx, moved, width }
+    editing: null,      // the id of the line being edited
+    editText: '',
+    _tap: null,         // the last tap on a line, to tell a double tap: { id, at }
     onList: [],         // [{ id, recipe_id, times, recipe }]
     items: [],          // shopping_list_items rows
     prices: [],
@@ -160,7 +164,25 @@ window.listPage = function listPage() {
         id: x.item, key: x.item, name: x.name || x.item.slice(6), aisle: OTHER, amount: '', recipes: [],
         checked: x.checked, buy: '', cost: null, stores: [], extra: true,
       }));
-      return { lines: [...list.lines.filter((l) => !off.has(l.id)), ...extras], pantry: list.pantry, off: off.size };
+      // A line edited on this list ("3 limes" made "4 limes") is read from what
+      // was typed: its amount, name and price, at the store it was at.
+      const edits = new Map(this.items.filter((x) => x.item.startsWith('edit:')).map((x) => [x.item.slice(5), x.name]));
+      const edited = (l) => {
+        const original = [l.amount, l.name].filter(Boolean).join(' ');
+        const text = edits.get(l.id);
+        if (!text) return { ...l, original };
+        const item = storedItem(text);
+        const [read] = item
+          ? buildList([{ recipe: { title: '', ingredient_items: [{ ...item, staple: false }] }, times: 1 }], this.prices, measures,
+            { storeOf: { get: () => storeOf.get(l.key) } }, this.learned).lines
+          : [];
+        const now = read
+          ? { name: read.name, amount: read.amount, buy: read.buy, cost: read.cost, stores: read.stores, price: read.price, otherStore: read.otherStore }
+          : { name: text, amount: '', buy: '', cost: null, stores: [] };
+        return { ...l, ...now, original, edited: true };
+      };
+      const lines = [...list.lines.filter((l) => !off.has(l.id)), ...extras].map(edited);
+      return { lines, pantry: list.pantry, off: off.size };
     },
     get sections() {
       const storeOf = new Map(this.foods.filter((x) => x.store).map((x) => [x.food, x.store]));
@@ -272,6 +294,32 @@ window.listPage = function listPage() {
       if (a.error || b.error) { Object.assign(this, before); this.renames = Object.fromEntries(this.stores.map((s) => [s, s])); this.fail(a.error || b.error); }
     },
     openAdd(store) { this.addTo = store; this.addText = ''; },
+
+    // ── a double tap edits a line, on this list only ──
+    // The two taps tick it and untick it, so it's left as it was.
+    tapLine(line) {
+      const at = Date.now();
+      if (this._tap?.id === line.id && at - this._tap.at < 400) {
+        this._tap = null;
+        this.editing = line.id;
+        this.editText = [line.amount, line.name].filter(Boolean).join(' ');
+        this.$nextTick(() => document.querySelector('.list-edit input')?.focus());
+      } else {
+        this._tap = { id: line.id, at };
+      }
+    },
+    async saveEdit(line) {
+      if (this.editing !== line.id) return;
+      this.editing = null;
+      const text = this.editText.trim().replace(/\s+/g, ' ');
+      const item = `edit:${line.id}`;
+      const had = this.items.find((x) => x.item === item);
+      // Back to what the recipes say, or emptied: the edit goes.
+      if (!text || text === line.original) { if (had) await this._dropItem(item); return; }
+      if (had?.name === text) return;
+      if (had) had.name = text; else this.items.push({ item, name: text, checked: false });
+      await this._writeItem(item, { item, name: text, checked: false });
+    },
 
     // ── swiping a line left takes it off the list ──
     swipeStart(e, line) {

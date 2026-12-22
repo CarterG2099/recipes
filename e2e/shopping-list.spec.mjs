@@ -145,3 +145,67 @@ test('recipe page: visitors who are not signed in get no Add to list', async ({ 
   await expect(page.getByRole('heading', { name: 'Bean Dip' })).toBeVisible();
   await expect(page.locator('.list-toggle')).toBeHidden();
 });
+
+test('list: typing something and tapping away adds it, without pressing Add', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [DIP], list: { recipes: [{ id: 1, recipe_id: 40, times: 1 }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  const box = page.getByLabel('Add something else to the list');
+  await box.fill('Paper towels');
+  await page.locator('h1').click();
+  await expect(line(page, 'Paper towels')).toBeVisible();
+  await expect(box).toHaveValue('');
+  // Pressing Add (which takes focus from the box first) adds it once.
+  await box.fill('Foil');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(line(page, 'Foil')).toHaveCount(1);
+  // Tapping away from an empty box adds nothing.
+  await box.focus();
+  await page.locator('h1').click();
+  expect(calls.listWrites.filter((w) => w.table === 'items').map((w) => w.upsert.name)).toEqual(['Paper towels', 'Foil']);
+});
+
+test('list: double tapping a line edits it on this list, priced from what is typed, and its tick stays as it was', async ({ page }) => {
+  const calls = await setUp(page, {
+    recipes: [DIP], list: { recipes: [{ id: 1, recipe_id: 40, times: 1 }] },
+    prices: [{ id: 1, name: 'Refried Beans', size: '16 oz', price: 0.98, store: 'Walmart', seen_on: '2026-12-10', ingredient_key: null }],
+  });
+  await page.goto(`${ORIGIN}/list.html`);
+  const beans = line(page, 'refried bean');
+  await expect(beans).toContainText('$0.98');
+  await beans.locator('.list-name').dblclick();
+  const edit = page.getByLabel('Edit refried bean');
+  await expect(edit).toBeFocused();
+  await expect(edit).toHaveValue('1 can (16 oz) refried bean');
+  await edit.fill('3 cans (16 oz) refried beans');
+  await edit.press('Enter');
+  await expect(beans).toContainText('3 cans (16 oz)');
+  await expect(beans).toContainText('$2.94');
+  await expect(beans.getByRole('checkbox')).not.toBeChecked();
+  expect(calls.listWrites).toContainEqual({ table: 'items', upsert: { item: expect.stringMatching(/^edit:refried bean\|/), name: '3 cans (16 oz) refried beans', checked: false } });
+  // Kept: opened again it's still the edited line, and the recipe is untouched.
+  await page.reload();
+  await expect(beans).toContainText('$2.94');
+  expect(calls.updates ?? []).toEqual([]);
+  // Edited back to what the recipe says, the edit goes.
+  await beans.locator('.list-name').dblclick();
+  await page.getByLabel(/^Edit refried bean/).fill('1 can (16 oz) refried bean');
+  await page.locator('h1').click();
+  await expect(beans).toContainText('$0.98');
+  expect(calls.listWrites.at(-1)).toEqual({ table: 'items', delete: { item: expect.stringMatching(/^eq\.edit:refried bean\|/) } });
+});
+
+test('list: one tap still ticks a line; Escape leaves an edit unchanged', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [DIP], list: { recipes: [{ id: 1, recipe_id: 40, times: 1 }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  const cheese = line(page, 'monterey jack');
+  await cheese.locator('.list-name').click();
+  await expect(cheese.getByRole('checkbox')).toBeChecked();
+  await expect(page.locator('.list-edit')).toHaveCount(0);
+  await page.waitForTimeout(500);
+  await cheese.locator('.list-name').dblclick();
+  await page.getByLabel(/^Edit monterey jack/).fill('2 cups cheddar');
+  await page.getByLabel(/^Edit monterey jack/).press('Escape');
+  await expect(cheese).toContainText('monterey jack');
+  await expect(cheese.getByRole('checkbox')).toBeChecked();
+  expect(calls.listWrites.some((w) => String(w.upsert?.item ?? '').startsWith('edit:'))).toBe(false);
+});
