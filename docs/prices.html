@@ -40,6 +40,17 @@
       <p class="wizard-sub">What you pay for your groceries, kept up to date from your receipts. Shared with your household.</p>
       <p class="lookup-note" x-show="lookupNote" x-cloak x-text="lookupNote"></p>
 
+      <!-- How the household shops, for the price lookup to follow -->
+      <section class="shop-notes" x-show="lookup" x-cloak aria-labelledby="shop-notes-title">
+        <h2 id="shop-notes-title">How you shop</h2>
+        <p class="text-muted">Price lookups follow this when they pick a product: brands, sizes, organic or not.</p>
+        <textarea id="shop-notes" aria-labelledby="shop-notes-title" rows="4" maxlength="1000" x-model="shopNotes" @input="notesSaved = false"></textarea>
+        <div class="shop-notes-actions">
+          <button class="btn btn-primary btn-sm" @click="saveShopNotes()" :disabled="savingNotes || !notesChanged" x-text="savingNotes ? 'Saving…' : 'Save'"></button>
+          <span class="text-muted" x-show="notesSaved">Saved. New lookups will follow it.</span>
+        </div>
+      </section>
+
       <!-- Foods your recipes use with no price yet -->
       <section class="needed" x-show="measuresReady" x-cloak aria-labelledby="needed-title">
         <div class="needed-head">

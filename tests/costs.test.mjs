@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as m from './helpers/measures.js';
-import { matchPrice, packageLabel, itemCost, costLines, lineText, costSummary, sameFoodKey } from '../docs/js/costs.js';
+import { matchPrice, packageLabel, itemCost, costLines, lineText, costSummary, sameFoodKey, foodBase, similarPrice } from '../docs/js/costs.js';
 
 const item = (qty, unit, name, extra = {}) => ({ qty, unit, size: null, name, staple: false, ...extra });
 const near = (a, b) => assert.ok(Math.abs(a - b) < 0.005, `${a} is not ${b}`);
@@ -280,4 +280,50 @@ test('matchPrice: a price linked to the same food in other words is used', () =>
   assert.equal(matchPrice('reduced fat milk', [whole, gallon]).id, 32);
   assert.equal(matchPrice('milk', [gallon, whole]).id, 7);
   assert.equal(matchPrice('whole milk', [gallon]), null);
+});
+
+const GV_1PCT = { id: 32, name: 'Great Value 1% Low-Fat Milk, Gallon', size: '1 gal', price: 3.38, store: 'Walmart', seen_on: '2026-12-17', ingredient_key: '1% milk' };
+const SMITHS_WHOLE = { id: 401, name: 'Mountain Dairy Whole Milk Gallon, 1 gal', size: '1 gal', price: 3.29, store: "Smith's", seen_on: '2026-12-22', ingredient_key: 'milk' };
+const COCONUT = { id: 50, name: 'Thai Kitchen Coconut Milk, 13.66 oz', size: '13.66 oz', price: 2.1, store: 'Walmart', seen_on: '2026-12-01', ingredient_key: 'coconut milk' };
+
+test('foodBase: the food with its fat level left out', () => {
+  assert.equal(foodBase('reduced fat milk'), 'milk');
+  assert.equal(foodBase('2% milk'), 'milk');
+  assert.equal(foodBase('1% milk'), 'milk');
+  assert.equal(foodBase('whole milk'), 'milk');
+  assert.equal(foodBase('plain nonfat greek yogurt'), 'plain greek yogurt');
+  assert.equal(foodBase('part-skim mozzarella'), 'mozzarella');
+  assert.equal(foodBase('coconut milk'), 'coconut milk');
+  assert.equal(foodBase('wholesome granola'), 'wholesome granola');
+});
+
+test('similarPrice: the same food at another fat level, Walmart first; never another food or an estimate', () => {
+  assert.equal(similarPrice('reduced fat milk', [SMITHS_WHOLE, GV_1PCT, COCONUT]).id, 32);
+  assert.equal(similarPrice('reduced fat milk', [SMITHS_WHOLE, COCONUT]).id, 401);
+  assert.equal(similarPrice('reduced fat milk', [COCONUT]), null);
+  assert.equal(similarPrice('coconut milk', [GV_1PCT]), null);
+  assert.equal(similarPrice('2% milk', [{ ...GV_1PCT, store: 'Estimate' }]), null);
+  assert.equal(similarPrice('2% milk', [{ ...GV_1PCT, ingredient_key: null }]), null);
+  // Its own wording isn't "similar": that is matchPrice's.
+  assert.equal(similarPrice('1% milk', [GV_1PCT]), null);
+});
+
+test('costLines: with no price of its own, a line borrows the same food at another fat level, as an estimate', () => {
+  const recipe = { ingredient_items: [item(1, 'cup', 'reduced fat milk'), item(1, 'cup', 'coconut milk')] };
+  const [milk, coconut] = costLines(recipe, [GV_1PCT], m);
+  assert.equal(milk.kind, 'priced');
+  assert.equal(milk.price.id, 32);
+  assert.equal(milk.similar, '1% milk');
+  assert.equal(milk.estimate, true);
+  assert.equal(lineText(milk), '~$0.21');
+  assert.deepEqual([coconut.kind, coconut.price], ['unknown', null]);
+  // Its own price wins, and isn't marked borrowed.
+  const own = { ...GV_1PCT, id: 33, name: 'Great Value 2% Reduced Fat Milk, Gallon', ingredient_key: '2% milk' };
+  const [mine] = costLines(recipe, [GV_1PCT, own], m);
+  assert.deepEqual([mine.price.id, mine.similar, mine.estimate], [33, undefined, false]);
+});
+
+test('neededPrices: a food costed from a borrowed price still needs its own', () => {
+  const recipes = [{ title: 'Smoothie', ingredient_items: [item(1, 'cup', 'reduced fat milk')] }];
+  assert.deepEqual(neededPrices(recipes, [GV_1PCT], m), [{ key: 'reduced fat milk', recipes: ['Smoothie'] }]);
 });

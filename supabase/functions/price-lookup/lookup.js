@@ -25,11 +25,12 @@ export const PICK_PROMPT =
   "1. It must be that food, in the form the recipe uses (fresh, frozen, " +
   "canned or dried; whole, not a snack, mix or flavored version of it).\n" +
   "2. If \"already buys\" is given, pick only that same product, else null.\n" +
-  "3. Prefer products in stock.\n" +
-  "4. Prefer the store's own brand (store_brand: true) whenever it has one that fits. " +
+  "3. If \"how this household shops\" is given, follow it over the rules below.\n" +
+  "4. Prefer products in stock.\n" +
+  "5. Prefer the store's own brand (store_brand: true) whenever it has one that fits. " +
   "For fresh produce and meat, where it has none, take the plain store one.\n" +
-  "5. Prefer a regular product over an organic one, unless the recipe asks for organic.\n" +
-  "6. Pick the size a household buys to keep on hand: a gallon of milk, a tub of " +
+  "6. Prefer a regular product over an organic one, unless the recipe asks for organic.\n" +
+  "7. Pick the size a household buys to keep on hand: a gallon of milk, a tub of " +
   "yogurt, a full bag, box or jar; not a single-serve cup or snack pack, and not a " +
   "bulk or multi-pack one.\n" +
   "Use null when nothing fits, or it isn't something you buy (\"reserved pasta water\").\n\n" +
@@ -78,6 +79,7 @@ export function pricedPick(answer, products) {
 export function pickRequest(food, products) {
   const about = { ingredient: food.ingredient_key, in_recipes: (food.lines ?? []).slice(0, 5) };
   if (food.product_name) about["already buys"] = [food.product_name, food.product_size].filter(Boolean).join(", ");
+  if (food.shop_notes) about["how this household shops"] = food.shop_notes;
   return [
     { text: PICK_PROMPT },
     { text: JSON.stringify({ ...about, products: products.map((p, i) => ({ number: i + 1, ...p })) }) },
@@ -133,7 +135,7 @@ export function priceNow(saved, products) {
  * Look up the next food that has no looked-up price, if this month's searches
  * allow it; with none waiting, refresh the oldest price that is due. What it
  * needs (see index.ts):
- *   db.claim(stores)      → { book, store, store_id, ingredient_key, lines, product_name, product_size } or null
+ *   db.claim(stores)      → { book, store, store_id, ingredient_key, lines, product_name, product_size, shop_notes } or null
  *   db.save(food, price), db.none(food, note)
  *   db.giveBack(food)     — it didn't use up a try
  *   db.pause(minutes, stores) — those stores, in every book; the others go on

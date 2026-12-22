@@ -914,3 +914,10 @@ p.fold-head { cursor: default; font-size: var(--text-sm); line-height: 1.5; }
 
 /* Source video: TikTok and Instagram players are tall (9:16 video plus their own bars). */
 .recipe-video-player { display: block; width: 100%; max-width: 340px; height: 640px; margin: 0 auto; border: 0; border-radius: var(--radius-md); background: #000; }
+
+/* How you shop (Prices) */
+.shop-notes { margin: 0 0 var(--space-6); }
+.shop-notes h2 { margin: 0 0 var(--space-1); font-size: var(--text-lg); }
+.shop-notes p { margin: 0 0 var(--space-2); font-size: var(--text-sm); }
+.shop-notes textarea { width: 100%; box-sizing: border-box; font: inherit; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); resize: vertical; }
+.shop-notes-actions { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); font-size: var(--text-sm); }

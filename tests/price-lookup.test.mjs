@@ -119,6 +119,16 @@ test('Gemini is told the food, how recipes word it, and the product already boug
   assert.equal(said['already buys'], 'GV Beans, 15 oz');
   assert.deepEqual([said.products[1].number, said.products[1].store_brand], [2, true]);
   assert.equal('already buys' in JSON.parse(pickRequest({ ingredient_key: 'x', lines: null }, [])[1].text), false);
+  assert.equal('how this household shops' in JSON.parse(asked.text), false);
+});
+
+test("Gemini is told how the household shops, and to follow it over the store's defaults", () => {
+  const notes = 'Great Value when Walmart has it. Milk by the gallon.';
+  const [, asked] = pickRequest({ ingredient_key: 'milk', lines: ['1 cup milk'], shop_notes: notes }, PRODUCTS);
+  assert.equal(JSON.parse(asked.text)['how this household shops'], notes);
+  assert.match(PICK_PROMPT, /3\. If "how this household shops" is given, follow it over the rules below\./);
+  // It comes after "it must be that food" and "already buys", which it can't override.
+  assert.ok(PICK_PROMPT.indexOf('how this household shops') > PICK_PROMPT.indexOf('already buys'));
 });
 
 const gemini = (text) => reply(200, { candidates: [{ content: { parts: [{ text }] } }] });

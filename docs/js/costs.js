@@ -69,6 +69,29 @@ export function matchPrice(key, prices) {
   return fits[0] ?? null;
 }
 
+const FAT_LEVEL = /(^|\s)(?:whole|nonfat|low-fat|reduced-fat|light|lite|part-skim)(?=\s|$)/g;
+
+/** A food with its fat level left out (sameFoodKey first): "reduced fat milk" and "1% milk" are both "milk". */
+export function foodBase(key) {
+  return sameFoodKey(key).replace(FAT_LEVEL, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * A price for the same food at another fat level, to borrow while a food has
+ * none of its own (2% milk from a 1% gallon): linked to a food whose foodBase
+ * is this one's, Walmart's first, then the newest. Estimates aren't borrowed.
+ * Null when there is none.
+ */
+export function similarPrice(key, prices) {
+  const base = foodBase(key);
+  if (!base) return null;
+  const same = sameFoodKey(key);
+  const walmartFirst = (p) => (/^\s*walmart\b/i.test(String(p.store ?? '')) ? 0 : 1);
+  const near = (prices || []).filter((p) => p.ingredient_key != null && String(p.store ?? '').toLowerCase() !== 'estimate'
+    && sameFoodKey(p.ingredient_key) !== same && foodBase(p.ingredient_key) === base);
+  return near.sort((a, b) => walmartFirst(a) - walmartFirst(b) || newest(a, b))[0] ?? null;
+}
+
 /**
  * What one price buys, as Plates' sizeOf reads it: its size ("15 oz can";
  * "per lb", "/lb", "$/lb" and a bare "lb" as "1 lb"), else its name when that
@@ -110,15 +133,19 @@ export function itemCost(item, price, m, learned = []) {
  *   { kind: 'skip' }                         — staples and lines that aren't ingredients
  *   { kind: 'unknown', key, price }          — no price, or one whose amount can't be compared
  *   { kind: 'priced', key, price, cost, estimate }
+ *   { kind: 'priced', ..., estimate: true, similar } — with no price of its own, one
+ *                                            borrowed from `similar`, the same food at another fat level
  */
 export function costLines(recipe, prices, m, learned = []) {
   return (recipe?.ingredient_items || []).map((item) => {
     const name = String(item?.name ?? '').trim();
     if (!name || item.staple) return { kind: 'skip' };
     const key = m.ingredientKey(name);
-    const price = matchPrice(key, prices);
+    const own = matchPrice(key, prices);
+    const price = own ?? similarPrice(key, prices);
     const c = price && itemCost(item, price, m, learned);
-    if (!c) return { kind: 'unknown', key, price: price ?? null };
+    if (!c) return { kind: 'unknown', key, price: own ?? null };
+    if (!own) return { kind: 'priced', key, price, cost: c.cost, estimate: true, similar: price.ingredient_key };
     return { kind: 'priced', key, price, cost: c.cost, estimate: c.estimate };
   });
 }
@@ -189,7 +216,8 @@ export function neededPrices(recipes, prices, m) {
   const byKey = new Map();
   for (const r of recipes || []) {
     for (const line of costLines(r, prices, m)) {
-      if (line.kind !== 'unknown' || line.price) continue;
+      // A borrowed price is a stand-in: the food still needs its own.
+      if (!line.similar && (line.kind !== 'unknown' || line.price)) continue;
       const titles = byKey.get(line.key) ?? [];
       if (!titles.includes(r.title)) titles.push(r.title);
       byKey.set(line.key, titles);
