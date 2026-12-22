@@ -31,6 +31,19 @@ async function fullLink(url, fetch) {
   }
 }
 
+/**
+ * The video's full link (/@name/video/123…) from TikTok's oEmbed answer, which
+ * the embedded player needs and short share links lack: the link its embed
+ * code cites, else built from the author's page and the video's number.
+ */
+export function videoLink(data) {
+  const cite = String(data?.html ?? "").match(/cite=["'](https:\/\/www\.tiktok\.com\/@[^"'\/]+\/video\/\d+)/)?.[1];
+  if (cite) return cite;
+  const id = String(data?.embed_product_id ?? "");
+  const author = String(data?.author_url ?? "").replace(/\/+$/, "");
+  return /^\d{6,}$/.test(id) && /^https:\/\/www\.tiktok\.com\/@[^/]+$/.test(author) ? `${author}/video/${id}` : null;
+}
+
 /** The description in the JSON a video page embeds, or "". */
 export function captionFromPage(html) {
   const m = String(html).match(/<script[^>]+id=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>([\s\S]*?)<\/script>/i);
@@ -58,7 +71,7 @@ export async function tiktokCaption(url, { fetch = globalThis.fetch } = {}) {
     if (r.ok) {
       const data = await r.json();
       const caption = String(data?.title ?? "").trim();
-      if (caption) return { caption, author: data?.author_name || null, link };
+      if (caption) return { caption, author: data?.author_name || null, link: videoLink(data) || link };
     }
   } catch (_) { /* try the page */ }
   try {

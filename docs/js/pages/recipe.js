@@ -12,6 +12,7 @@ import { tagSheet } from '../tag-sheet.js';
 import * as plates from '../plates-cook.js';
 import { savedRecipe, saveRecipe, forgetRecipe, isOffline, calculating } from '../offline.js';
 import { invokeFunction } from '../reading.js';
+import { videoEmbed } from '../importing.js';
 import { MEASURES_URL, costLines, lineText, costSummary, priceSource } from '../costs.js';
 import { fmtMoney, filterPrices } from '../prices.js';
 import { headingOf } from '../ingredients.js';
@@ -81,6 +82,9 @@ window.recipePage = function recipePage() {
     wentIn: null,         // "What went in?" after cooking: { lines: [{ i, text, status, qty, unit, units }], sent }
 
     get id() { return new URLSearchParams(window.location.search).get('id'); },
+    // The source video plays here, in its site's own player, only once asked
+    // for: nothing is fetched from TikTok or Instagram until then.
+    get video() { return videoEmbed(this.recipe?.source_url); },
     get totalTime() { return this.recipe ? (this.recipe.prep_time_minutes || 0) + (this.recipe.cook_time_minutes || 0) : 0; },
     get scaleLabel() { return fmtFrac(this.scale) + '×'; },
 
