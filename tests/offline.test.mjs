@@ -287,7 +287,8 @@ function worker({ network, saved = {} }) {
   const store = new Map(Object.entries(saved));
   const fetched = [];
   const key = (req, opts) => {
-    const u = new URL(typeof req === 'string' ? ORIGIN + req : req.url);
+    const u = new URL(typeof req === 'string' ? (req.startsWith('http') ? req : ORIGIN + req) : req.url);
+    if (u.origin !== ORIGIN) return u.href;
     return opts?.ignoreSearch ? u.pathname : u.pathname + u.search;
   };
   const caches = {
@@ -310,7 +311,7 @@ function worker({ network, saved = {} }) {
   const settle = () => new Promise((r) => setImmediate(r));
   const request = (path, extra) => {
     let response;
-    on.fetch({ request: { method: 'GET', url: ORIGIN + path, ...extra.request }, clientId: extra.clientId ?? '',
+    on.fetch({ request: { method: 'GET', url: path.startsWith('http') ? path : ORIGIN + path, ...extra.request }, clientId: extra.clientId ?? '',
       resultingClientId: extra.resultingClientId ?? '', respondWith: (p) => { response = p; } });
     return response;
   };
@@ -376,4 +377,22 @@ test('sw: code offline comes from the cache, or the home page when it was never 
   const sw = worker({ network: () => 'offline', saved: SAVED });
   assert.equal(await sw.load('/js/app.js', 'fresh-tab'), 'saved app.js');
   assert.equal(await sw.load('/js/missing.js', 'fresh-tab'), 'saved home');
+});
+
+const MEASURES = 'https://plates.cartergividen.com/js/measures.js';
+const SUPABASE_JS = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.107.0/dist/umd/supabase.js';
+
+test('sw: the outside files the pages need are fresh online and kept for offline; other outside files are left alone', async () => {
+  const online = worker({ network: (p) => res(p), saved: SAVED });
+  assert.equal((await online.load(MEASURES, 'tab')).name, MEASURES);
+  assert.equal((await online.load(SUPABASE_JS, 'tab')).name, SUPABASE_JS);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(online.store.get(MEASURES).name, MEASURES);
+  assert.equal(online.store.get(SUPABASE_JS).name, SUPABASE_JS);
+  assert.equal(online.load('https://fonts.googleapis.com/css2?family=Quicksand', 'tab'), undefined, 'not handled');
+  assert.equal(online.load('https://hyxttezhchkihuubyprb.supabase.co/rest/v1/prices', 'tab'), undefined, 'not handled');
+
+  const offline = worker({ network: () => 'offline', saved: { [MEASURES]: 'kept measures' } });
+  assert.equal(await offline.load(MEASURES, 'tab'), 'kept measures');
+  assert.equal(await offline.load(SUPABASE_JS, 'tab'), 'error', 'never kept: fails, not the home page');
 });

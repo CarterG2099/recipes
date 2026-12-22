@@ -17,6 +17,7 @@ import { invokeFunction } from '../reading.js';
 import { MEASURES_URL } from '../costs.js';
 import { fmtMoney } from '../prices.js';
 import { buildList, byStore, foodOf, listTotal, stepTimes, OTHER } from '../shopping.js';
+import { savedList, saveList, pendingItems, queueItem, forgetPending, isOffline } from '../offline.js';
 
 const batchText = (n) => {
   const t = { 0.5: '½', 1.5: '1½', 2.5: '2½', 3.5: '3½' }[n] ?? String(n);
@@ -31,6 +32,7 @@ window.listPage = function listPage() {
   return {
     loading: true,
     error: '',
+    offline: false,     // showing the copy kept on this phone; changes wait to be sent
     onList: [],         // [{ id, recipe_id, times, recipe }]
     items: [],          // shopping_list_items rows
     prices: [],
@@ -52,10 +54,14 @@ window.listPage = function listPage() {
     pick: '',
 
     async init() {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) { window.location.href = '/'; return; }
-      const { data: editor } = await supabase.rpc('is_editor');
-      if (!editor) { window.location.href = '/'; return; }
+      // The copy kept on this phone shows at once, and is all there is with no signal.
+      const saved = savedList();
+      if (saved) { this._apply(saved); this.loading = false; }
+      const noSignal = (error) => Boolean(saved) && (isOffline(error) || navigator.onLine === false);
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      if (!session && !noSignal(sessionError)) { window.location.href = '/'; return; }
+      const { data: editor, error: editorError } = await supabase.rpc('is_editor');
+      if (!editor && !noSignal(editorError)) { window.location.href = '/'; return; }
       // Plates' measures turn amounts into packages to buy; the list still works without them.
       const [m, reference] = await Promise.all([
         import(MEASURES_URL).catch((e) => { console.warn("Couldn't load Plates' measures.js, so no counts:", e); return null; }),
@@ -64,13 +70,53 @@ window.listPage = function listPage() {
       ]);
       measures = m;
       this.measuresReady = Boolean(m);
-      this.learned = reference?.measures || [];
+      if (reference?.measures) { this.learned = reference.measures; this._keep(); }
       this.loading = false;
       // Someone else in the household may have ticked things off meanwhile.
       document.addEventListener('visibilitychange', () => { if (!document.hidden) this.load(); });
+      // Back in signal: send what waited, and catch up.
+      window.addEventListener('online', () => this.load());
+    },
+
+    _apply(list) {
+      this.onList = list.onList || [];
+      this.items = list.items || [];
+      this.prices = list.prices || [];
+      this.stores = list.stores || [];
+      this.foods = list.foods || [];
+      this.learned = list.learned || [];
+    },
+    _keep() {
+      saveList({ onList: this.onList, items: this.items, prices: this.prices, stores: this.stores, foods: this.foods, learned: this.learned });
+    },
+    // Changes made with no signal, sent in the order they were made.
+    async _sendPending() {
+      for (const [item, change] of Object.entries(pendingItems())) {
+        const { error } = change.remove
+          ? await supabase.from('shopping_list_items').delete().eq('item', item)
+          : await supabase.from('shopping_list_items').upsert(change.upsert, { onConflict: 'book,item' });
+        if (error && isOffline(error)) return false;
+        forgetPending([item]);
+        if (error) this.fail(error);
+      }
+      return true;
+    },
+    // One line of the list changed here: kept on the phone at once, and kept
+    // as waiting until the server has it, so a page closed or offline sends it
+    // later; the newest change to a line is the one that waits.
+    async _writeItem(item, row) {
+      this._keep();
+      queueItem(item, row ? { upsert: row } : { remove: true });
+      const { error } = row
+        ? await supabase.from('shopping_list_items').upsert(row, { onConflict: 'book,item' })
+        : await supabase.from('shopping_list_items').delete().eq('item', item);
+      if (error && isOffline(error)) { this.offline = true; return; }
+      forgetPending([item]);
+      if (error) { this.fail(error); await this.load(); }
     },
 
     async load() {
+      if (!(await this._sendPending())) { this.offline = true; return; }
       const [r, i, p, st, f] = await Promise.all([
         supabase.from('shopping_list_recipes').select('id, recipe_id, times').order('id'),
         supabase.from('shopping_list_items').select('id, item, name, checked').order('id'),
@@ -79,11 +125,13 @@ window.listPage = function listPage() {
         supabase.from('shopping_foods').select('food, store, usually_have'),
       ]);
       const failed = r.error || i.error || p.error || st.error || f.error;
+      if (failed && isOffline(failed) && savedList()) { this.offline = true; return; }
       if (failed) { this.error = "Couldn't load the list: " + failed.message; return; }
       const ids = (r.data || []).map((x) => x.recipe_id);
       let recipes = [];
       if (ids.length) {
         const res = await supabase.from('recipes').select('id, title, ingredient_items').in('id', ids);
+        if (res.error && isOffline(res.error) && savedList()) { this.offline = true; return; }
         if (res.error) { this.error = "Couldn't load the list: " + res.error.message; return; }
         recipes = res.data || [];
       }
@@ -94,6 +142,8 @@ window.listPage = function listPage() {
       this.stores = (st.data || []).map((x) => x.name);
       this.foods = f.data || [];
       this.error = '';
+      this.offline = false;
+      this._keep();
     },
 
     // ── what's shown ──
@@ -106,7 +156,7 @@ window.listPage = function listPage() {
       const storeOf = new Map(this.foods.filter((x) => this.stores.includes(x.store)).map((x) => [x.food, x.store]));
       const list = buildList(this.onList.map((x) => ({ recipe: x.recipe, times: x.times })), this.prices, measures, { checked, out, have, storeOf }, this.learned);
       const extras = this.items.filter((x) => x.item.startsWith('extra:')).map((x) => ({
-        id: x.item, key: x.item, name: x.name || x.item.slice(6), aisle: OTHER, amount: '', recipes: ['Added by hand'],
+        id: x.item, key: x.item, name: x.name || x.item.slice(6), aisle: OTHER, amount: '', recipes: [],
         checked: x.checked, buy: '', cost: null, stores: [], extra: true,
       }));
       return { lines: [...list.lines.filter((l) => !off.has(l.id)), ...extras], pantry: list.pantry, off: off.size };
@@ -226,19 +276,17 @@ window.listPage = function listPage() {
       if (line.extra) return this.removeExtra(line);
       const item = `off:${line.id}`;
       this.items.push({ item, name: line.name, checked: false });
-      const { error } = await supabase.from('shopping_list_items').upsert({ item, name: line.name, checked: false }, { onConflict: 'book,item' });
-      if (error) { this.fail(error); await this.load(); }
+      await this._writeItem(item, { item, name: line.name, checked: false });
     },
     async putBack() {
+      const off = this.items.filter((x) => x.item.startsWith('off:')).map((x) => x.item);
       this.items = this.items.filter((x) => !x.item.startsWith('off:'));
-      const { error } = await supabase.from('shopping_list_items').delete().like('item', 'off:%');
-      if (error) { this.fail(error); await this.load(); }
+      for (const item of off) await this._writeItem(item, null);
     },
     async _dropItem(item) {
       if (!this.items.some((x) => x.item === item)) return;
       this.items = this.items.filter((x) => x.item !== item);
-      const { error } = await supabase.from('shopping_list_items').delete().eq('item', item);
-      if (error) { this.fail(error); await this.load(); }
+      await this._writeItem(item, null);
     },
 
     // ── changing it ──
@@ -261,9 +309,7 @@ window.listPage = function listPage() {
       const had = this.items.find((x) => x.item === line.id);
       if (had) had.checked = checked;
       else this.items.push({ item: line.id, name: null, checked });
-      const { error } = await supabase.from('shopping_list_items')
-        .upsert({ item: line.id, checked, ...(line.extra ? { name: line.name } : {}) }, { onConflict: 'book,item' });
-      if (error) { this.fail(error); await this.load(); }
+      await this._writeItem(line.id, { item: line.id, checked, ...(line.extra ? { name: line.name } : {}) });
     },
     // From the box at the top (no store), or a store's own box.
     async addExtra(store = null) {
@@ -274,19 +320,16 @@ window.listPage = function listPage() {
       if (store || this.storeOf({ extra: true, id: item })) await this._saveFood(item, { store });
       if (this.items.some((x) => x.item === item)) return;
       this.items.push({ item, name, checked: false });
-      const { error } = await supabase.from('shopping_list_items').upsert({ item, name, checked: false }, { onConflict: 'book,item' });
-      if (error) { this.fail(error); await this.load(); }
+      await this._writeItem(item, { item, name, checked: false });
     },
     async removeExtra(line) {
       this.items = this.items.filter((x) => x.item !== line.id);
-      const { error } = await supabase.from('shopping_list_items').delete().eq('item', line.id);
-      if (error) { this.fail(error); await this.load(); }
+      await this._writeItem(line.id, null);
     },
     async outOf(staple) {
       const item = `pantry:${staple.key}`;
       this.items.push({ item, name: staple.name, checked: false });
-      const { error } = await supabase.from('shopping_list_items').upsert({ item, name: staple.name, checked: false }, { onConflict: 'book,item' });
-      if (error) { this.fail(error); await this.load(); }
+      await this._writeItem(item, { item, name: staple.name, checked: false });
     },
     async startOver() {
       if (!window.confirm('Take everything off the list and start a new one?')) return;

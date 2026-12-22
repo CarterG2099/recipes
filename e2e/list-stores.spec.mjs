@@ -105,7 +105,7 @@ test('take off: a recipe\'s line leaves just this list, and Put back brings it',
   await page.getByRole('button', { name: 'Put back' }).click();
   await expect(line(page, 'brown sugar')).toBeVisible();
   await expect(page.locator('.list-off')).toBeHidden();
-  expect(calls.listWrites).toContainEqual({ table: 'items', delete: { item: 'like.off:%' } });
+  expect(calls.listWrites).toContainEqual({ table: 'items', delete: { item: 'eq.off:brown sugar|ml' } });
 });
 
 test('usually have: moves a food to "You probably have these" for good, and back', async ({ page }) => {
@@ -231,4 +231,5 @@ test('stores: a food priced at more than one store shows each, cheapest marked',
   await expect(compare.locator('.cheapest')).toHaveText("Smith's $2.10 · cheapest");
   // Only one store has a price for limes, so there's nothing to compare.
   await expect(line(page, 'lime').locator('.list-compare')).toBeHidden();
+  await expect(line(page, 'lime').getByRole('checkbox')).toHaveAccessibleName(/^3 limes\b(?!.*Prices for)/);
 });
