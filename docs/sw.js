@@ -1,14 +1,16 @@
 /* Service worker for Mom's Kitchen.
  * Network-first for same-origin GETs (so deploys show up immediately when online)
  * with a cache fallback so the app shell still opens offline. Supabase requests
- * and non-GETs pass straight through — never cached.
+ * and non-GETs pass straight through — never cached. Two outside files the
+ * pages need are kept the same way: supabase-js, and Plates' measures.js, which
+ * the shopping list counts packages with.
  *
  * Every fetch here asks the server whether the file changed ('no-cache') rather
  * than taking the browser's saved copy. GitHub Pages lets browsers reuse files
  * for 10 minutes, so right after a deploy a page could get a new browse.js with
  * an old cooking.js, and a missing import blanks the whole page. Unchanged files
  * cost a 304. */
-const CACHE = 'moms-kitchen-v78';
+const CACHE = 'moms-kitchen-v79';
 const FRESH = { cache: 'no-cache' };
 const SHELL = [
   '/', '/index.html', '/recipe.html', '/edit.html', '/bulk.html', '/prices.html', '/list.html', '/cookbooks.html', '/admin.html', '/manifest.json',
@@ -34,15 +36,26 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  // Only handle our own static GETs; let Supabase (auth/db/storage/functions) and
-  // any non-GET request go straight to the network untouched.
-  if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // Only handle our own static GETs and the outside files kept; let Supabase
+  // (auth/db/storage/functions) and any non-GET request go straight to the network untouched.
+  if (e.request.method !== 'GET') return;
+  if (url.origin !== self.location.origin) {
+    if (KEPT.some((start) => url.href.startsWith(start))) e.respondWith(kept(e.request));
+    return;
+  }
 
   if (e.request.mode === 'navigate') { e.respondWith(openPage(e)); return; }
   // A page that opened from the cache gets its code from the cache too, so it
   // never pairs with a newer deploy's modules.
   e.respondWith(fromCache.has(e.clientId) ? cacheFirst(e.request) : fresh(e.request));
 });
+
+const KEPT = ['https://plates.cartergividen.com/js/measures.js', 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@'];
+
+/** An outside file: fresh when online, else the copy kept, else failed (never our home page). */
+function kept(request) {
+  return fetchAndSave(request).catch(() => caches.match(request).then((r) => r || Response.error()));
+}
 
 /** How long a page load waits on the network before opening from the cache. */
 const NETWORK_WAIT_MS = 3000;

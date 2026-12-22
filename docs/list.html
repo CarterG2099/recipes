@@ -42,6 +42,7 @@
     </div>
 
     <p class="form-error" x-show="error" x-cloak x-text="error"></p>
+    <p class="list-offline" x-show="offline" x-cloak role="status">No signal: this is the list as it was last loaded. What you check off is kept and sent when you're back online.</p>
     <p class="list-loading" x-show="loading">Loading the list…</p>
 
     <section class="list-recipes" x-show="!loading" x-cloak aria-label="Recipes on the list">
@@ -93,7 +94,7 @@
                     <span class="list-what">
                       <span class="list-name"><strong x-show="line.amount" x-text="line.amount"></strong> <span x-text="line.name"></span></span>
                       <span class="list-note" x-text="lineNote(line)"></span>
-                      <span class="list-compare" :aria-label="'Prices for ' + line.name">
+                      <span class="list-compare" x-show="line.stores.length" :aria-label="'Prices for ' + line.name">
                         <template x-for="st in line.stores" :key="st.store">
                           <span :class="{ cheapest: st.cheapest }" x-text="st.store + ' ' + fmtMoney(st.cost) + (st.cheapest ? ' · cheapest' : '')"></span>
                         </template>

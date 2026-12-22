@@ -90,3 +90,30 @@ export const calculating = {
     write(CALC_KEY, all);
   },
 };
+
+// ---- the shopping list ------------------------------------------------------------
+
+const LIST_KEY = 'recipes:list';
+const PENDING_KEY = 'recipes:list:pending';
+
+/** The list as it last loaded (and was changed here since), or null. */
+export function savedList() {
+  const list = read(LIST_KEY);
+  return list && typeof list === 'object' && Array.isArray(list.onList) ? list : null;
+}
+export function saveList(list) { write(LIST_KEY, list); }
+
+/**
+ * Changes to the list's lines made with no signal, by item, the last one for
+ * each winning: { [item]: { upsert: row } or { remove: true } }.
+ */
+export function pendingItems() {
+  const all = read(PENDING_KEY);
+  return all && typeof all === 'object' ? all : {};
+}
+export function queueItem(item, change) { write(PENDING_KEY, { ...pendingItems(), [item]: change }); }
+export function forgetPending(items) {
+  const all = pendingItems();
+  for (const item of items) delete all[item];
+  write(PENDING_KEY, all);
+}
