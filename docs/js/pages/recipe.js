@@ -82,8 +82,8 @@ window.recipePage = function recipePage() {
     wentIn: null,         // "What went in?" after cooking: { lines: [{ i, text, status, qty, unit, units }], sent }
 
     get id() { return new URLSearchParams(window.location.search).get('id'); },
-    // The source video plays here, in its site's own player, only once asked
-    // for: nothing is fetched from TikTok or Instagram until then.
+    // The source video plays here, in its site's own player, which loads as
+    // soon as the recipe has, so it is ready to play by the time you get to it.
     get video() { return videoEmbed(this.recipe?.source_url); },
     videoSrc: null,
     videoBusy: false,
@@ -575,6 +575,7 @@ window.recipePage = function recipePage() {
       this._loadAddedBy();
       this._loadCosts();
       this._loadList();
+      if (this.video && navigator.onLine !== false) this.playVideo();
       // Calculate was pressed before the page last closed: wait for its numbers.
       if (this.recipe && !hasNutrition(this.recipe) && calculating.since(this.recipe.id) != null) {
         this.calculatingNutrition = true;
