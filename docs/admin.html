@@ -78,9 +78,16 @@
     </div>
   </main>
 
-  <div class="toast" x-data x-cloak x-show="$store.ui.toast" x-transition>
+  <div class="toast" x-data x-cloak x-show="$store.ui.toast" x-transition role="status" aria-live="polite"
+       :class="'toast--' + ($store.ui.toast?.kind || 'info')">
+    <svg x-show="$store.ui.toast?.kind === 'success'" class="toast-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+    <svg x-show="$store.ui.toast?.kind === 'error'" class="toast-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/></svg>
     <span class="toast-msg" x-text="$store.ui.toast?.msg"></span>
-    <button class="toast-close" @click="$store.ui.dismissToast()">✕</button>
+    <button type="button" class="toast-undo" x-show="$store.ui.toast?.hasUndo" @click="$store.ui.invokeUndo()">Undo</button>
+    <button type="button" class="toast-close" @click="$store.ui.dismissToast()" aria-label="Dismiss">✕</button>
+    <template x-for="t in [$store.ui.toast].filter(Boolean)" :key="t.id">
+      <div class="toast-progress" :style="`animation-duration: ${t.duration}ms`"></div>
+    </template>
   </div>
 
   <!-- Settings, from the gear in the header -->

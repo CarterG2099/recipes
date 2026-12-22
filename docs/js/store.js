@@ -51,6 +51,7 @@ export function registerUiStore() {
     theme: saved,
     toast: null,
     _toastTimer: null,
+    _toastId: 0,
 
     init() {
       this.applyTheme(this.theme);
@@ -78,10 +79,28 @@ export function registerUiStore() {
       return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     },
 
-    showToast(msg, duration = 4000) {
+    showToast(msg, duration = 4000, { undo = null, kind = 'info' } = {}) {
       clearTimeout(this._toastTimer);
-      this.toast = { msg };
+      // hasUndo, not undo, is what the markup checks: Alpine calls a function
+      // an expression hands it, so x-show="toast.undo" would run the undo.
+      // The id starts the countdown bar again when one toast replaces another.
+      this.toast = { id: ++this._toastId, msg, undo, hasUndo: typeof undo === 'function', duration, kind };
       this._toastTimer = setTimeout(() => { this.toast = null; }, duration);
+    },
+
+    /** Something was done at once, without asking first: say what, and offer Undo. */
+    done(msg, undo = null) {
+      this.showToast(msg, undo ? 6000 : 4000, { undo, kind: 'success' });
+    },
+
+    failed(msg) {
+      this.showToast(msg, 7000, { kind: 'error' });
+    },
+
+    async invokeUndo() {
+      const fn = this.toast?.undo;
+      this.dismissToast();
+      if (fn) await fn();
     },
 
     dismissToast() {

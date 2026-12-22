@@ -128,7 +128,6 @@ test('usually have: moves a food to "You probably have these" for good, and back
 
 test('usually have: survives "Start a new list"; stores do too', async ({ page }) => {
   await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Costco'], foods: [{ food: 'vanilla extract', usually_have: true }] } });
-  page.on('dialog', (d) => d.accept());
   await page.goto(`${ORIGIN}/list.html`);
   await expect(line(page, 'vanilla extract')).toHaveCount(0);
   await page.getByRole('button', { name: 'Start a new list' }).click();
@@ -202,6 +201,9 @@ test('stores: renamed, a store keeps its foods', async ({ page }) => {
   await sheet.getByLabel('Name of Costco').fill('Walmart');
   await sheet.getByLabel('Name of Costco').press('Enter');
   await expect(page.locator('.toast')).toContainText("There's already a store called Walmart.");
+  await expect(page.locator('.toast')).toHaveClass(/toast--error/);
+  // Looked at once: waiting would pass when the toast times out.
+  expect(await page.locator('.toast').getByRole('button', { name: 'Undo' }).isVisible()).toBe(false);
   await expect(sheet.getByLabel('Name of Costco')).toHaveValue('Costco');
 });
 
@@ -306,4 +308,86 @@ test('edit: an edited line stays at its store, priced there, and a typed-in item
   await page.getByLabel('Edit eggs').fill('1 tsp salt');
   await page.getByLabel('Edit eggs').press('Enter');
   await expect(costco.locator('.list-line', { hasText: 'salt' }).locator('.list-name strong')).toHaveText('1 tsp');
+});
+
+test('undo: a line taken off, a typed-in line taken off and an edit each come back with Undo', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: { ...ON, items: [{ id: 9, item: 'extra:foil', name: 'Foil', checked: true }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  const toast = page.locator('.toast');
+  const undo = toast.getByRole('button', { name: 'Undo' });
+
+  await line(page, 'lime').getByRole('button', { name: 'More for limes' }).click();
+  await menu(page, 'limes').getByRole('button', { name: 'Take off this list' }).click();
+  await expect(line(page, 'lime')).toHaveCount(0);
+  await expect(toast).toContainText('Took limes off the list');
+  // A toast that replaces another starts its countdown bar again.
+  const bar = await toast.locator('.toast-progress').elementHandle();
+  await line(page, 'vanilla').getByRole('button', { name: 'More for vanilla extract' }).click();
+  await menu(page, 'vanilla extract').getByRole('button', { name: 'Take off this list' }).click();
+  await expect(toast).toContainText('Took vanilla extract off the list');
+  expect(await bar.evaluate((e) => e.isConnected)).toBe(false);
+  await undo.click();
+  await expect(line(page, 'vanilla')).toBeVisible();
+  await expect(line(page, 'lime')).toHaveCount(0);
+  expect(calls.listWrites.at(-1)).toEqual({ table: 'items', delete: { item: expect.stringMatching(/^eq\.off:vanilla extract\|/) } });
+  await page.getByRole('button', { name: 'Put back' }).click();
+  await expect(line(page, 'lime')).toBeVisible();
+
+  await drag(page, line(page, 'Foil'), -220);
+  await expect(line(page, 'Foil')).toHaveCount(0);
+  await expect(toast).toContainText('Took Foil off the list');
+  await undo.click();
+  await expect(line(page, 'Foil').getByRole('checkbox')).toBeChecked();
+  expect(calls.listWrites.at(-1)).toEqual({ table: 'items', upsert: { item: 'extra:foil', name: 'Foil', checked: true } });
+
+  await line(page, 'egg').locator('.list-name').dblclick();
+  await page.getByLabel('Edit eggs').fill('6 eggs');
+  await page.getByLabel('Edit eggs').press('Enter');
+  await expect(line(page, 'egg')).toContainText('6 eggs');
+  await expect(toast).toContainText('Changed to 6 eggs');
+  await undo.click();
+  await expect(line(page, 'egg').locator('.list-name')).toHaveText('2 eggs');
+  expect(calls.listWrites.at(-1)).toEqual({ table: 'items', delete: { item: expect.stringMatching(/^eq\.edit:egg\|/) } });
+  // Undoing a change to an edit goes back to the edit before it.
+  await line(page, 'egg').locator('.list-name').dblclick();
+  await page.getByLabel('Edit eggs').fill('6 eggs');
+  await page.getByLabel('Edit eggs').press('Enter');
+  await page.waitForTimeout(500);
+  await line(page, 'egg').locator('.list-name').dblclick();
+  await page.getByLabel('Edit eggs').fill('12 eggs');
+  await page.getByLabel('Edit eggs').press('Enter');
+  await expect(toast).toContainText('Changed to 12 eggs');
+  await undo.click();
+  await expect(line(page, 'egg').locator('.list-name')).toHaveText('6 eggs');
+});
+
+test('undo: a store removed comes back in its place with its foods; a rename is undone', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Costco', 'Walmart'], foods: [{ food: 'egg', store: 'Costco' }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  const toast = page.locator('.toast');
+  await page.getByRole('button', { name: 'Order & rename' }).click();
+  const sheet = menu(page, 'Your stores');
+  await sheet.getByRole('button', { name: 'Remove Costco' }).click();
+  await expect(toast).toContainText('Removed Costco');
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Walmart']);
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Costco', 'Walmart']);
+  await expect(store(page, 'Costco')).toContainText('eggs');
+  await expect.poll(() => calls.listWrites).toContainEqual({ table: 'foods', upsert: { food: 'egg', store: 'Costco' } });
+  expect(calls.listWrites).toContainEqual({ table: 'stores', upsert: { name: 'Costco', position: 0 } });
+  await page.reload();
+  await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Costco', 'Walmart']);
+  await expect(store(page, 'Costco')).toContainText('eggs');
+
+  await page.getByRole('button', { name: 'Order & rename' }).click();
+  await sheet.getByLabel('Name of Costco').fill('Sams');
+  await sheet.getByLabel('Name of Costco').press('Enter');
+  await expect(toast).toContainText('Renamed Costco to Sams');
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(store(page, 'Costco')).toContainText('eggs');
+  await expect.poll(() => calls.listWrites.at(-1)).toEqual({ table: 'foods', update: { store: 'Costco' }, where: { store: 'eq.Sams' } });
+  // Undoing it doesn't offer to undo the undo.
+  expect(await toast.locator('.toast-msg').textContent()).toBe('');
 });
