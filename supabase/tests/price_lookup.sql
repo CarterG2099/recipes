@@ -31,15 +31,19 @@ insert into results select 'waits: own book, no staples, each food once',
 insert into results select 'every recipe''s wording comes along',
     (select lines from public.price_lookup_waiting(array['Walmart']) where ingredient_key = 'vanilla') = '["1 tbsp vanilla", "1 tsp vanilla"]'::jsonb;
 
+-- vanilla extract has no price at all, so it goes first though its recipe is later.
+insert into results select 'foods with no price wait first',
+    (select array_agg(ingredient_key) from public.price_lookup_waiting(array['Walmart'])) = array['vanilla extract', 'chicken breast', 'vanilla'];
+create temp table c0 on commit drop as select * from public.price_lookup_claim(array['Walmart']);
+insert into results select 'and are claimed first', (select ingredient_key from c0) = 'vanilla extract';
 create temp table c1 on commit drop as select * from public.price_lookup_claim(array['Walmart']);
 create temp table c2 on commit drop as select * from public.price_lookup_claim(array['Walmart']);
 insert into results select 'claim brings the real product chosen', (select product_name from c1 where ingredient_key = 'chicken breast') = 't-tray';
 insert into results select 'a guess is not a chosen product', (select count(*) = 1 from c2 where ingredient_key = 'vanilla' and product_name is null);
-insert into results select 'claimed foods stop waiting',
-    (select array_agg(ingredient_key) from public.price_lookup_waiting(array['Walmart'])) = array['vanilla extract'];
+insert into results select 'claimed foods stop waiting', count(*) = 0 from public.price_lookup_waiting(array['Walmart']);
 update public.price_lookups set looked_at = now() - interval '11 minutes';
 insert into results select 'an unfinished one waits again', count(*) = 3 from public.price_lookup_waiting(array['Walmart']);
-update public.price_lookups set tries = 3;
+update public.price_lookups set tries = 3 where ingredient_key <> 'vanilla extract';
 insert into results select 'three tries is enough', count(*) = 1 from public.price_lookup_waiting(array['Walmart']);
 
 select public.price_lookup_save('household:t-house', 'Walmart', 'chicken breast', 't-Tray', 'per lb', 2.67);
@@ -52,7 +56,7 @@ insert into results select 'saving takes over the same unlinked item',
     count(*) = 1 and bool_and(ingredient_key = 'vanilla' and price = 4) from public.prices where lower(name) = 't-extract';
 insert into results select 'the guess is kept, unlinked', count(*) = 1 from public.prices where name = 't-guess' and ingredient_key is null;
 
-insert into public.price_lookups (book, ingredient_key) values ('household:t-house', 'vanilla extract');
+insert into public.price_lookups (book, ingredient_key) values ('household:t-house', 'vanilla extract') on conflict do nothing;
 select public.price_lookup_save('household:t-house', 'Walmart', 'vanilla extract', 't-extract', '2 oz', 4.5);
 insert into results select 'one product, two foods, one price',
     array_agg(ingredient_key || price order by ingredient_key) = array['vanilla4.50', 'vanilla extract4.50'] from public.prices where lower(name) = 't-extract';

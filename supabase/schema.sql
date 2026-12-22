@@ -719,7 +719,10 @@ language sql stable security definer set search_path = '' as $$
                         where p.book = f.book and p.ingredient_key = f.food and p.store = f.store
                           and p.source in ('serpapi', 'kroger'))
      group by f.book, f.store, f.store_id, f.food
-     order by min(f.recipe_id), f.food, f.store;
+     -- Foods with no price at all go first, so a newly added or renamed
+     -- ingredient is priced in minutes rather than behind a backlog.
+     order by exists (select 1 from public.prices p where p.book = f.book and p.ingredient_key = f.food),
+              min(f.recipe_id), f.food, f.store;
 $$;
 
 -- The next food, marked as being looked up, with the real product already
