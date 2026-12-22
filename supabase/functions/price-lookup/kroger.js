@@ -37,7 +37,9 @@ export async function krogerToken({ clientId, clientSecret, fetch = globalThis.f
   return body.access_token;
 }
 
-const STORE_BRANDS = /^(?:kroger|simple truth|private selection|smart way|home chef|heritage farm)\b/i;
+// Kroger's everyday brands. Simple Truth (organic) and Private Selection
+// (premium) are Kroger's too, but cost more, so they aren't preferred.
+const STORE_BRANDS = /^(?:kroger|smart way|home chef|heritage farm)\b/i;
 
 /**
  * Kroger's products in the shape the lookup uses, like walmart.js gives:
