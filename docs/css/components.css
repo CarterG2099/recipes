@@ -433,9 +433,10 @@ tr:hover td {
   bottom: var(--space-8);
   left: 50%;
   transform: translateX(-50%);
-  background: #2E2A26;
-  color: #fff;
-  border-radius: 10px;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
   box-shadow: var(--shadow-lg);
   display: flex;
@@ -458,12 +459,12 @@ tr:hover td {
   margin-right: calc(-1 * var(--space-2));
 }
 
-.toast--success .toast-icon { color: #8fd0a5; }
-.toast--error .toast-icon { color: #ff9c86; }
-.toast--error .toast-progress { background: #ff9c86; }
+.toast--success .toast-icon { color: var(--color-primary); }
+.toast--error .toast-icon { color: var(--color-danger); }
+.toast--error .toast-progress { background: var(--color-danger); }
 
 .toast-undo {
-  color: var(--color-accent);
+  color: var(--color-primary);
   font-weight: 700;
   cursor: pointer;
   background: none;
@@ -490,7 +491,7 @@ tr:hover td {
   left: 0;
   height: 3px;
   width: 100%;
-  background: var(--color-accent);
+  background: var(--color-primary);
   transform-origin: left;
   animation: toastShrink 5s linear forwards;
 }
@@ -706,6 +707,7 @@ tr:hover td {
 body:has(> .bottom-nav:not([style*="none"])) { padding-bottom: var(--bottom-nav-h); }
 body:has(> .bottom-nav:not([style*="none"])) .timer-bar { bottom: var(--bottom-nav-h); }
 body:has(> .bottom-nav:not([style*="none"])) .save-bar { bottom: var(--bottom-nav-h); }
+body:has(> .bottom-nav:not([style*="none"])) .toast { bottom: calc(var(--bottom-nav-h) + var(--space-3)); }
 @media print { .bottom-nav { display: none !important; } }
 
 /* ── Tooltip ── */
