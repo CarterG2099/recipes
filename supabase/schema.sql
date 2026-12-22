@@ -934,6 +934,18 @@ create table if not exists public.price_lookup_status (
 );
 alter table public.price_lookup_status enable row level security;
 
+-- How the household shops, in its own words ("Great Value when Walmart has
+-- it; milk by the gallon"), for price-lookup's picker to follow.
+alter table public.price_lookup_books add column if not exists shop_notes text;
+
+create or replace function public.set_shop_notes(p text)
+returns void language sql security definer set search_path = '' as $$
+    update public.price_lookup_books set shop_notes = nullif(btrim(left(coalesce(p, ''), 1000)), '')
+     where book = public.my_price_book() and public.is_editor();
+$$;
+revoke all on function public.set_shop_notes(text) from public, anon;
+grant execute on function public.set_shop_notes(text) to authenticated;
+
 create or replace function public.my_price_lookup()
 returns jsonb
 language sql
@@ -945,7 +957,8 @@ as $$
     'store', b.store_name,
     'smiths', b.kroger_store_name,
     'searches_left', s.searches_left,
-    'checked_at', s.checked_at)
+    'checked_at', s.checked_at,
+    'notes', b.shop_notes)
   from public.price_lookup_books b
   left join public.price_lookup_status s on s.id
   where public.is_editor() and b.book = public.my_price_book();

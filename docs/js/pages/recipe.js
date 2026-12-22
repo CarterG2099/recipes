@@ -203,7 +203,7 @@ window.recipePage = function recipePage() {
     lineCost(i) {
       const l = this.costRows[i];
       return { kind: l?.kind ?? 'skip', text: lineText(l, this.scale), estimate: !!l?.estimate,
-        src: l?.kind === 'priced' ? priceSource(l.price) : null };
+        src: l?.similar ? { kind: 'estimate', text: `Estimate from ${l.similar}` } : l?.kind === 'priced' ? priceSource(l.price) : null };
     },
     get costSummary() { return costSummary(this.costRows, this.recipe?.servings_count, this.scale); },
     /** The cost card's two lines: "~$2.10 a batch · ~$0.12 a serving", and how many aren't priced. */

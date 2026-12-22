@@ -58,7 +58,13 @@ Deno.serve(async (req) => {
   const pauseAt = (column: string, minutes: number, stores: string[]) =>
     everyBook(Object.fromEntries(stores.map((s) => [s === "Smith's" ? `smiths_${column}` : column, until(minutes)])));
   const db = {
-    claim: async (stores: string[]) => check(await supabase.rpc("price_lookup_claim", { p_stores: stores }))?.[0] ?? null,
+    // With the book's own shopping notes, for the picker to follow.
+    claim: async (stores: string[]) => {
+      const food = check(await supabase.rpc("price_lookup_claim", { p_stores: stores }))?.[0] ?? null;
+      if (!food) return null;
+      const book = check(await supabase.from("price_lookup_books").select("shop_notes").eq("book", food.book).maybeSingle());
+      return { ...food, shop_notes: book?.shop_notes ?? null };
+    },
     save: async (f: Row, p: Row) =>
       check(await supabase.rpc("price_lookup_save", { p_book: f.book, p_store: f.store, p_food: f.ingredient_key, p_name: p.name, p_size: p.size, p_price: p.price })),
     none: (f: Row, note: string) => settle(f, { status: "none", note }),

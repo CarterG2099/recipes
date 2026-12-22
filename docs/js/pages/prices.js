@@ -34,7 +34,10 @@ window.pricesPage = function pricesPage() {
     editing: null,       // { id, name, size, price, store } while a row is being edited
     adding: { name: '', size: '', price: '', store: 'Walmart' },
     listStores: [],      // the shopping list's store names, offered in the Store boxes
-    lookup: null,          // my_price_lookup(): { store, searches_left, checked_at }
+    lookup: null,          // my_price_lookup(): { store, searches_left, checked_at, notes }
+    shopNotes: '',         // "How you shop", as typed
+    savingNotes: false,
+    notesSaved: false,
     loading: true,
     recipes: [],         // the household's own recipes, for "Needed by your recipes"
     measuresReady: false,
@@ -55,6 +58,19 @@ window.pricesPage = function pricesPage() {
     async _loadLookup() {
       const { data } = await supabase.rpc('my_price_lookup');
       this.lookup = data || null;
+      this.shopNotes = this.lookup?.notes ?? '';
+    },
+    get notesChanged() { return this.shopNotes.trim() !== (this.lookup?.notes ?? ''); },
+    async saveShopNotes() {
+      this.savingNotes = true;
+      this.error = '';
+      const notes = this.shopNotes.trim();
+      const { error } = await supabase.rpc('set_shop_notes', { p: notes });
+      this.savingNotes = false;
+      if (error) { this.error = "Couldn't save how you shop. Try again."; return; }
+      this.lookup = { ...this.lookup, notes: notes || null };
+      this.shopNotes = notes;
+      this.notesSaved = true;
     },
     get lookupNote() {
       const l = this.lookup;
