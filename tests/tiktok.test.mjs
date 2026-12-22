@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isTikTok, captionFromPage, tiktokCaption, readTikTok } from '../supabase/functions/import-url/tiktok.js';
+import { isTikTok, captionFromPage, tiktokCaption, readTikTok, videoLink } from '../supabase/functions/import-url/tiktok.js';
+import { videoEmbed } from '../docs/js/importing.js';
 import { recipeFromCaption } from '../supabase/functions/import-url/caption.js';
 import { linkErrorMessage } from '../docs/js/importing.js';
 
@@ -105,4 +106,45 @@ test('readTikTok: no recipe in the description, or no description, says so in wo
   const g = await readTikTok(VIDEO, { apiKey: 'k', models: ['a'], fetch: gone });
   assert.equal(g.status, 502);
   assert.match(linkErrorMessage(g.body.error), /couldn't open that page/);
+});
+
+const OEMBED = {
+  title: CAPTION, author_name: 'Rae', author_url: 'https://www.tiktok.com/@rae',
+  embed_product_id: '7421234567890123456',
+  html: '<blockquote class="tiktok-embed" cite="https://www.tiktok.com/@rae/video/7421234567890123456" data-video-id="7421234567890123456"></blockquote>',
+};
+
+test('videoLink: the full video link from the embed code, else the author page and video number', () => {
+  assert.equal(videoLink(OEMBED), VIDEO);
+  assert.equal(videoLink({ ...OEMBED, html: '' }), VIDEO);
+  assert.equal(videoLink({ ...OEMBED, html: '', author_url: 'https://www.tiktok.com/@rae/' }), VIDEO);
+  assert.equal(videoLink({ ...OEMBED, html: '', embed_product_id: 'abc' }), null);
+  assert.equal(videoLink({ ...OEMBED, html: '', author_url: 'https://evil.example/@rae' }), null);
+  assert.equal(videoLink({}), null);
+});
+
+test('tiktokCaption: a short share link is saved as the full video link oEmbed names, so the video can play', async () => {
+  const SHORT = 'https://www.tiktok.com/t/ZT5XYjpu8/';
+  const fetch = fakeFetch([
+    [(u) => u === SHORT, () => reply(200, '', { url: SHORT })],
+    [isOembed, () => reply(200, OEMBED)],
+  ]);
+  const got = await tiktokCaption(SHORT, { fetch });
+  assert.equal(got.link, VIDEO);
+  assert.deepEqual(videoEmbed(got.link), { site: 'TikTok', src: 'https://www.tiktok.com/player/v1/7421234567890123456' });
+  // Without a video number from oEmbed, the link stays as it was.
+  const bare = fakeFetch([[(u) => u === SHORT, () => reply(200, '', { url: SHORT })], [isOembed, () => reply(200, { title: CAPTION })]]);
+  assert.equal((await tiktokCaption(SHORT, { fetch: bare })).link, SHORT);
+});
+
+test('videoEmbed: TikTok video and Instagram post links get their player; anything else none', () => {
+  assert.deepEqual(videoEmbed(VIDEO), { site: 'TikTok', src: 'https://www.tiktok.com/player/v1/7421234567890123456' });
+  assert.deepEqual(videoEmbed('https://m.tiktok.com/@rae/video/7421234567890123456?lang=en'), { site: 'TikTok', src: 'https://www.tiktok.com/player/v1/7421234567890123456' });
+  assert.deepEqual(videoEmbed('https://www.instagram.com/p/DSF-X0yk3AN/'), { site: 'Instagram', src: 'https://www.instagram.com/p/DSF-X0yk3AN/embed/' });
+  assert.deepEqual(videoEmbed('https://www.instagram.com/reel/DSF-X0yk3AN/?igsh=x'), { site: 'Instagram', src: 'https://www.instagram.com/p/DSF-X0yk3AN/embed/' });
+  assert.deepEqual(videoEmbed('https://www.instagram.com/raecooks/reel/C1abc/'), { site: 'Instagram', src: 'https://www.instagram.com/p/C1abc/embed/' });
+  for (const none of ['https://www.tiktok.com/t/ZT5XYjpu8/', 'https://vm.tiktok.com/ZMabc/', 'https://www.instagram.com/raecooks/',
+    'https://www.instagram.com/share/GMa7QyZLX', 'https://nottiktok.com/@x/video/7421234567890123456', 'javascript:alert(1)//tiktok.com/video/1234567', '', null]) {
+    assert.equal(videoEmbed(none), null, String(none));
+  }
 });

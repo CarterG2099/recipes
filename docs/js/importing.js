@@ -50,6 +50,32 @@ export function isEmptyDraft(draft) {
 }
 
 /**
+ * The embedded player for a recipe's source video: { site, src }, or null when
+ * the link isn't to a TikTok video or an Instagram post. TikTok's player needs
+ * the video's number, which only full links carry (/@name/video/123…); the
+ * share button's short links (/t/…, vm.tiktok.com) don't, so they get none.
+ */
+export function videoEmbed(sourceUrl) {
+  let u;
+  try {
+    u = new URL(String(sourceUrl ?? ''));
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase();
+  const on = (d) => host === d || host.endsWith(`.${d}`);
+  if (on('tiktok.com')) {
+    const id = u.pathname.match(/\/video\/(\d{6,})/)?.[1];
+    return id ? { site: 'TikTok', src: `https://www.tiktok.com/player/v1/${id}` } : null;
+  }
+  if (on('instagram.com')) {
+    const code = u.pathname.match(/^\/(?:[^/]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/)?.[1];
+    return code ? { site: 'Instagram', src: `https://www.instagram.com/p/${code}/embed/` } : null;
+  }
+  return null;
+}
+
+/**
  * The link handed to the app by a share (Android's share menu fills url, text
  * or title depending on the app sharing; the iPhone Shortcut fills url), or null.
  */
