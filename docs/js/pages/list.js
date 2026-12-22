@@ -260,7 +260,22 @@ window.listPage = function listPage() {
         supabase.from('shopping_stores').delete().eq('name', name),
         supabase.from('shopping_foods').update({ store: null }).eq('store', name),
       ]);
-      if (a.error || b.error) { Object.assign(this, before); this.fail(a.error || b.error); }
+      if (a.error || b.error) { Object.assign(this, before); this.fail(a.error || b.error); return; }
+      const had = before.foods.filter((x) => x.store === name).map((x) => x.food);
+      this.done(`Removed ${name}`, () => this._unremoveStore(name, before.stores, had));
+    },
+    // Back in its place, with the foods that were got there.
+    async _unremoveStore(name, order, foods) {
+      this.stores = order.filter((x) => x === name || this.stores.includes(x));
+      for (const x of this.foods) if (foods.includes(x.food)) x.store = name;
+      const a = await supabase.from('shopping_stores').insert({ name, position: this.stores.indexOf(name) });
+      if (a.error) { this.fail(a.error); await this.load(); return; }
+      const results = await Promise.all([
+        ...this.stores.map((n, i) => supabase.from('shopping_stores').update({ position: i }).eq('name', n)),
+        ...(foods.length ? [supabase.from('shopping_foods').upsert(foods.map((food) => ({ food, store: name })), { onConflict: 'book,food' })] : []),
+      ]);
+      const failed = results.find((r) => r.error);
+      if (failed) { this.fail(failed.error); await this.load(); }
     },
     openStores() {
       this.renames = Object.fromEntries(this.stores.map((s) => [s, s]));
@@ -279,8 +294,8 @@ window.listPage = function listPage() {
       const failed = results.find((r) => r.error);
       if (failed) { this.stores = before; this.fail(failed.error); }
     },
-    async renameStore(name) {
-      const to = String(this.renames[name] ?? '').trim();
+    async renameStore(name, typed = this.renames[name], undoable = true) {
+      const to = String(typed ?? '').trim();
       if (!to || to === name) { this.renames[name] = name; return; }
       if (this.stores.includes(to)) { this.renames[name] = name; this.fail({ message: `There's already a store called ${to}.` }); return; }
       const before = { stores: this.stores, foods: this.foods.map((x) => ({ ...x })), addTo: this.addTo };
@@ -291,7 +306,8 @@ window.listPage = function listPage() {
       this.renames = { ...rest, [to]: to };
       const a = await supabase.from('shopping_stores').update({ name: to }).eq('name', name);
       const b = a.error ? {} : await supabase.from('shopping_foods').update({ store: to }).eq('store', name);
-      if (a.error || b.error) { Object.assign(this, before); this.renames = Object.fromEntries(this.stores.map((s) => [s, s])); this.fail(a.error || b.error); }
+      if (a.error || b.error) { Object.assign(this, before); this.renames = Object.fromEntries(this.stores.map((s) => [s, s])); this.fail(a.error || b.error); return; }
+      if (undoable) this.done(`Renamed ${name} to ${to}`, () => this.renameStore(to, name, false));
     },
     openAdd(store) { this.addTo = store; this.addText = ''; },
 
@@ -314,9 +330,16 @@ window.listPage = function listPage() {
       const text = this.editText.trim().replace(/\s+/g, ' ');
       const item = `edit:${line.id}`;
       const had = this.items.find((x) => x.item === item);
+      const was = had?.name ?? null;
       // Back to what the recipes say, or emptied: the edit goes.
-      if (!text || text === line.original) { if (had) await this._dropItem(item); return; }
-      if (had?.name === text) return;
+      const now = !text || text === line.original ? null : text;
+      if (now === was) return;
+      await this._setEdit(item, now);
+      this.done(now ? `Changed to ${now}` : `Back to ${line.original}`, () => this._setEdit(item, was));
+    },
+    async _setEdit(item, text) {
+      if (!text) { await this._dropItem(item); return; }
+      const had = this.items.find((x) => x.item === item);
       if (had) had.name = text; else this.items.push({ item, name: text, checked: false });
       await this._writeItem(item, { item, name: text, checked: false });
     },
@@ -353,6 +376,7 @@ window.listPage = function listPage() {
       const item = `off:${line.id}`;
       this.items.push({ item, name: line.name, checked: false });
       await this._writeItem(item, { item, name: line.name, checked: false });
+      this.done(`Took ${line.name} off the list`, () => this._dropItem(item));
     },
     async putBack() {
       const off = this.items.filter((x) => x.item.startsWith('off:')).map((x) => x.item);
@@ -378,7 +402,13 @@ window.listPage = function listPage() {
       const before = this.onList;
       this.onList = this.onList.filter((x) => x.id !== row.id);
       const { error } = await supabase.from('shopping_list_recipes').delete().eq('id', row.id);
-      if (error) { this.onList = before; this.fail(error); }
+      if (error) { this.onList = before; this.fail(error); return; }
+      this.done(`Took ${row.recipe.title} off the list`, async () => {
+        this.onList = before;
+        const back = await supabase.from('shopping_list_recipes').upsert({ recipe_id: row.recipe_id, times: row.times }, { onConflict: 'book,recipe_id' });
+        if (back.error) this.fail(back.error);
+        await this.load();
+      });
     },
     async toggle(line) {
       const checked = !line.checked;
@@ -399,8 +429,16 @@ window.listPage = function listPage() {
       await this._writeItem(item, { item, name, checked: false });
     },
     async removeExtra(line) {
+      const had = this.items.find((x) => x.item === line.id);
+      if (!had) return;
+      const row = { item: had.item, name: had.name, checked: had.checked };
       this.items = this.items.filter((x) => x.item !== line.id);
       await this._writeItem(line.id, null);
+      this.done(`Took ${line.name} off the list`, async () => {
+        if (this.items.some((x) => x.item === row.item)) return;
+        this.items.push({ ...row });
+        await this._writeItem(row.item, row);
+      });
     },
     async outOf(staple) {
       const item = `pantry:${staple.key}`;
@@ -408,13 +446,22 @@ window.listPage = function listPage() {
       await this._writeItem(item, { item, name: staple.name, checked: false });
     },
     async startOver() {
-      if (!window.confirm('Take everything off the list and start a new one?')) return;
+      const recipes = this.onList.map((x) => ({ recipe_id: x.recipe_id, times: x.times }));
+      const items = this.items.map((x) => ({ item: x.item, name: x.name, checked: x.checked }));
       const [a, b] = await Promise.all([
         supabase.from('shopping_list_recipes').delete().gt('id', 0),
         supabase.from('shopping_list_items').delete().gt('id', 0),
       ]);
-      if (a.error || b.error) this.fail(a.error || b.error);
       await this.load();
+      if (a.error || b.error) { this.fail(a.error || b.error); return; }
+      this.done('Started a new list', async () => {
+        const [c, d] = await Promise.all([
+          recipes.length ? supabase.from('shopping_list_recipes').upsert(recipes, { onConflict: 'book,recipe_id' }) : {},
+          items.length ? supabase.from('shopping_list_items').upsert(items, { onConflict: 'book,item' }) : {},
+        ]);
+        if (c.error || d.error) this.fail(c.error || d.error);
+        await this.load();
+      });
     },
 
     // ── adding a recipe from here ──
@@ -439,7 +486,8 @@ window.listPage = function listPage() {
     },
 
     fail(error) {
-      Alpine.store('ui').showToast("Couldn't save that: " + (error?.message || 'try again.'));
+      Alpine.store('ui').failed("Couldn't save that: " + (error?.message || 'try again.'));
     },
+    done(msg, undo) { Alpine.store('ui').done(msg, undo); },
   };
 };

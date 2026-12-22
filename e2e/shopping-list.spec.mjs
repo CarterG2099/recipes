@@ -108,13 +108,33 @@ test('list: an empty list says how to start one', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Start a new list' })).toBeHidden();
 });
 
-test('list: start a new list empties it, after asking', async ({ page }) => {
-  const calls = await setUp(page, { recipes: [DIP], list: { recipes: [{ id: 1, recipe_id: 40, times: 1 }], items: [{ id: 5, item: 'extra:milk', name: 'milk' }] } });
+test('list: start a new list empties it at once, and Undo brings it all back', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [DIP], list: { recipes: [{ id: 1, recipe_id: 40, times: 2 }], items: [{ id: 5, item: 'extra:milk', name: 'milk', checked: true }] } });
   await page.goto(`${ORIGIN}/list.html`);
-  page.once('dialog', (d) => d.accept());
+  await expect(line(page, 'milk')).toBeVisible();
   await page.getByRole('button', { name: 'Start a new list' }).click();
   await expect(page.locator('.list-empty')).toBeVisible();
   expect(calls.listWrites.filter((w) => w.delete).map((w) => w.table).sort()).toEqual(['items', 'recipes']);
+  const toast = page.locator('.toast');
+  await expect(toast).toContainText('Started a new list');
+  await expect(toast).toHaveClass(/toast--success/);
+  await toast.getByRole('button', { name: 'Undo' }).click();
+  await expect(toast).toBeHidden();
+  await expect(line(page, 'milk').getByRole('checkbox')).toBeChecked();
+  await expect(line(page, 'refried bean')).toContainText('2 cans');
+  expect(calls.listWrites).toContainEqual({ table: 'recipes', upsert: { recipe_id: 40, times: 2 } });
+  expect(calls.listWrites).toContainEqual({ table: 'items', upsert: { item: 'extra:milk', name: 'milk', checked: true } });
+});
+
+test('list: a recipe taken off comes back at its batch with Undo', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [DIP], list: { recipes: [{ id: 1, recipe_id: 40, times: 2 }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  await page.getByRole('button', { name: 'Take Bean Dip off the list' }).click();
+  await expect(line(page, 'refried bean')).toHaveCount(0);
+  await expect(page.locator('.toast')).toContainText('Took Bean Dip off the list');
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(line(page, 'refried bean')).toContainText('2 cans');
+  expect(calls.listWrites.at(-1)).toEqual({ table: 'recipes', upsert: { recipe_id: 40, times: 2 } });
 });
 
 test('recipe page: Add to list puts the recipe on at the batch shown, and takes it off again', async ({ page }) => {

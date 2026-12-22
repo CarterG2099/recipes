@@ -263,10 +263,15 @@ window.pricesPage = function pricesPage() {
       await this.load();
     },
     async remove(p) {
-      if (!window.confirm(`Remove ${p.name} from your prices?`)) return;
       const { error } = await supabase.from('prices').delete().eq('id', p.id);
       if (error) { this.error = "Couldn't remove it: " + error.message; return; }
       this.prices = this.prices.filter((x) => x.id !== p.id);
+      Alpine.store('ui').done(`Removed ${p.name}`, async () => {
+        const { id, ...row } = p;
+        const back = await supabase.from('prices').insert(row);
+        if (back.error) { this.error = "Couldn't put it back: " + back.error.message; return; }
+        await this.load();
+      });
     },
     async addPrice() {
       const a = this.adding;

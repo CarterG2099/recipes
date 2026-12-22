@@ -135,10 +135,16 @@ test('prices: search, add, edit and remove by hand', async ({ page }) => {
   await expect(priceRows(page).filter({ hasText: 'Black Beans' })).toContainText('$0.84');
   expect(calls.priceWrites.at(-1)).toEqual({ update: 1, name: 'Great Value Black Beans', size: '15 oz can', price: 0.84, store: 'Walmart' });
 
-  page.once('dialog', (d) => d.accept());
   await page.getByRole('button', { name: 'Remove Marketside Fresh Spinach' }).click();
   await expect(priceRows(page)).toHaveCount(2);
   expect(calls.priceWrites.at(-1)).toEqual({ delete: 2 });
+  // Removed at once, with Undo to put it back as it was.
+  await expect(page.locator('.toast')).toContainText('Removed Marketside Fresh Spinach');
+  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
+  await expect(priceRows(page)).toHaveCount(3);
+  const { id, ...spinach } = PRICES.find((p) => p.id === 2);
+  expect(calls.priceWrites.at(-1)).toEqual({ insert: [expect.objectContaining({ ...spinach })] });
+  expect(calls.priceWrites.at(-1).insert[0]).not.toHaveProperty('id', 2);
 });
 
 test('prices: a price typed in can be from any store, and its store can be changed', async ({ page }) => {
