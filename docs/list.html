@@ -69,7 +69,7 @@
     </section>
 
     <form class="list-extra" x-show="!loading" x-cloak @submit.prevent="addExtra()">
-      <input class="input" x-model="extra" placeholder="Add something else (paper towels…)" aria-label="Add something else to the list">
+      <input class="input" x-model="extra" @blur="addExtra()" placeholder="Add something else (paper towels…)" aria-label="Add something else to the list">
       <button type="submit" class="btn-soft btn-soft--sm" :disabled="!extra.trim()">Add</button>
     </form>
 
@@ -92,7 +92,12 @@
                     :style="swipeShift(line) ? `transform: translateX(${swipeShift(line)}px)` : ''"
                     @pointerdown="swipeStart($event, line)" @pointermove="swipeMove($event)"
                     @pointerup="swipeEnd($event, line)" @pointercancel="swipe = null">
-                  <label class="list-check">
+                  <template x-if="editing === line.id">
+                    <form class="list-edit" @submit.prevent="saveEdit(line)">
+                      <input class="input" x-model="editText" @blur="saveEdit(line)" @keydown.escape="editing = null" :aria-label="'Edit ' + line.name">
+                    </form>
+                  </template>
+                  <label class="list-check" x-show="editing !== line.id" @click="$event.target.type !== 'checkbox' && tapLine(line)">
                     <input type="checkbox" :checked="line.checked" @change="toggle(line)">
                     <span class="list-what">
                       <span class="list-name"><strong x-show="line.amount" x-text="line.amount"></strong> <span x-text="line.name"></span></span>
@@ -104,7 +109,7 @@
                       </span>
                     </span>
                   </label>
-                  <span class="list-price" x-show="!line.extra" :class="{ missing: line.cost == null }" x-text="line.cost == null ? 'No price' : fmtMoney(line.cost)"></span>
+                  <span class="list-price" x-show="!line.extra || line.cost != null" :class="{ missing: line.cost == null }" x-text="line.cost == null ? 'No price' : fmtMoney(line.cost)"></span>
                   <button type="button" class="list-more" @click="menuFor = line; addingStore = false" :aria-label="'More for ' + line.name">⋯</button>
                   <div class="list-pick-store" x-show="!sec.store && hasStores" role="group" :aria-label="'Where to get ' + line.name">
                     <template x-for="st in stores" :key="st">
@@ -120,7 +125,7 @@
           <div class="list-store-add">
             <button type="button" class="list-add-here" x-show="addTo !== sec.store" @click="openAdd(sec.store)" x-text="'+ Add to ' + sec.store"></button>
             <form class="list-extra" x-show="addTo === sec.store" @submit.prevent="addExtra(sec.store)">
-              <input class="input" x-model="addText" :placeholder="'Add something to ' + sec.store" :aria-label="'Add something to ' + sec.store">
+              <input class="input" x-model="addText" @blur="addText.trim() && addExtra(sec.store)" :placeholder="'Add something to ' + sec.store" :aria-label="'Add something to ' + sec.store">
               <button type="submit" class="btn-soft btn-soft--sm" :disabled="!addText.trim()">Add</button>
             </form>
           </div>
