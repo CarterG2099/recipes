@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as m from './helpers/measures.js';
-import { matchPrice, packageLabel, itemCost, costLines, lineText, costSummary } from '../docs/js/costs.js';
+import { matchPrice, packageLabel, itemCost, costLines, lineText, costSummary, sameFoodKey } from '../docs/js/costs.js';
 
 const item = (qty, unit, name, extra = {}) => ({ qty, unit, size: null, name, staple: false, ...extra });
 const near = (a, b) => assert.ok(Math.abs(a - b) < 0.005, `${a} is not ${b}`);
@@ -245,4 +245,39 @@ test("matchPrice: of a food's linked prices, Walmart's wins, else the latest see
   assert.equal(matchPrice('beef', [smiths, costco]).id, 3, 'no Walmart: the latest');
   assert.equal(matchPrice('beef', [smiths, linked(4, 'Walmart', '2026-10-01'), walmart]).id, 2, 'two Walmart: the latest of them');
   assert.equal(matchPrice('beef', [smiths, linked(5, 'Walmart Supercenter', '2026-01-01')]).id, 5);
+});
+
+// The same pairs are checked against the database's food_canon in supabase/tests/same_food.sql.
+export const SAME_FOOD = [
+  ['plain fat-free greek yogurt', 'plain nonfat greek yogurt'],
+  ['fat free milk', 'nonfat milk'],
+  ['non-fat cottage cheese', 'nonfat cottage cheese'],
+  ['skim milk', 'nonfat milk'],
+  ['2% milk', 'reduced fat milk'],
+  ['1% milk', 'low fat milk'],
+  ['low-fat cottage cheese', 'low fat cottage cheese'],
+  ['reduced-fat feta', 'reduced fat feta'],
+];
+export const NOT_SAME_FOOD = [
+  ['milk', 'nonfat milk'],
+  ['whole milk', '2% milk'],
+  ['2% milk', '1% milk'],
+  ['reduced fat milk', 'low fat milk'],
+  ['skim milk', 'skim mozzarella'],
+  ['2% cottage cheese', 'reduced fat cottage cheese'],
+];
+
+test('sameFoodKey: wordings of one food come out alike, different foods do not', () => {
+  for (const [a, b] of SAME_FOOD) assert.equal(sameFoodKey(a), sameFoodKey(b), `${a} = ${b}`);
+  for (const [a, b] of NOT_SAME_FOOD) assert.notEqual(sameFoodKey(a), sameFoodKey(b), `${a} != ${b}`);
+});
+
+test('matchPrice: a price linked to the same food in other words is used', () => {
+  const tub = { id: 83, name: 'Great Value Greek Plain Nonfat Yogurt, 32 oz Tub', size: '32 oz', price: 3.28, store: 'Walmart', ingredient_key: 'plain nonfat greek yogurt' };
+  const gallon = { id: 32, name: 'Great Value 2% Reduced Fat Milk, Gallon', size: '1 gal', price: 3.38, store: 'Walmart', ingredient_key: '2% milk' };
+  const whole = { id: 7, name: 'Great Value Whole Milk, Gallon', size: '1 gal', price: 3.2, store: 'Walmart', ingredient_key: 'milk' };
+  assert.equal(matchPrice('plain fat-free greek yogurt', [tub]).id, 83);
+  assert.equal(matchPrice('reduced fat milk', [whole, gallon]).id, 32);
+  assert.equal(matchPrice('milk', [gallon, whole]).id, 7);
+  assert.equal(matchPrice('whole milk', [gallon]), null);
 });
