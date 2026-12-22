@@ -761,8 +761,10 @@ p.fold-head { cursor: default; font-size: var(--text-sm); line-height: 1.5; }
 .list-extra .input { flex: 1; }
 .list-aisle { margin-bottom: var(--space-3); }
 .list-aisle-name { font-size: var(--text-sm); font-weight: 700; color: var(--color-primary-hover); margin: 0 0 2px; }
-.list-lines { list-style: none; margin: 0; padding: 0; }
-.list-line { display: flex; align-items: flex-start; gap: var(--space-2); padding: 10px 0; border-bottom: 1px solid var(--color-border); }
+.list-lines { list-style: none; margin: 0; padding: 0; overflow-x: hidden; }
+.list-line { position: relative; display: flex; align-items: flex-start; gap: var(--space-2); padding: 10px 0; border-bottom: 1px solid var(--color-border); background: var(--color-bg, #fff); touch-action: pan-y; }
+/* Swiped left: the red "Take off" shows from under it. */
+.list-line.swiping::after { content: 'Take off'; position: absolute; top: 0; bottom: 0; left: 100%; width: 100vw; display: flex; align-items: center; padding-left: var(--space-4); background: #c0392b; color: #fff; font-weight: 700; }
 .list-check { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: var(--space-3); cursor: pointer; }
 .list-check input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--color-primary); flex: none; }
 .list-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }

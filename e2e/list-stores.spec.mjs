@@ -233,3 +233,53 @@ test('stores: a food priced at more than one store shows each, cheapest marked',
   await expect(line(page, 'lime').locator('.list-compare')).toBeHidden();
   await expect(line(page, 'lime').getByRole('checkbox')).toHaveAccessibleName(/^3 limes\b(?!.*Prices for)/);
 });
+
+async function drag(page, target, dx, dy = 0) {
+  await target.scrollIntoViewIfNeeded();
+  const box = await target.boundingBox();
+  const x = box.x + box.width * 0.7;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(x + (dx * i) / 8, y + (dy * i) / 8);
+  await page.mouse.up();
+}
+
+test('swipe: a line swiped left is taken off the list, and Put back brings it', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: ON });
+  await page.goto(`${ORIGIN}/list.html`);
+  await expect(line(page, 'brown sugar')).toBeVisible();
+  await drag(page, line(page, 'brown sugar'), -220);
+  await expect(line(page, 'brown sugar')).toHaveCount(0);
+  expect(calls.listWrites).toContainEqual({ table: 'items', upsert: { item: 'off:brown sugar|ml', name: 'brown sugar', checked: false } });
+  // Nothing else was ticked by the swipe.
+  expect(calls.listWrites.filter((w) => w.upsert?.checked === true)).toEqual([]);
+  await page.getByRole('button', { name: 'Put back' }).click();
+  await expect(line(page, 'brown sugar')).toBeVisible();
+});
+
+test('swipe: a short swipe, a swipe right or scrolling up and down leaves the line, unticked', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: ON });
+  await page.goto(`${ORIGIN}/list.html`);
+  const sugar = line(page, 'brown sugar');
+  await expect(sugar).toBeVisible();
+  await drag(page, sugar, -40);
+  await drag(page, sugar, 200);
+  await drag(page, sugar, -30, 120);
+  await expect(sugar).toBeVisible();
+  await expect(sugar.getByRole('checkbox')).not.toBeChecked();
+  await expect(sugar).not.toHaveClass(/swiping/);
+  expect(calls.listWrites).toEqual([]);
+  // A plain tap still ticks it.
+  await sugar.getByRole('checkbox').check();
+  await expect(sugar.getByRole('checkbox')).toBeChecked();
+});
+
+test('swipe: a hand-added line swiped left is gone', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: { ...ON, items: [{ id: 9, item: 'extra:foil', name: 'Foil' }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  await expect(line(page, 'Foil')).toBeVisible();
+  await drag(page, line(page, 'Foil'), -220);
+  await expect(line(page, 'Foil')).toHaveCount(0);
+  expect(calls.listWrites).toContainEqual({ table: 'items', delete: { item: 'eq.extra:foil' } });
+});
