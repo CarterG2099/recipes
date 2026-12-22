@@ -185,10 +185,11 @@
         </section>
       </div>
 
-      <section class="recipe-video" x-show="video" x-data="{ playing: false }" style="margin-top:var(--space-8);">
-        <button class="btn btn-ghost" x-show="!playing" @click="playing = true" x-text="'▶ Watch the video on ' + (video?.site || '')"></button>
-        <template x-if="playing && video">
-          <iframe class="recipe-video-player" :src="video.src" :title="'Video from ' + video.site"
+      <section class="recipe-video" x-show="video" style="margin-top:var(--space-8);">
+        <button class="btn btn-ghost" x-show="!videoSrc" :disabled="videoBusy" @click="playVideo()" x-text="videoBusy ? 'Finding the video…' : '▶ Watch the video on ' + (video?.site || '')"></button>
+        <p class="text-muted" x-show="videoError" x-text="videoError"></p>
+        <template x-if="videoSrc && video">
+          <iframe class="recipe-video-player" :src="videoSrc" :title="'Video from ' + video.site"
                   allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe>
         </template>
       </section>
