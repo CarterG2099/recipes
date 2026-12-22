@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isTikTok, captionFromPage, tiktokCaption, readTikTok, videoLink } from '../supabase/functions/import-url/tiktok.js';
-import { videoEmbed } from '../docs/js/importing.js';
+import { isTikTok, captionFromPage, tiktokCaption, readTikTok, videoLink, isShortTikTok, videoFromShortLink } from '../supabase/functions/import-url/tiktok.js';
+import { videoEmbed, playerFor } from '../docs/js/importing.js';
 import { recipeFromCaption } from '../supabase/functions/import-url/caption.js';
 import { linkErrorMessage } from '../docs/js/importing.js';
 
@@ -143,8 +143,42 @@ test('videoEmbed: TikTok video and Instagram post links get their player; anythi
   assert.deepEqual(videoEmbed('https://www.instagram.com/p/DSF-X0yk3AN/'), { site: 'Instagram', src: 'https://www.instagram.com/p/DSF-X0yk3AN/embed/' });
   assert.deepEqual(videoEmbed('https://www.instagram.com/reel/DSF-X0yk3AN/?igsh=x'), { site: 'Instagram', src: 'https://www.instagram.com/p/DSF-X0yk3AN/embed/' });
   assert.deepEqual(videoEmbed('https://www.instagram.com/raecooks/reel/C1abc/'), { site: 'Instagram', src: 'https://www.instagram.com/p/C1abc/embed/' });
-  for (const none of ['https://www.tiktok.com/t/ZT5XYjpu8/', 'https://vm.tiktok.com/ZMabc/', 'https://www.instagram.com/raecooks/',
+  assert.deepEqual(videoEmbed('https://www.tiktok.com/t/ZT5XYjpu8/'), { site: 'TikTok', src: null, short: 'https://www.tiktok.com/t/ZT5XYjpu8/' });
+  assert.deepEqual(videoEmbed('https://vm.tiktok.com/ZMabc/'), { site: 'TikTok', src: null, short: 'https://vm.tiktok.com/ZMabc/' });
+  for (const none of ['https://www.tiktok.com/@rae', 'https://www.tiktok.com/t/ZT5XYjpu8/extra', 'https://www.instagram.com/raecooks/',
     'https://www.instagram.com/share/GMa7QyZLX', 'https://nottiktok.com/@x/video/7421234567890123456', 'javascript:alert(1)//tiktok.com/video/1234567', '', null]) {
     assert.equal(videoEmbed(none), null, String(none));
   }
+});
+
+test('isShortTikTok: only the share button\'s short links', () => {
+  for (const yes of ['https://www.tiktok.com/t/ZT5XYjpu8/', 'https://tiktok.com/t/ZT5XYjpu8', 'https://vm.tiktok.com/ZMabc/', 'https://vt.tiktok.com/ZSabc/']) assert.ok(isShortTikTok(yes), yes);
+  for (const no of [VIDEO, 'https://www.tiktok.com/@rae', 'https://www.tiktok.com/t/ZT5/x', 'https://evil.example/t/ZT5XYjpu8/', 'https://vm.tiktok.com.evil.example/ZM/', 'not a link', '']) assert.ok(!isShortTikTok(no), no);
+});
+
+test('videoFromShortLink: the video a short link leads to, else the one oEmbed names, else null', async () => {
+  const SHORT = 'https://www.tiktok.com/t/ZT5XYjpu8/';
+  const leads = fakeFetch([[(u) => u === SHORT, () => reply(200, '', { url: 'https://www.tiktok.com/@rae/video/7421234567890123456?is_from_webapp=1' })]]);
+  assert.equal(await videoFromShortLink(SHORT, { fetch: leads }), VIDEO);
+  const named = fakeFetch([[(u) => u === SHORT, () => reply(200, '', { url: SHORT })], [isOembed, () => reply(200, OEMBED)]]);
+  assert.equal(await videoFromShortLink(SHORT, { fetch: named }), VIDEO);
+  const silent = fakeFetch([[(u) => u === SHORT, () => reply(200, '', { url: SHORT })], [isOembed, () => reply(404, {})]]);
+  assert.equal(await videoFromShortLink(SHORT, { fetch: silent }), null);
+  let asked = 0;
+  assert.equal(await videoFromShortLink('https://example.com/t/abc/', { fetch: async () => { asked++; } }), null);
+  assert.equal(await videoFromShortLink(VIDEO, { fetch: async () => { asked++; } }), null);
+  assert.equal(asked, 0);
+});
+
+test('playerFor: full links play as they are; short ones play what the lookup finds, only if it is a TikTok video', async () => {
+  const never = async () => { throw new Error('looked up'); };
+  assert.equal(await playerFor(videoEmbed(VIDEO), never), 'https://www.tiktok.com/player/v1/7421234567890123456');
+  assert.equal(await playerFor(null, never), null);
+  const short = videoEmbed('https://www.tiktok.com/t/ZT5XYjpu8/');
+  const asked = [];
+  assert.equal(await playerFor(short, async (u) => { asked.push(u); return { video: VIDEO }; }), 'https://www.tiktok.com/player/v1/7421234567890123456');
+  assert.deepEqual(asked, ['https://www.tiktok.com/t/ZT5XYjpu8/']);
+  assert.equal(await playerFor(short, async () => ({ video: null })), null);
+  assert.equal(await playerFor(short, async () => ({ video: 'https://evil.example/video/7421234567890123456' })), null);
+  assert.equal(await playerFor(short, async () => ({ video: 'https://www.tiktok.com/t/ZT5XYjpu8/' })), null);
 });

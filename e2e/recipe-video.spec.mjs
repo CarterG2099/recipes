@@ -47,8 +47,44 @@ test('recipe: an Instagram recipe plays the post in Instagram\'s player', async 
   await expect(page.frameLocator('iframe.recipe-video-player').locator('#player')).toHaveText('player');
 });
 
-test('recipe: no video button for a TikTok short link, a website, or no source', async ({ page }) => {
-  for (const source of ['https://www.tiktok.com/t/ZT5XYjpu8/', 'https://sugarspunrun.com/meringue-cookie-recipe/', null]) {
+test('recipe: a TikTok short link finds its video when tapped, then plays it', async ({ page }) => {
+  await setUp(page, { recipes: [recipe('https://www.tiktok.com/t/ZT5XYjpu8/')] });
+  const asked = await players(page);
+  const looked = [];
+  let answer;
+  const answered = new Promise((r) => { answer = r; });
+  await page.route('**/functions/v1/tiktok-video', async (route) => {
+    looked.push(route.request().postDataJSON());
+    await answered;
+    return route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ video: TIKTOK }) });
+  });
+  await page.goto(`${ORIGIN}/recipe.html?id=71`);
+  const watch = page.getByRole('button', { name: '▶ Watch the video on TikTok' });
+  await expect(watch).toBeVisible();
+  expect(looked).toEqual([]);
+  await watch.click();
+  await expect(page.getByRole('button', { name: 'Finding the video…' })).toBeDisabled();
+  answer();
+  await expect(page.locator('iframe.recipe-video-player')).toHaveAttribute('src', 'https://www.tiktok.com/player/v1/7421234567890123456');
+  await expect(page.frameLocator('iframe.recipe-video-player').locator('#player')).toHaveText('player');
+  expect(looked).toEqual([{ url: 'https://www.tiktok.com/t/ZT5XYjpu8/' }]);
+  expect(asked).toEqual(['https://www.tiktok.com/player/v1/7421234567890123456']);
+});
+
+test('recipe: when TikTok does not say which video a short link is, it says so and keeps the button', async ({ page }) => {
+  await setUp(page, { recipes: [recipe('https://www.tiktok.com/t/ZT5XYjpu8/')] });
+  await players(page);
+  await page.route('**/functions/v1/tiktok-video', (route) =>
+    route.fulfill({ contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ video: null }) }));
+  await page.goto(`${ORIGIN}/recipe.html?id=71`);
+  await page.getByRole('button', { name: '▶ Watch the video on TikTok' }).click();
+  await expect(page.getByText("TikTok didn't say which video that link is. Use the Source link to watch it.")).toBeVisible();
+  await expect(page.locator('iframe.recipe-video-player')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '▶ Watch the video on TikTok' })).toBeEnabled();
+});
+
+test('recipe: no video button for a website, a TikTok profile, or no source', async ({ page }) => {
+  for (const source of ['https://www.tiktok.com/@rae', 'https://sugarspunrun.com/meringue-cookie-recipe/', null]) {
     await setUp(page, { recipes: [recipe(source)] });
     await page.goto(`${ORIGIN}/recipe.html?id=71`);
     await expect(page.locator('h1')).toContainText('Creamy Coconut Lime Chicken');

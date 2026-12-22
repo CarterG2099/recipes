@@ -19,10 +19,17 @@ export function isTikTok(url) {
   }
 }
 
+/** A short share link (vm.tiktok.com/…, vt.tiktok.com/…, tiktok.com/t/…), which has no video number. */
+export function isShortTikTok(url) {
+  if (!isTikTok(url)) return false;
+  const u = new URL(url);
+  const host = u.hostname.toLowerCase();
+  return host === "vm.tiktok.com" || host === "vt.tiktok.com" || /^\/t\/[A-Za-z0-9]+\/?$/.test(u.pathname);
+}
+
 /** Where a short link (vm.tiktok.com/…) leads; any other link as it is. */
 async function fullLink(url, fetch) {
-  const host = new URL(url).hostname.toLowerCase();
-  if (host !== "vm.tiktok.com" && host !== "vt.tiktok.com" && !/\/t\//.test(new URL(url).pathname)) return url;
+  if (!isShortTikTok(url)) return url;
   try {
     const r = await fetch(url, { headers: BROWSER_HEADERS, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
     return r.url || url;
@@ -42,6 +49,25 @@ export function videoLink(data) {
   const id = String(data?.embed_product_id ?? "");
   const author = String(data?.author_url ?? "").replace(/\/+$/, "");
   return /^\d{6,}$/.test(id) && /^https:\/\/www\.tiktok\.com\/@[^/]+$/.test(author) ? `${author}/video/${id}` : null;
+}
+
+/**
+ * The full video link (/@name/video/123…) a short share link stands for, so
+ * its video can play; null when TikTok doesn't say. Where the link leads,
+ * when that is the video itself, else what TikTok's oEmbed names for it.
+ */
+export async function videoFromShortLink(url, { fetch = globalThis.fetch } = {}) {
+  if (!isShortTikTok(url)) return null;
+  const link = await fullLink(url, fetch);
+  const landed = link.match(/^https:\/\/(?:www|m)\.tiktok\.com\/(@[^/?#]+)\/video\/(\d{6,})/);
+  if (landed) return `https://www.tiktok.com/${landed[1]}/video/${landed[2]}`;
+  try {
+    const r = await fetch(`https://www.tiktok.com/oembed?url=${encodeURIComponent(link)}`, {
+      headers: { Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (r.ok) return videoLink(await r.json());
+  } catch (_) { /* TikTok didn't answer */ }
+  return null;
 }
 
 /** The description in the JSON a video page embeds, or "". */

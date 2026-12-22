@@ -12,7 +12,7 @@ import { tagSheet } from '../tag-sheet.js';
 import * as plates from '../plates-cook.js';
 import { savedRecipe, saveRecipe, forgetRecipe, isOffline, calculating } from '../offline.js';
 import { invokeFunction } from '../reading.js';
-import { videoEmbed } from '../importing.js';
+import { videoEmbed, playerFor } from '../importing.js';
 import { MEASURES_URL, costLines, lineText, costSummary, priceSource } from '../costs.js';
 import { fmtMoney, filterPrices } from '../prices.js';
 import { headingOf } from '../ingredients.js';
@@ -85,6 +85,21 @@ window.recipePage = function recipePage() {
     // The source video plays here, in its site's own player, only once asked
     // for: nothing is fetched from TikTok or Instagram until then.
     get video() { return videoEmbed(this.recipe?.source_url); },
+    videoSrc: null,
+    videoBusy: false,
+    videoError: '',
+    async playVideo() {
+      this.videoBusy = true;
+      this.videoError = '';
+      try {
+        this.videoSrc = await playerFor(this.video, (url) => invokeFunction('tiktok-video', { url }));
+        if (!this.videoSrc) this.videoError = "TikTok didn't say which video that link is. Use the Source link to watch it.";
+      } catch (_) {
+        this.videoError = "Couldn't reach TikTok just now. Try again, or use the Source link.";
+      } finally {
+        this.videoBusy = false;
+      }
+    },
     get totalTime() { return this.recipe ? (this.recipe.prep_time_minutes || 0) + (this.recipe.cook_time_minutes || 0) : 0; },
     get scaleLabel() { return fmtFrac(this.scale) + '×'; },
 

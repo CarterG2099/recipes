@@ -53,8 +53,11 @@ export function isEmptyDraft(draft) {
  * The embedded player for a recipe's source video: { site, src }, or null when
  * the link isn't to a TikTok video or an Instagram post. TikTok's player needs
  * the video's number, which only full links carry (/@name/video/123…); the
- * share button's short links (/t/…, vm.tiktok.com) don't, so they get none.
+ * share button's short links (/t/…, vm.tiktok.com) don't, so for those src is
+ * null and `short` is the link, for the tiktok-video function to look up.
  */
+export const tiktokPlayer = (id) => `https://www.tiktok.com/player/v1/${id}`;
+
 export function videoEmbed(sourceUrl) {
   let u;
   try {
@@ -66,7 +69,9 @@ export function videoEmbed(sourceUrl) {
   const on = (d) => host === d || host.endsWith(`.${d}`);
   if (on('tiktok.com')) {
     const id = u.pathname.match(/\/video\/(\d{6,})/)?.[1];
-    return id ? { site: 'TikTok', src: `https://www.tiktok.com/player/v1/${id}` } : null;
+    if (id) return { site: 'TikTok', src: tiktokPlayer(id) };
+    const short = host === 'vm.tiktok.com' || host === 'vt.tiktok.com' || /^\/t\/[A-Za-z0-9]+\/?$/.test(u.pathname);
+    return short ? { site: 'TikTok', src: null, short: u.href } : null;
   }
   if (on('instagram.com')) {
     const code = u.pathname.match(/^\/(?:[^/]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/)?.[1];
@@ -103,4 +108,17 @@ export function linkErrorMessage(detail) {
     return "We couldn't open that page. Check the link is complete, or try a screenshot instead.";
   }
   return 'Something went wrong reading that link. Please try again in a moment.';
+}
+
+/**
+ * The player address for a recipe's source video (see videoEmbed), or null
+ * when a short link's video can't be found. A TikTok short link's full link is
+ * looked up first (lookUp: the tiktok-video function); the answer must itself
+ * be a full video link, so nothing else can end up in the player.
+ */
+export async function playerFor(video, lookUp) {
+  if (!video) return null;
+  if (video.src) return video.src;
+  const found = await lookUp(video.short);
+  return videoEmbed(found?.video)?.src ?? null;
 }
