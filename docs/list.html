@@ -88,7 +88,10 @@
             <h3 class="list-aisle-name" x-text="g.name"></h3>
             <ul class="list-lines">
               <template x-for="line in g.lines" :key="line.id">
-                <li class="list-line" :class="{ done: line.checked }">
+                <li class="list-line" :class="{ done: line.checked, swiping: swipeShift(line) < 0 }"
+                    :style="swipeShift(line) ? `transform: translateX(${swipeShift(line)}px)` : ''"
+                    @pointerdown="swipeStart($event, line)" @pointermove="swipeMove($event)"
+                    @pointerup="swipeEnd($event, line)" @pointercancel="swipe = null">
                   <label class="list-check">
                     <input type="checkbox" :checked="line.checked" @change="toggle(line)">
                     <span class="list-what">

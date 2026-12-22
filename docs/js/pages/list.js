@@ -33,6 +33,7 @@ window.listPage = function listPage() {
     loading: true,
     error: '',
     offline: false,     // showing the copy kept on this phone; changes wait to be sent
+    swipe: null,        // a line being swiped: { id, x0, y0, dx, moved, width }
     onList: [],         // [{ id, recipe_id, times, recipe }]
     items: [],          // shopping_list_items rows
     prices: [],
@@ -271,6 +272,33 @@ window.listPage = function listPage() {
       if (a.error || b.error) { Object.assign(this, before); this.renames = Object.fromEntries(this.stores.map((s) => [s, s])); this.fail(a.error || b.error); }
     },
     openAdd(store) { this.addTo = store; this.addText = ''; },
+
+    // ── swiping a line left takes it off the list ──
+    swipeStart(e, line) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      this.swipe = { id: line.id, x0: e.clientX, y0: e.clientY, dx: 0, moved: false, width: e.currentTarget.offsetWidth };
+    },
+    swipeMove(e) {
+      const s = this.swipe;
+      if (!s) return;
+      const dx = e.clientX - s.x0;
+      const dy = e.clientY - s.y0;
+      // Up or down first is scrolling, not a swipe. Once it's a swipe the line
+      // holds the pointer, so letting go doesn't tick its box.
+      if (!s.moved && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) { this.swipe = null; return; }
+      if (!s.moved && Math.abs(dx) > 8) {
+        s.moved = true;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      }
+      if (s.moved) s.dx = Math.min(0, dx);
+    },
+    async swipeEnd(e, line) {
+      const s = this.swipe;
+      this.swipe = null;
+      if (!s?.moved) return;
+      if (-s.dx > Math.min(120, s.width * 0.35)) await this.takeOff(line);
+    },
+    swipeShift(line) { return this.swipe?.id === line.id && this.swipe.moved ? this.swipe.dx : 0; },
     async takeOff(line) {
       this.menuFor = null;
       if (line.extra) return this.removeExtra(line);
