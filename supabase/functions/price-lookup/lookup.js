@@ -133,9 +133,9 @@ export function priceNow(saved, products) {
  *   db.claim(stores)      → { book, store, store_id, ingredient_key, lines, product_name, product_size } or null
  *   db.save(food, price), db.none(food, note)
  *   db.giveBack(food)     — it didn't use up a try
- *   db.pause(minutes)     — every book
+ *   db.pause(minutes, stores) — those stores, in every book; the others go on
  *   db.claimRefresh(stores) → { store, store_id, name, size } or null; a miss isn't tried again for 10 days
- *   db.saveRefresh(product, price), db.pauseRefresh(minutes)
+ *   db.saveRefresh(product, price), db.pauseRefresh(minutes, stores)
  *   left()                → searches left this month
  *   search(query, store, store_id) → products; throws a WalmartError or KrogerError
  *   stores                → the stores set up here, e.g. ["Walmart", "Smith's"]
@@ -147,7 +147,7 @@ export async function lookNext(db, { left, search, pick, stores = ["Walmart"] })
   // Low on searches, only the stores that don't use them go on.
   const open = stores.filter((s) => !SERPAPI_STORES.includes(s) || remaining > SEARCH_FLOOR);
   if (!open.length) {
-    await db.pause(LOW_PAUSE_MINUTES);
+    await db.pause(LOW_PAUSE_MINUTES, stores);
     return { status: "low", left: remaining };
   }
   const food = await db.claim(open);
@@ -161,7 +161,7 @@ export async function lookNext(db, { left, search, pick, stores = ["Walmart"] })
   } catch (e) {
     // Another store's prices would use up a search per food for nothing.
     if (e?.kind === "store") await db.giveBack(food);
-    await db.pause(e?.kind === "store" ? LOW_PAUSE_MINUTES : ERROR_PAUSE_MINUTES);
+    await db.pause(e?.kind === "store" ? LOW_PAUSE_MINUTES : ERROR_PAUSE_MINUTES, [food.store]);
     return { status: "failed", ...what, error: String(e?.message ?? e) };
   }
   if (!products.length) {
@@ -175,7 +175,8 @@ export async function lookNext(db, { left, search, pick, stores = ["Walmart"] })
   } catch (e) {
     if (e?.kind === "busy") {
       await db.giveBack(food);
-      await db.pause(BUSY_PAUSE_MINUTES);
+      // Gemini picks for every store, so all of them wait.
+      await db.pause(BUSY_PAUSE_MINUTES, stores);
     }
     return { status: e?.kind === "busy" ? "busy" : "failed", ...what, error: String(e?.message ?? e) };
   }
@@ -191,7 +192,7 @@ export async function lookNext(db, { left, search, pick, stores = ["Walmart"] })
 async function refreshNext(db, { remaining, search, stores }) {
   const open = stores.filter((s) => !SERPAPI_STORES.includes(s) || remaining > REFRESH_FLOOR);
   if (!open.length) {
-    await db.pauseRefresh(LOW_PAUSE_MINUTES);
+    await db.pauseRefresh(LOW_PAUSE_MINUTES, stores);
     return { status: "low for refreshing", left: remaining };
   }
   const product = await db.claimRefresh(open);
@@ -200,7 +201,7 @@ async function refreshNext(db, { remaining, search, stores }) {
   try {
     products = await search(product.name, product.store, product.store_id);
   } catch (e) {
-    await db.pause(e?.kind === "store" ? LOW_PAUSE_MINUTES : ERROR_PAUSE_MINUTES);
+    await db.pause(e?.kind === "store" ? LOW_PAUSE_MINUTES : ERROR_PAUSE_MINUTES, [product.store]);
     return { status: "refresh failed", name: product.name, error: String(e?.message ?? e) };
   }
   const price = priceNow(product, products);

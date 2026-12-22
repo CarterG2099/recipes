@@ -672,12 +672,17 @@ drop function if exists public.price_refresh_due();
 drop function if exists public.price_refresh_claim();
 drop function if exists public.price_refresh_save(text, text, text, numeric);
 
+-- Each shop pauses on its own: paused_until and refresh_paused_until are
+-- Walmart's, the smiths_ ones Smith's.
+alter table public.price_lookup_books add column if not exists smiths_paused_until timestamptz;
+alter table public.price_lookup_books add column if not exists smiths_refresh_paused_until timestamptz;
+
 create or replace function public.price_lookup_shops()
 returns table (book text, store text, store_id text, source text, paused_until timestamptz, refresh_paused_until timestamptz)
 language sql stable security definer set search_path = '' as $$
     select book, 'Walmart', store_id, 'serpapi', paused_until, refresh_paused_until from public.price_lookup_books
     union all
-    select book, 'Smith''s', kroger_location, 'kroger', paused_until, refresh_paused_until
+    select book, 'Smith''s', kroger_location, 'kroger', smiths_paused_until, smiths_refresh_paused_until
       from public.price_lookup_books where kroger_location is not null;
 $$;
 
