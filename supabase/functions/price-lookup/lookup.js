@@ -189,6 +189,34 @@ export async function lookNext(db, { left, search, pick, stores = ["Walmart"] })
   return { status: "found", ...what, ...price };
 }
 
+/** Lookups a run does at most; with pg_cron calling every minute, about 5 a minute. */
+export const PER_RUN = 5;
+/** No new lookup starts after this, so a run ends well inside the function's time. */
+export const RUN_BUDGET_MS = 40_000;
+const DONE = ["found", "none", "refreshed", "not refreshed"];
+
+/**
+ * Several lookups in a row, as lookNext, until one finds nothing to do or goes
+ * wrong. SerpApi allows 50 searches an hour, so a store that uses it gets at
+ * most the first lookup, and only on a run that is its turn (every other
+ * minute); the others take the rest. Searches left is asked once a run.
+ */
+export async function lookMany(db, steps, { serpTurn = true, max = PER_RUN, budget = RUN_BUDGET_MS, now = Date.now } = {}) {
+  let n;
+  const left = async () => (n ??= await steps.left());
+  const stores = steps.stores ?? ["Walmart"];
+  const start = now();
+  const results = [];
+  for (let i = 0; i < max && now() - start < budget; i++) {
+    const these = stores.filter((s) => !SERPAPI_STORES.includes(s) || (serpTurn && i === 0));
+    if (!these.length) break;
+    const result = await lookNext(db, { ...steps, left, stores: these });
+    results.push(result);
+    if (!DONE.includes(result.status)) break;
+  }
+  return results;
+}
+
 async function refreshNext(db, { remaining, search, stores }) {
   const open = stores.filter((s) => !SERPAPI_STORES.includes(s) || remaining > REFRESH_FLOOR);
   if (!open.length) {

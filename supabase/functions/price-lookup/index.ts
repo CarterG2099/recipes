@@ -1,14 +1,15 @@
 // price-lookup — finds Walmart prices (SerpApi) and, for a book with a Smith's
 // picked, Smith's prices (Kroger's API) for recipe ingredients that haven't had
-// one looked up there, and refreshes ones over 30 days old. pg_cron calls it every 2
-// minutes while any are waiting (see schema.sql); each call does one. The steps are in lookup.js.
+// one looked up there, and refreshes ones over 30 days old. pg_cron calls it every
+// minute while any are waiting (see schema.sql); each call does up to 5, Walmart
+// at most one every other minute. The steps are in lookup.js.
 //
 // Only pg_cron calls it: it checks the x-reader-token header against the token
 // kept in the database, then works with the service role, as there is no
 // signed-in editor behind the call.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { searchesLeft, searchWalmart } from "../recipes-mcp/walmart.js";
-import { askPick, lookNext, PICK_DEADLINE_MS, savingLeft } from "./lookup.js";
+import { askPick, lookMany, PICK_DEADLINE_MS, savingLeft } from "./lookup.js";
 import { krogerStores, krogerToken, searchKroger } from "./kroger.js";
 
 const MODEL = Deno.env.get("GEMINI_MODEL") || "gemini-flash-latest";
@@ -70,7 +71,7 @@ Deno.serve(async (req) => {
   };
 
   try {
-    const result = await lookNext(db, {
+    const result = await lookMany(db, {
       left: savingLeft(() => searchesLeft({ apiKey: serpKey }), async (n: number) =>
         check(await supabase.from("price_lookup_status")
           .upsert({ id: true, searches_left: n, checked_at: new Date().toISOString() }, { onConflict: "id" }))),
@@ -79,7 +80,7 @@ Deno.serve(async (req) => {
         store === "Smith's" ? searchKroger(query, storeId, { token: await kroger() }) : searchWalmart(query, storeId, { apiKey: serpKey }),
       pick: (food: Row, products: Row[]) =>
         askPick(food, products, { apiKey: geminiKey, models: MODELS, deadline: AbortSignal.timeout(PICK_DEADLINE_MS) }),
-    });
+    }, { serpTurn: new Date().getMinutes() % 2 === 0 });
     console.log("price-lookup", JSON.stringify(result));
     return json(result);
   } catch (e) {
