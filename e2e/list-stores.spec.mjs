@@ -391,3 +391,19 @@ test('undo: a store removed comes back in its place with its foods; a rename is 
   // Undoing it doesn't offer to undo the undo.
   expect(await toast.locator('.toast-msg').textContent()).toBe('');
 });
+
+test('undo: the toast is a white card, clear of the tabs at the bottom', async ({ page }) => {
+  await setUp(page, { recipes: [BARS], list: ON });
+  await page.goto(`${ORIGIN}/list.html`);
+  await line(page, 'lime').getByRole('button', { name: 'More for limes' }).click();
+  await menu(page, 'limes').getByRole('button', { name: 'Take off this list' }).click();
+  const toast = page.locator('.toast');
+  await expect(toast).toContainText('Took limes off the list');
+  await page.waitForTimeout(300);   // past its fade in
+  expect(await toast.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(255, 255, 255)');
+  const nav = page.locator('.bottom-nav');
+  if (await nav.isVisible()) {
+    const [t, n] = [await toast.boundingBox(), await nav.boundingBox()];
+    expect(t.y + t.height).toBeLessThanOrEqual(n.y);
+  }
+});
