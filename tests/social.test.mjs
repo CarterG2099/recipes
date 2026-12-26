@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { metaSite, captionFromPreview, readMetaPost, instagramCode, instagramCodeInPage, captionFromEmbed, embedUrl, IMPORTER_HEADERS, captionFromData, postCaption } from '../supabase/functions/import-url/social.js';
+import { metaSite, captionFromPreview, readMetaPost, instagramCode, instagramCodeInPage, captionFromEmbed, embedUrl, IMPORTER_HEADERS, captionFromData, captionsFromData, sameCaption, postCaption } from '../supabase/functions/import-url/social.js';
 import { sharedLink, linkErrorMessage } from '../docs/js/importing.js';
 
 const POST = 'https://www.instagram.com/reel/C1abcDEF/';
@@ -247,4 +247,39 @@ test('postCaption: the full caption in the page data wins over the shortened pre
   const page = igPage(SHORT).replace('</head>', `</head><body><script>${data}</script></body>`);
   const fetch = fakeFetch([[(u) => u === POST_PAGE, () => reply(200, page)]]);
   assert.deepEqual(await postCaption(REEL, fetch), { caption: DATA_CAPTION, author: 'raecooks' });
+});
+
+const OTHER = 'Best brownies ever!! Follow for more #dessert';
+
+test('captionsFromData: every caption in the data, the post\'s own kind first, each once', () => {
+  const page = `<script>${JSON.stringify({ related: [{ caption: { text: OTHER } }], edge_media_to_caption: { edges: [{ node: { text: DATA_CAPTION } }] }, again: { caption: { text: DATA_CAPTION } } })}</script>`;
+  assert.deepEqual(captionsFromData(page), [DATA_CAPTION, OTHER]);
+  assert.deepEqual(captionsFromData('<html></html>'), []);
+});
+
+test('sameCaption: the full caption the shortened preview was made from', () => {
+  const SHORT = 'Creamy coconut lime chicken Ingredients 4 chicken breasts 3 tbsp butter 1 can coconut...';
+  assert.equal(sameCaption(DATA_CAPTION, SHORT), true);
+  assert.equal(sameCaption(DATA_CAPTION, 'Creamy coconut lime chicken'), true);
+  assert.equal(sameCaption(OTHER, SHORT), false);
+  assert.equal(sameCaption(DATA_CAPTION, ''), false);
+  assert.equal(sameCaption('', SHORT), false);
+});
+
+test("postCaption: another post's caption in the data is passed over for this post's, or the preview", async () => {
+  const SHORT = 'Creamy coconut lime chicken Ingredients 4 chicken breasts 3 tbsp butter 1 can coconut...';
+  // Like the log: a page whose data holds a suggested post's caption before this one's.
+  const both = JSON.stringify({ suggested: [{ caption: { text: OTHER } }], items: [{ caption: { text: DATA_CAPTION } }] });
+  let page = igPage(SHORT).replace('</head>', `</head><body><script>${both}</script></body>`);
+  let fetch = fakeFetch([[(u) => u === POST_PAGE, () => reply(200, page)]]);
+  assert.deepEqual(await postCaption(REEL, fetch), { caption: DATA_CAPTION, author: 'raecooks' });
+
+  // Only another post's caption there: the preview is used, as with no data at all.
+  const alone = await postCaption(REEL, fakeFetch([[(u) => u === POST_PAGE, () => reply(200, igPage(SHORT))]]));
+  const other = JSON.stringify({ suggested: [{ caption: { text: OTHER } }] });
+  page = igPage(SHORT).replace('</head>', `</head><body><script>${other}</script></body>`);
+  fetch = fakeFetch([[(u) => u === POST_PAGE, () => reply(200, page)]]);
+  const got = await postCaption(REEL, fetch);
+  assert.deepEqual(got, alone);
+  assert.notEqual(got.caption, OTHER);
 });
