@@ -16,6 +16,8 @@ const http = await import('../supabase/functions/recipes-mcp/http.ts');
 
 const ME = 'aana@example.com';
 
+const A = 'https://x.supabase.co/storage/v1/object/public/recipe-images/a.jpg';
+const B = 'https://x.supabase.co/storage/v1/object/public/recipe-images/b.jpg';
 const recipe = (id, extra = {}) => ({
   id, title: `Recipe ${id}`, description: null, ingredients: ['1 cup rice'], instructions: ['Cook it.'],
   prep_time_minutes: 5, cook_time_minutes: 20, servings: '4', tags: [], source_url: null, notes: null,
@@ -27,7 +29,7 @@ function world(extra = {}) {
   const tables = {
     recipes: [
       recipe(1, { title: 'White Chicken Chili', tags: ['dinner', 'chicken'], is_favorite: true }),
-      recipe(2, { title: 'Banana Bread', tags: ['baking'], notes: 'Use very ripe bananas' }),
+      recipe(2, { title: 'Banana Bread', tags: ['baking'], notes: 'Use very ripe bananas', image_urls: [A] }),
       recipe(3, { title: 'Chicken Tacos', tags: ['dinner', 'chicken'], created_by: 'mom@example.com' }),
     ],
   };
@@ -82,6 +84,7 @@ test('a recipe in full, and a missing one said plainly', async () => {
   assert.equal(r.title, 'Banana Bread');
   assert.deepEqual(r.ingredients, ['1 cup rice']);
   assert.equal(r.ingredient_items, undefined);
+  assert.deepEqual(r.image_urls, ['https://x.supabase.co/storage/v1/object/public/recipe-images/a.jpg']);
   await assert.rejects(run('get_recipe', { id: 99 }, ctx), /No recipe 99/);
   await assert.rejects(run('get_recipe', { id: 'two' }, ctx), tools.Refusal);
 });
@@ -354,9 +357,9 @@ test('a bad price, date or name is refused before anything is written', async ()
 
 test('nothing can delete, and the writes say so', () => {
   assert.deepEqual(tools.TOOLS.map((t) => t.name),
-    ['search_recipes', 'list_tags', 'get_recipe', 'create_recipe', 'update_recipe', 'list_prices', 'find_walmart_price', 'save_price']);
+    ['search_recipes', 'list_tags', 'get_recipe', 'create_recipe', 'update_recipe', 'set_recipe_photos', 'list_prices', 'find_walmart_price', 'save_price']);
   for (const t of tools.TOOLS) {
-    assert.equal(t.annotations.readOnlyHint, !['create_recipe', 'update_recipe', 'save_price'].includes(t.name), t.name);
+    assert.equal(t.annotations.readOnlyHint, !['create_recipe', 'update_recipe', 'set_recipe_photos', 'save_price'].includes(t.name), t.name);
     if (!t.annotations.readOnlyHint) assert.equal(t.annotations.destructiveHint, false);
   }
 });
@@ -369,7 +372,7 @@ test('initialize, tools/list and a notification', async () => {
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.equal(init.result.serverInfo.name, 'recipes');
   const list = await mcp.answer({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, ctx);
-  assert.equal(list.result.tools.length, 8);
+  assert.equal(list.result.tools.length, 9);
   assert.equal(list.result.tools[0].run, undefined);
   assert.equal(await mcp.answer({ jsonrpc: '2.0', method: 'notifications/initialized' }, ctx), null);
 });
@@ -410,5 +413,96 @@ test('the metadata names the shared sign-in server, and a good token is answered
   assert.deepEqual(meta.authorization_servers, ['https://ref.supabase.co/auth/v1']);
   const res = await http.handle(post({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, 'good'), deps(ctx));
   assert.equal(res.status, 200);
-  assert.equal((await res.json()).result.tools.length, 8);
+  assert.equal((await res.json()).result.tools.length, 9);
+});
+
+// ---- photos -----------------------------------------------------------------
+
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+
+/** A world where Aana may edit her own recipes, pictures come from `web`, and stored ones are kept. */
+function photoWorld({ web = {}, editor = true } = {}) {
+  const w = world({ rpcs: { is_editor: editor, can_edit: ({ owner }) => owner === ME } });
+  const fetched = [];
+  const stored = [];
+  w.ctx.fetch = async (url) => {
+    fetched.push(url);
+    const page = web[url];
+    if (!page) return new Response('not here', { status: 404 });
+    return new Response(page.body ?? JPEG, { headers: { 'content-type': page.type ?? 'image/jpeg', ...(page.headers ?? {}) } });
+  };
+  w.ctx.photos = {
+    async store(bytes, type) {
+      stored.push({ bytes: [...bytes], type });
+      return `https://x.supabase.co/storage/v1/object/public/recipe-images/new${stored.length}.${tools.PHOTO_TYPES[type]}`;
+    },
+  };
+  return { ...w, fetched, stored };
+}
+
+test('photos: a picture from the web is downloaded, stored and added where it is put', async () => {
+  const { ctx, tables, stored } = photoWorld({ web: { 'https://site.com/bread.png': { type: 'image/png; charset=binary' } } });
+  const out = await run('set_recipe_photos', { id: 2, photos: ['https://site.com/bread.png', A] }, ctx);
+  const added = 'https://x.supabase.co/storage/v1/object/public/recipe-images/new1.png';
+  assert.deepEqual(out.photos, [added, A]);
+  assert.equal(out.added, 1);
+  assert.equal(out.removed, 0);
+  assert.deepEqual(stored, [{ bytes: [...JPEG], type: 'image/png' }]);
+  assert.deepEqual(tables.recipes.find((r) => r.id === 2).image_urls, [added, A]);
+  assert.equal(out.link, 'https://recipes.cartergividen.com/recipe.html?id=2');
+});
+
+test('photos: removing and reordering download nothing', async () => {
+  const { ctx, tables, fetched, stored } = photoWorld();
+  tables.recipes.find((r) => r.id === 2).image_urls = [A, B];
+  assert.deepEqual((await run('set_recipe_photos', { id: 2, photos: [B, A] }, ctx)).photos, [B, A]);
+  const out = await run('set_recipe_photos', { id: 2, photos: [B] }, ctx);
+  assert.deepEqual(out.photos, [B]);
+  assert.equal(out.removed, 1);
+  assert.deepEqual((await run('set_recipe_photos', { id: 2, photos: [] }, ctx)).photos, []);
+  assert.deepEqual(fetched, []);
+  assert.deepEqual(stored, []);
+});
+
+test("photos: someone who can't edit the recipe is refused before anything is downloaded", async () => {
+  const theirs = photoWorld({ web: { 'https://site.com/a.jpg': {} } });
+  await assert.rejects(run('set_recipe_photos', { id: 3, photos: ['https://site.com/a.jpg'] }, theirs.ctx), /can't change that recipe/);
+  assert.deepEqual(theirs.fetched, []);
+  const notEditor = photoWorld({ web: { 'https://site.com/a.jpg': {} }, editor: false });
+  await assert.rejects(run('set_recipe_photos', { id: 2, photos: ['https://site.com/a.jpg'] }, notEditor.ctx), /can't change that recipe/);
+  assert.deepEqual(notEditor.fetched, []);
+  await assert.rejects(run('set_recipe_photos', { id: 99, photos: [] }, theirs.ctx), /No recipe 99/);
+});
+
+test('photos: only real pictures of a sensible size, from web addresses, are taken', async () => {
+  const big = tools.MAX_PHOTO_BYTES + 1;
+  const { ctx, tables, stored } = photoWorld({
+    web: {
+      'https://site.com/page': { type: 'text/html', body: '<html>' },
+      'https://site.com/logo.svg': { type: 'image/svg+xml', body: '<svg/>' },
+      'https://site.com/huge.jpg': { headers: { 'content-length': String(big) } },
+      'https://site.com/endless.jpg': { body: new Uint8Array(big) },
+    },
+  });
+  const tries = [
+    ['https://site.com/page', /isn't a JPEG, PNG, WebP or GIF/],
+    ['https://site.com/logo.svg', /isn't a JPEG, PNG, WebP or GIF/],
+    ['https://site.com/huge.jpg', /over 10 MB/],
+    ['https://site.com/endless.jpg', /over 10 MB/],
+    ['https://site.com/gone.jpg', /answered 404/],
+    ['file:///etc/passwd', /must be an http\(s\) web address/],
+    ['not a link', /isn't a web address/],
+  ];
+  for (const [address, why] of tries) {
+    await assert.rejects(run('set_recipe_photos', { id: 2, photos: [A, address] }, ctx), why, address);
+  }
+  assert.deepEqual(stored, []);
+  assert.deepEqual(tables.recipes.find((r) => r.id === 2).image_urls, [A], 'left as it was');
+  await assert.rejects(run('set_recipe_photos', { id: 2, photos: 'x' }, ctx), /must be a list/);
+  await assert.rejects(run('set_recipe_photos', { id: 2, photos: Array.from({ length: 21 }, (_, i) => `${A}?${i}`) }, ctx), /at most 20/);
+});
+
+test('photos: the same address twice is one photo', async () => {
+  const { ctx } = photoWorld();
+  assert.deepEqual((await run('set_recipe_photos', { id: 2, photos: [A, ` ${A} `, ''] }, ctx)).photos, [A]);
 });
