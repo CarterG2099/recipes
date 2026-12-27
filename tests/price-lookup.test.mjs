@@ -194,6 +194,11 @@ test('a product already chosen is what gets searched for', async () => {
   assert.deepEqual(w.searched, [['Bettergoods Spaghetti 10 oz', 'Walmart', '1234']]);
 });
 
+test('Walmart lookups leave 20 of the month\'s searches for asking Claude, and refreshing stops well before that', () => {
+  assert.equal(SEARCH_FLOOR, 20);
+  assert.ok(REFRESH_FLOOR > SEARCH_FLOOR);
+});
+
 test('at the floor nothing is searched, and it waits a day', async () => {
   const low = world({ left: SEARCH_FLOOR });
   assert.equal((await low.go()).status, 'low');
