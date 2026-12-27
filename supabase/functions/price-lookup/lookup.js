@@ -5,7 +5,7 @@
 /** The stores whose lookups use up SerpApi's monthly searches; Smith's (Kroger's API) doesn't. */
 export const SERPAPI_STORES = ["Walmart"];
 /** Leave this many of the month's searches for asking Claude. */
-export const SEARCH_FLOOR = 50;
+export const SEARCH_FLOOR = 20;
 /** Refreshing old prices stops sooner, so new recipes still get theirs. */
 export const REFRESH_FLOOR = 80;
 export const LOW_PAUSE_MINUTES = 24 * 60;
