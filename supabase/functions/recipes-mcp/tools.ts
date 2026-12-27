@@ -3,7 +3,8 @@
 // Every query goes through `db`, a client carrying the signed-in person's own
 // token, so the database's rules decide: anyone may read, editors may add
 // (stamped as themselves), and editors may change only what can_edit() lets
-// them. Nothing here uses the service role, and nothing deletes.
+// them. Nothing here uses the service role, and nothing deletes (a photo taken
+// off a recipe keeps its stored file, as on the site).
 //
 // Kept apart from index.ts so tests import the same source Deno runs (see
 // tests/recipes-mcp.test.mjs).
@@ -18,6 +19,10 @@ type Row = Record<string, any>;
 export interface Ctx {
   db: Db;
   me: string;
+  /** Where a recipe's photos are kept: stores one and gives its public address. */
+  photos?: { store: (bytes: Uint8Array, type: string) => Promise<string> };
+  /** For downloading photos; the global fetch unless a test gives one. */
+  fetch?: typeof fetch;
   /** Walmart searches (walmart.js), when the function has a SerpApi key. */
   walmart?: {
     left: () => Promise<number>;
@@ -32,7 +37,7 @@ const SUMMARY = "id, title, description, tags, is_favorite, prep_time_minutes, c
 const FULL = [
   "id", "title", "description", "ingredients", "instructions", "prep_time_minutes", "cook_time_minutes",
   "servings", "tags", "source_url", "notes", "is_favorite", "needs_review", "created_by", "updated_at",
-  "servings_count", "calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "sodium_mg",
+  "image_urls", "servings_count", "calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "sodium_mg",
 ].join(", ");
 const MAX_TEXT = 20_000;
 const MAX_LINES = 300;
@@ -218,6 +223,93 @@ async function findWalmartPrice(args: Row, { db, walmart }: Ctx) {
   return { store: `Walmart #${store}`, products, searches_left: left - 1 };
 }
 
+// ---- photos -------------------------------------------------------------------
+
+export const MAX_PHOTOS = 20;
+export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+const PHOTO_TIMEOUT_MS = 20_000;
+/** Pictures a browser shows as they are. Not SVG, which can carry script. */
+export const PHOTO_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif" };
+
+/** A picture from the web, checked to be one and not too big. */
+export async function downloadPhoto(address: string, fetcher: typeof fetch = globalThis.fetch) {
+  let u: URL;
+  try {
+    u = new URL(address);
+  } catch {
+    throw new Refusal(`${address} isn't a web address.`);
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") throw new Refusal("A new photo must be an http(s) web address.");
+  let res: Response;
+  try {
+    res = await fetcher(u.href, { redirect: "follow", signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS) });
+  } catch (e) {
+    throw new Refusal(`Couldn't download ${address} (${(e as Error)?.name ?? "error"}).`);
+  }
+  if (!res.ok) throw new Refusal(`Couldn't download ${address}: the site answered ${res.status}.`);
+  const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (!PHOTO_TYPES[type]) throw new Refusal(`${address} isn't a JPEG, PNG, WebP or GIF picture.`);
+  if (Number(res.headers.get("content-length") ?? 0) > MAX_PHOTO_BYTES) throw new Refusal(`${address} is over 10 MB.`);
+  // Read in pieces, so a picture with no size given still can't be endless.
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body!.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_PHOTO_BYTES) {
+      await reader.cancel();
+      throw new Refusal(`${address} is over 10 MB.`);
+    }
+    parts.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { bytes.set(p, at); at += p.length; }
+  return { bytes, type };
+}
+
+/**
+ * Set a recipe's photos to the list given, in order: its own photos kept by
+ * their address, new ones downloaded from the web and stored with the rest.
+ * One left out is taken off the recipe (the stored file stays, as on the site).
+ */
+async function setPhotos(args: Row, ctx: Ctx) {
+  const { db } = ctx;
+  const id = recipeId(args.id);
+  if (!Array.isArray(args.photos) || args.photos.some((p: unknown) => typeof p !== "string")) {
+    throw new Refusal("photos must be a list of web addresses.");
+  }
+  const wanted = [...new Set((args.photos as string[]).map((p) => p.trim()).filter(Boolean))];
+  if (wanted.length > MAX_PHOTOS) throw new Refusal(`A recipe can have at most ${MAX_PHOTOS} photos.`);
+  const [r] = await rows(db.from("recipes").select("id, created_by, image_urls").eq("id", id).limit(1));
+  if (!r) throw new Refusal(`No recipe ${id}.`);
+  const had: string[] = r.image_urls ?? [];
+  const fresh = wanted.filter((p) => !had.includes(p));
+  // Asked before downloading anything, so this can't fetch for someone who can't edit.
+  const [editor, mine] = await Promise.all([db.rpc("is_editor"), db.rpc("can_edit", { owner: r.created_by })]);
+  if (editor.error || mine.error) throw new Error((editor.error ?? mine.error).message);
+  if (!editor.data || !mine.data) throw new Refusal("You can't change that recipe: only editors can, and only their own household's.");
+  if (fresh.length && !ctx.photos) throw new Refusal("Adding photos isn't set up.");
+
+  const stored = new Map<string, string>();
+  for (const address of fresh) {
+    const { bytes, type } = await downloadPhoto(address, ctx.fetch);
+    stored.set(address, await ctx.photos!.store(bytes, type));
+  }
+  const image_urls = wanted.map((p) => stored.get(p) ?? p);
+  const changed = await rows(db.from("recipes").update({ image_urls }).eq("id", id).select("id, title, image_urls"));
+  if (!changed.length) throw new Refusal("You can't change that recipe: only editors can, and only their own household's.");
+  return {
+    photos: changed[0].image_urls,
+    added: fresh.length,
+    removed: had.filter((p) => !wanted.includes(p)).length,
+    recipe: { id, title: changed[0].title },
+    link: link(id),
+  };
+}
+
 function recipeId(v: unknown): number {
   if (!Number.isInteger(v) || (v as number) <= 0) throw new Refusal("id must be a recipe's number, from search_recipes.");
   return v as number;
@@ -362,6 +454,21 @@ export const TOOLS: Tool[] = [
       }
       return { changed: Object.keys(patch).filter((k) => k !== "ingredient_items"), recipe: changed[0], link: link(id) };
     },
+  },
+  {
+    name: "set_recipe_photos",
+    title: "Change a recipe's photos",
+    description: "Set a recipe's photos, in order; the first is shown first. Give the full new list: its current photos (from get_recipe's image_urls) to keep, by their address, and web addresses of new pictures (JPEG, PNG, WebP or GIF, up to 10 MB), which are downloaded and stored with the recipe. A current photo left out is taken off. So: to add, send the current list plus the new address; to remove, send it without that one; to reorder, send it in the new order. Photos attached in a chat can't be sent here, only web addresses. Editors can change their own household's recipes; admins any.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        photos: { type: "array", items: { type: "string" }, maxItems: MAX_PHOTOS, description: "Every photo the recipe should have, in order: current ones by address, new ones by web address." },
+      },
+      required: ["id", "photos"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    run: setPhotos,
   },
   {
     name: "list_prices",

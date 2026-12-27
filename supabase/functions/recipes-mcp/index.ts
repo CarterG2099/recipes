@@ -10,6 +10,7 @@
 // a client learns where to sign in), and the token is checked here instead.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import { handle } from "./http.ts";
+import { PHOTO_TYPES } from "./tools.ts";
 import { searchesLeft, searchWalmart } from "./walmart.js";
 
 const BASE = Deno.env.get("SUPABASE_URL")!;
@@ -35,7 +36,16 @@ Deno.serve((req) =>
       const { data, error } = await db.auth.getUser(token);
       const email = data?.user?.email?.toLowerCase();
       if (error || !email) return null;
-      return { db, me: email, walmart };
+      // Stored as the person, so the bucket's own rule (editors only) applies too.
+      const photos = {
+        async store(bytes: Uint8Array, type: string) {
+          const path = `${crypto.randomUUID()}.${PHOTO_TYPES[type]}`;
+          const { error } = await db.storage.from("recipe-images").upload(path, bytes, { contentType: type });
+          if (error) throw new Error(error.message);
+          return db.storage.from("recipe-images").getPublicUrl(path).data.publicUrl;
+        },
+      };
+      return { db, me: email, walmart, photos };
     },
   })
 );
