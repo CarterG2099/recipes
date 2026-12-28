@@ -33,12 +33,15 @@ test('stores: picking a store moves a line there and remembers it', async ({ pag
   const calls = await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Walmart', 'Costco'] } });
   await page.goto(`${ORIGIN}/list.html`);
   await expect(page.locator('.list-store-name:visible')).toHaveText(['No store yet', 'Walmart', 'Costco']);
-  // Straight from the no-store section…
-  await page.getByRole('button', { name: 'Get eggs at Costco' }).click();
+  // No store buttons under each line, to keep the list uncrowded: it's done from the line's ⋯.
+  await expect(page.locator('.list-line button', { hasText: /^(Walmart|Costco)$/ })).toHaveCount(0);
+  await line(page, 'egg').getByRole('button', { name: /More for/ }).click();
+  await menu(page, 'eggs').getByRole('button', { name: 'Costco' }).click();
   await expect(store(page, 'Costco').locator('.list-line')).toHaveCount(1);
   await expect(store(page, 'Costco')).toContainText('eggs');
   expect(calls.listWrites).toContainEqual({ table: 'foods', upsert: { food: 'egg', store: 'Costco' } });
-  // …or from the line's ⋯, including a new store.
+  await menu(page, 'eggs').getByRole('button', { name: 'Done' }).click();
+  // Including a new store.
   await line(page, 'lime').getByRole('button', { name: /More for/ }).click();
   const m = menu(page, 'limes');
   await m.getByRole('button', { name: '+ New store' }).click();
@@ -64,8 +67,6 @@ test('stores: a remembered store sorts a new list, and the section shows its own
   await expect(store(page, 'No store yet').locator('.list-line')).toHaveCount(3);
   // A store with something in it can't be removed.
   await expect(page.getByRole('button', { name: 'Remove Costco' })).toHaveCount(0);
-  // A line at a store has no pick-a-store buttons.
-  await expect(store(page, 'Costco').getByRole('button', { name: /^Get eggs at/ })).toHaveCount(0);
 });
 
 test('stores: each store has its own add box; the top box adds with no store', async ({ page }) => {

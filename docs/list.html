@@ -111,11 +111,6 @@
                   </label>
                   <span class="list-price" x-show="!line.extra || line.cost != null" :class="{ missing: line.cost == null }" x-text="line.cost == null ? 'No price' : fmtMoney(line.cost)"></span>
                   <button type="button" class="list-more" @click="menuFor = line; addingStore = false" :aria-label="'More for ' + line.name">⋯</button>
-                  <div class="list-pick-store" x-show="!sec.store && hasStores" role="group" :aria-label="'Where to get ' + line.name">
-                    <template x-for="st in stores" :key="st">
-                      <button type="button" @click="setStore(line, st)" :aria-label="'Get ' + line.name + ' at ' + st" x-text="st"></button>
-                    </template>
-                  </div>
                 </li>
               </template>
             </ul>
