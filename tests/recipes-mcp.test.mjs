@@ -9,6 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeDb } from './helpers/fake-postgrest.mjs';
+import { itemsForSave } from '../docs/js/ingredients.js';
 
 const tools = await import('../supabase/functions/recipes-mcp/tools.ts');
 const mcp = await import('../supabase/functions/recipes-mcp/mcp.ts');
@@ -91,7 +92,7 @@ test('a recipe in full, and a missing one said plainly', async () => {
 
 // ---- adding -----------------------------------------------------------------
 
-test('adding stamps the person, marks it for review, and leaves the shopping list to the site', async () => {
+test('adding stamps the person, marks it for review, and reads each ingredient line as the site does', async () => {
   const { ctx, db } = world();
   const out = await run('create_recipe', {
     title: '  Lentil Soup ', ingredients: ['1 cup lentils', ' ', '4 cups stock'], instructions: ['Simmer.'],
@@ -103,7 +104,10 @@ test('adding stamps the person, marks it for review, and leaves the shopping lis
   assert.deepEqual(row.tags, ['soup', 'dinner']);
   assert.equal(row.created_by, ME);
   assert.equal(row.needs_review, true);
-  assert.equal(row.ingredient_items, null);
+  assert.deepEqual(row.ingredient_items, [
+    { qty: 1, unit: 'cup', size: null, name: 'lentil', staple: false },
+    { qty: 4, unit: 'cup', size: null, name: 'stock', staple: false },
+  ]);
   assert.equal(out.link, `https://recipes.cartergividen.com/recipe.html?id=${out.added.id}`);
 });
 
@@ -149,12 +153,17 @@ test('only the fields given change', async () => {
   assert.deepEqual(out.changed.sort(), ['is_favorite', 'notes']);
 });
 
-test('new ingredients clear the stored readings and mark it for review', async () => {
+test('new ingredients are read again line by line, as the edit page does, and mark it for review', async () => {
   const { ctx, tables } = world();
-  await run('update_recipe', { id: 2, ingredients: ['3 bananas', '2 cups flour'] }, ctx);
+  const out = await run('update_recipe', { id: 2, ingredients: ['3 bananas', 'For the topping:', '2 cups flour', 'Salt'] }, ctx);
   const r = tables.recipes.find((x) => x.id === 2);
-  assert.deepEqual(r.ingredients, ['3 bananas', '2 cups flour']);
-  assert.equal(r.ingredient_items, null);
+  assert.deepEqual(r.ingredients, ['3 bananas', 'For the topping:', '2 cups flour', 'Salt']);
+  assert.deepEqual(r.ingredient_items, itemsForSave(r.ingredients));
+  assert.equal(r.ingredient_items.length, 4);
+  assert.equal(r.ingredient_items[1], null);
+  assert.deepEqual(r.ingredient_items[2], { qty: 2, unit: 'cup', size: null, name: 'flour', staple: false });
+  assert.equal(r.ingredient_items[3].staple, true);
+  assert.equal(out.changed.includes('ingredient_items'), false);
   assert.equal(r.needs_review, true);
 });
 
