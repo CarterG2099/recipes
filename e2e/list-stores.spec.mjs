@@ -84,6 +84,34 @@ test('stores: each store has its own add box; the top box adds with no store', a
   await expect(store(page, 'No store yet')).toContainText('Foil');
 });
 
+test('stores: the store add box can be cancelled with ✕ or Escape, adding nothing', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Costco'], foods: [{ food: 'egg', store: 'Costco' }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  const open = page.getByRole('button', { name: '+ Add to Costco' });
+  const box = page.getByLabel('Add something to Costco');
+  await open.click();
+  await page.getByRole('button', { name: 'Cancel adding to Costco' }).click();
+  await expect(box).toBeHidden();
+  await expect(open).toBeVisible();
+  // Something typed is thrown away, not added on the way out.
+  await open.click();
+  await expect(box).toBeFocused();
+  await page.keyboard.type('Paper towels');
+  await page.getByRole('button', { name: 'Cancel adding to Costco' }).click();
+  await expect(box).toBeHidden();
+  await open.click();
+  await expect(box).toHaveValue('');
+  await expect(box).toBeFocused();
+  await page.keyboard.type('Foil');
+  await expect(box).toHaveValue('Foil');
+  await page.keyboard.press('Escape');
+  await expect(box).toBeHidden();
+  await page.waitForTimeout(300);
+  await expect(store(page, 'Costco')).not.toContainText('Paper towels');
+  await expect(store(page, 'Costco')).not.toContainText('Foil');
+  expect(calls.listWrites.filter((w) => w.table === 'foods' && String(w.upsert?.food).startsWith('extra:'))).toEqual([]);
+});
+
 test('stores: an empty store can be removed, and its foods go back to no store', async ({ page }) => {
   const calls = await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Walmart', 'Costco'], foods: [{ food: 'cracker', store: 'Costco' }] } });
   await page.goto(`${ORIGIN}/list.html`);

@@ -316,6 +316,11 @@ window.listPage = function listPage() {
       this.addText = '';
       this.$nextTick(() => input?.focus());
     },
+    // Emptied first, so the box losing the cursor as it closes adds nothing.
+    closeAdd() {
+      this.addText = '';
+      this.addTo = null;
+    },
 
     // ── a double tap edits a line, on this list only ──
     // The two taps tick it and untick it, so it's left as it was.

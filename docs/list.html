@@ -125,8 +125,10 @@
           <div class="list-store-add">
             <button type="button" class="list-add-here" x-show="addTo !== sec.store" @click="openAdd(sec.store, $el.nextElementSibling.querySelector('input'))" x-text="'+ Add to ' + sec.store"></button>
             <form class="list-extra" x-show="addTo === sec.store" @submit.prevent="addExtra(sec.store)">
-              <input class="input" x-model="addText" @blur="addText.trim() && addExtra(sec.store)" :placeholder="'Add something to ' + sec.store" :aria-label="'Add something to ' + sec.store">
+              <input class="input" x-model="addText" @blur="addText.trim() && addExtra(sec.store)" @keydown.escape="closeAdd()" :placeholder="'Add something to ' + sec.store" :aria-label="'Add something to ' + sec.store">
               <button type="submit" class="btn-soft btn-soft--sm" :disabled="!addText.trim()">Add</button>
+              <!-- pointerdown.prevent keeps the box focused, so leaving it doesn't add what was typed. -->
+              <button type="button" class="list-more" @pointerdown.prevent @click="closeAdd()" :aria-label="'Cancel adding to ' + sec.store">✕</button>
             </form>
           </div>
         </template>
