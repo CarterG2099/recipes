@@ -39,7 +39,7 @@ function world(extra = {}) {
     canWrite: (_t, kind, row) => kind === 'insert' ? row.created_by === ME : row.created_by === ME,
     ...extra,
   });
-  return { tables, db, ctx: { db, me: ME } };
+  return { tables, db, ctx: { db, me: ME, readItems: itemsForSave } };
 }
 
 const tool = (name) => tools.TOOLS.find((t) => t.name === name);
@@ -198,7 +198,7 @@ function priceWorld({ editor = true } = {}) {
     ],
   };
   const db = fakeDb(tables, { canWrite: () => editor });
-  return { tables, db, ctx: { db, me: ME } };
+  return { tables, db, ctx: { db, me: ME, readItems: itemsForSave } };
 }
 
 test('prices on record come oldest first, with how old each is', async () => {
@@ -306,7 +306,7 @@ function shop({ store = '1234', left = 100, found = 12, ...extra } = {}) {
     left: async () => left,
     search: async (...a) => { searched.push(a); return Array.from({ length: found }, (_, i) => ({ name: `Milk ${i}`, price: 3 })); },
   };
-  return { searched, ctx: { db: fakeDb({}, { rpcs: { my_walmart_store: store } }), me: ME, walmart, ...extra } };
+  return { searched, ctx: { db: fakeDb({}, { rpcs: { my_walmart_store: store } }), me: ME, readItems: itemsForSave, walmart, ...extra } };
 }
 
 test("a Walmart search uses the person's own store and returns the closest few", async () => {
