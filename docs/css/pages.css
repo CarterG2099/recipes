@@ -964,3 +964,22 @@ p.fold-head { cursor: default; font-size: var(--text-sm); line-height: 1.5; }
 .shop-notes p { margin: 0 0 var(--space-2); font-size: var(--text-sm); }
 .shop-notes textarea { width: 100%; box-sizing: border-box; font: inherit; padding: var(--space-3); border: 1px solid var(--color-border); border-radius: var(--radius-md); resize: vertical; }
 .shop-notes-actions { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-2); font-size: var(--text-sm); }
+
+/* ── Kitchen notes (/notes.html): short tips to read at the counter ── */
+.notes { display: flex; flex-direction: column; gap: var(--space-4); max-width: 720px; margin: 0 auto; }
+.notes-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.notes-head h1 { margin: 0; font-family: var(--font-display); }
+.notes-error { margin: 0; color: var(--color-danger); }
+.notes-empty { margin: 0; color: var(--color-text-muted); }
+.note-card { padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface, #fff); }
+.note-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+.note-top h2 { margin: 0 0 var(--space-2); font-family: var(--font-display); font-size: 1.2rem; }
+.note-tools { display: flex; gap: var(--space-1); flex: none; }
+.note-tool { min-width: 36px; min-height: 36px; padding: 0 var(--space-2); border: 0; border-radius: 18px; background: var(--color-control); font: inherit; cursor: pointer; }
+.note-tool:disabled { opacity: .35; cursor: default; }
+/* Big enough to read at arm's length while cooking. */
+.note-tips { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: var(--space-2); font-size: 1.05rem; line-height: 1.5; }
+.note-editing { display: flex; flex-direction: column; gap: var(--space-2); }
+.note-tips-box { min-height: 10rem; font: inherit; line-height: 1.5; }
+.note-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+.note-delete { margin-left: auto; }

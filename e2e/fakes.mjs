@@ -58,6 +58,7 @@ const pick = (v, arg) => (typeof v === 'function' ? v(arg) : v);
  *   estimate   — what estimate-nutrition returns (or (body) => reply); an `error` key fails it
  *                'drop' loses the connection before the reply, as when the page is left
  *   prices     — the starting price list; kept in memory and changed by the page's writes
+ *   notes      — kitchen_notes rows; kept in memory and changed by the page's writes
  *   receipt    — what read-receipt reads (or (body) => reply); an `error` key fails it
  *   editors    — the allowlist rows the Admin page sees; editor_name() reads their display_name
  *   signedOut  — no session at all, as for a visitor who isn't logged in
@@ -85,16 +86,16 @@ export async function setUp(page, {
   prices = [], receipt = null, editors = [], signedOut = false, household = [], updated = null,
   priceBook = 'own', measures = true, learned = [], cookbooks = [], bookFiles = {}, chunks = [], chunkError = null,
   uploadFails = () => false, list = { recipes: [], items: [] }, plates = { member: false, runs: [] },
-  lookup = null,
+  lookup = null, notes = [],
 } = {}) {
   const calls = {
     imports: [], photoReads: [], uploads: [], inserts: [], updates: [], estimates: [],
     receiptReads: [], priceWrites: [], receiptWrites: [], nameLookups: [], editorWrites: [], recipeReads: [],
     bookUploads: [], bookDownloads: [], bookRemovals: [], cookbookWrites: [], chunkInserts: [], bookReads: [],
-    listWrites: [], cookWrites: [],
+    listWrites: [], cookWrites: [], noteWrites: [],
   };
   const db = {
-    prices: prices.map((p) => ({ ...p })), receipts: [], nextId: 1000,
+    prices: prices.map((p) => ({ ...p })), receipts: [], nextId: 1000, notes: notes.map((n) => ({ ...n })),
     cookbooks: cookbooks.map((b) => ({ ...b })), bookFiles: { ...bookFiles }, chunks: chunks.map((c) => ({ ...c })),
     chunkError,
     listRecipes: (list.recipes || []).map((r) => ({ ...r })), listItems: (list.items || []).map((i) => ({ checked: false, name: null, ...i })),
@@ -329,6 +330,29 @@ export async function setUp(page, {
     if (pathname.startsWith('/storage/v1/object/recipe-images/')) {
       calls.uploads.push(pathname);
       return json(route, { Key: pathname.replace('/storage/v1/object/', '') });
+    }
+    if (pathname === '/rest/v1/kitchen_notes') {
+      const id = searchParams.get('id')?.replace(/^eq\./, '');
+      if (req.method() === 'GET') {
+        return json(route, [...db.notes].sort((a, b) => a.position - b.position || a.id - b.id));
+      }
+      if (req.method() === 'POST') {
+        const row = req.postDataJSON();
+        calls.noteWrites.push({ insert: row });
+        db.notes.push({ id: db.nextId++, ...row });
+        return json(route, null, 201);
+      }
+      if (req.method() === 'PATCH') {
+        const body = req.postDataJSON();
+        calls.noteWrites.push({ update: body, id: Number(id) });
+        Object.assign(db.notes.find((n) => String(n.id) === id) || {}, body);
+        return json(route, null, 204);
+      }
+      if (req.method() === 'DELETE') {
+        calls.noteWrites.push({ delete: Number(id) });
+        db.notes = db.notes.filter((n) => String(n.id) !== id);
+        return json(route, null, 204);
+      }
     }
     const LIST_TABLES = {
       '/rest/v1/shopping_list_recipes': ['recipes', 'recipe_id', 'listRecipes'],

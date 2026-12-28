@@ -1132,3 +1132,34 @@ create policy shopping_foods_book on public.shopping_foods for all to authentica
     using (public.is_editor() and book = public.my_price_book())
     with check (public.is_editor() and book = public.my_price_book());
 revoke all on public.shopping_stores, public.shopping_foods from anon;
+
+-- ── Kitchen notes ──────────────────────────────────────────────────────────
+-- General cooking guidance not tied to one recipe ("Protein in baking"), shown
+-- on /notes.html: titled sections of short tips, one tip per array element, in
+-- `position` order. Readable by everyone, like the recipes; any editor may add,
+-- change, reorder or remove them.
+create table if not exists public.kitchen_notes (
+    id         bigint generated always as identity primary key,
+    title      text not null check (length(btrim(title)) between 1 and 200),
+    tips       text[] not null default '{}' check (cardinality(tips) <= 100),
+    position   integer not null default 0,
+    created_by text,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+drop trigger if exists kitchen_notes_set_updated_at on public.kitchen_notes;
+create trigger kitchen_notes_set_updated_at before update on public.kitchen_notes
+    for each row execute function public.set_updated_at();
+alter table public.kitchen_notes enable row level security;
+drop policy if exists kitchen_notes_public_read on public.kitchen_notes;
+create policy kitchen_notes_public_read on public.kitchen_notes
+    for select to anon, authenticated using (true);
+drop policy if exists kitchen_notes_editor_insert on public.kitchen_notes;
+create policy kitchen_notes_editor_insert on public.kitchen_notes
+    for insert to authenticated with check (public.is_editor());
+drop policy if exists kitchen_notes_editor_update on public.kitchen_notes;
+create policy kitchen_notes_editor_update on public.kitchen_notes
+    for update to authenticated using (public.is_editor()) with check (public.is_editor());
+drop policy if exists kitchen_notes_editor_delete on public.kitchen_notes;
+create policy kitchen_notes_editor_delete on public.kitchen_notes
+    for delete to authenticated using (public.is_editor());
