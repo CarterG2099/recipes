@@ -171,6 +171,9 @@ window.listPage = function listPage() {
         const original = [l.amount, l.name].filter(Boolean).join(' ');
         const text = edits.get(l.id);
         if (!text) return { ...l, original };
+        // Something added by hand stays exactly as typed, as it was when added:
+        // the reader would drop notes like "(winco)".
+        if (l.extra) return { ...l, name: text, original, edited: true };
         const item = storedItem(text);
         const [read] = item
           ? buildList([{ recipe: { title: '', ingredient_items: [{ ...item, staple: false }] }, times: 1 }], this.prices, measures,
