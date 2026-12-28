@@ -13,11 +13,11 @@
 const CACHE = 'moms-kitchen-v90';
 const FRESH = { cache: 'no-cache' };
 const SHELL = [
-  '/', '/index.html', '/recipe.html', '/edit.html', '/bulk.html', '/prices.html', '/list.html', '/cookbooks.html', '/admin.html', '/manifest.json',
+  '/', '/index.html', '/recipe.html', '/edit.html', '/bulk.html', '/prices.html', '/list.html', '/cookbooks.html', '/admin.html', '/notes.html', '/manifest.json',
   '/css/tokens.css', '/css/base.css', '/css/components.css', '/css/pages.css',
   '/js/app.js', '/js/store.js', '/js/supabase.js', '/js/cooking.js', '/js/nutrition.js',
-  '/js/access.js', '/js/importing.js', '/js/reading.js', '/js/camera.js', '/js/bulk.js', '/js/plants.js', '/js/tag-sheet.js', '/js/prices.js', '/js/costs.js', '/js/cookbooks.js', '/js/ingredients.js', '/js/heading.js', '/js/plates-cook.js', '/js/offline.js', '/js/recent.js', '/js/shopping.js',
-  '/js/pages/browse.js', '/js/pages/recipe.js', '/js/pages/edit.js', '/js/pages/bulk.js', '/js/pages/prices.js', '/js/pages/list.js', '/js/pages/cookbooks.js', '/js/pages/admin.js',
+  '/js/access.js', '/js/importing.js', '/js/reading.js', '/js/camera.js', '/js/bulk.js', '/js/plants.js', '/js/tag-sheet.js', '/js/prices.js', '/js/costs.js', '/js/cookbooks.js', '/js/ingredients.js', '/js/heading.js', '/js/plates-cook.js', '/js/offline.js', '/js/recent.js', '/js/shopping.js', '/js/notes.js',
+  '/js/pages/browse.js', '/js/pages/recipe.js', '/js/pages/edit.js', '/js/pages/bulk.js', '/js/pages/prices.js', '/js/pages/list.js', '/js/pages/cookbooks.js', '/js/pages/admin.js', '/js/pages/notes.js',
   '/js/vendor/alpine.esm.js', '/js/vendor/Sortable.min.js',
   '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
 ];
