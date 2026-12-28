@@ -205,3 +205,36 @@ test('the saved source is the calculation\'s, or the AI\'s when it doesn\'t say'
   assert.equal(estimateColumns({ ...draft, source: 'ingredients' }).nutrition_source, 'ingredients');
   assert.equal(estimateColumns(draft).nutrition_source, 'gemini');
 });
+
+// ---- the rest of the label and one serving's weight --------------------------
+
+const SEASONING = { name: 'Taco seasoning', source: 'usda', per100: { ...per100(300, 6, 60, 3, 10, 7000), saturated_fat_g: 0.5, calcium_mg: 200 } };
+const FULL = { 'canned black beans': { ...BEANS, per100: { ...BEANS.per100, saturated_fat_g: 0.1, calcium_mg: 30 } }, 'taco seasoning': SEASONING };
+const FULL_KEPT = [{ ...KEPT[0], per100: { ...TURKEY.per100, saturated_fat_g: 2.3, calcium_mg: 20 } }];
+const WEIGHED = [{ ingredient_key: 'taco seasoning', unit: 'package', grams: 28, updated_at: '2026-11-01' }];
+
+test('every line worked out: the rest of the label and one serving\'s weight come from Plates\' add-up', async () => {
+  const out = await workOut(RECIPE, 6, deps(FULL, { nutrition: FULL_KEPT, measures: WEIGHED }));
+  assert.equal(out.source, 'ingredients');
+  const grams = 2 * (2 * 453.592) + 425 + 28;   // both turkey lines, a can, a package; salt counts as nothing
+  assert.equal(out.servingGrams, Math.round(grams / 6));
+  const r1 = (n) => Math.round(n * 10) / 10;
+  assert.equal(out.label.saturated_fat_g, r1((2 * 2 * 453.592 / 100 * 2.3 + 4.25 * 0.1 + 0.28 * 0.5) / 6));
+  assert.equal(out.label.calcium_mg, Math.round((2 * 2 * 453.592 / 100 * 20 + 4.25 * 30 + 0.28 * 200) / 6));
+  assert.equal(out.label.sugars_g, null, 'a figure no food reported is unknown, not zero');
+  assert.deepEqual(Object.keys(out.label), m.LABEL_FIGURES);
+});
+
+test('any line left to the AI: no rest of the label and no serving weight, rather than short ones', async () => {
+  const out = await workOut(RECIPE, 6, deps({ 'canned black beans': FULL['canned black beans'] }, { nutrition: FULL_KEPT }));
+  assert.equal(out.source, 'lookup');
+  assert.equal(out.label, null);
+  assert.equal(out.servingGrams, null);
+});
+
+test('the rest of the label and the serving weight are saved with the numbers', async () => {
+  const out = await workOut(RECIPE, 6, deps(FULL, { nutrition: FULL_KEPT, measures: WEIGHED }));
+  const cols = estimateColumns({ servings_count: 6, per_serving: out.perServing, serving_grams: out.servingGrams, label_nutrients: out.label, source: out.source });
+  assert.equal(cols.serving_grams, out.servingGrams);
+  assert.deepEqual(cols.label_nutrients, out.label);
+});

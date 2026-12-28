@@ -46,6 +46,9 @@ function emptyForm() {
     // estimator says otherwise — never zero by default.
     servings_count: null,
     calories: null, protein_g: null, carbs_g: null, fat_g: null, fiber_g: null, sodium_mg: null,
+    // One serving's weight in grams, when Calculate or Re-estimate could weigh every line.
+    serving_grams: null,
+    label_nutrients: null,   // the rest of the label (saturated fat, sugars...), the same way
     nutrition_source: null,
   };
 }
@@ -156,6 +159,8 @@ window.editPage = function editPage() {
         fat_g: data.fat_g ?? null,
         fiber_g: data.fiber_g ?? null,
         sodium_mg: data.sodium_mg ?? null,
+        serving_grams: data.serving_grams ?? null,
+        label_nutrients: data.label_nutrients ?? null,
         nutrition_source: data.nutrition_source ?? null,
       };
       this._nutritionBefore = nutritionOf(this.form);
@@ -305,6 +310,8 @@ window.editPage = function editPage() {
         }
         if (data.per_serving) {
           for (const m of MACROS) this.form[m] = data.per_serving[m];
+          this.form.serving_grams = data.serving_grams ?? null;
+          this.form.label_nutrients = data.label_nutrients ?? null;
           this.form.nutrition_source = data.source || 'gemini';
           this._estimatedSource = this.form.nutrition_source;
           this._estimated = nutritionOf(this.form);
@@ -323,6 +330,8 @@ window.editPage = function editPage() {
     clearNutrition() {
       for (const m of MACROS) this.form[m] = null;
       this.form.servings_count = null;
+      this.form.serving_grams = null;
+      this.form.label_nutrients = null;
       this.form.nutrition_source = null;
       this.breakdown = null;
       this._estimated = null;
@@ -673,6 +682,10 @@ window.editPage = function editPage() {
       const now = nutritionOf(this.form);
       const out = { servings_count: num(this.form.servings_count) };
       for (const m of MACROS) out[m] = num(this.form[m]);
+      // Sent as loaded unless Re-estimate gave a new one; the database clears it
+      // when the ingredients change and scales it when only the servings do.
+      out.serving_grams = num(this.form.serving_grams);
+      out.label_nutrients = this.form.label_nutrients ?? null;
 
       if (!hasNutrition(out)) {
         out.nutrition_source = null;

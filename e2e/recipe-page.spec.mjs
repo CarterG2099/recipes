@@ -33,10 +33,42 @@ test('recipe page: nutrition is a card that folds out to the macros, and the not
   await expect(card.locator('.macro-line')).toHaveText(/448 cal\s+64g protein 57%\s+29g carbs 26%\s+7g fat 14%/);
   const widths = await card.locator('.macro-bar > span').evaluateAll((s) => s.map((x) => x.style.width));
   expect(widths).toEqual(['57%', '26%', '14%']);
-  await expect(card).toContainText('Sodium 812 mg a serving');
+  await expect(card.locator('.nf-serving')).toHaveText(/Serving size\s*1\/6 of the recipe\s*$/);
+  await expect(card.locator('.nf-row')).toHaveText([
+    /Total Fat\s*7g\s*9%/, /Sodium\s*812mg\s*35%/, /Total Carbohydrate\s*29g\s*11%/, /Protein\s*64g\s*$/,
+  ]);
+  await expect(card.locator('.nf-rule')).toBeHidden();
   await head.click();
   await expect(card.locator('.macro-line')).toBeHidden();
   await expect(page.locator('.recipe-note')).toHaveText('Freezes up to 3 months.');
+});
+
+test('recipe page: the label shows the serving size and the whole label when Calculate worked every line out', async ({ page }) => {
+  const label_nutrients = { saturated_fat_g: 1.2, trans_fat_g: null, cholesterol_mg: 95, sugars_g: 3.1, added_sugars_g: null, calcium_mg: 130, iron_mg: 1.8 };
+  await setUp(page, { recipes: [{ ...CHILI, sodium_mg: 812, fiber_g: 6, serving_grams: 415, label_nutrients }] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  await page.getByRole('button', { name: /448 cal · 64 g protein a serving/ }).click();
+  const label = page.locator('.nutrition-label');
+  await expect(label.locator('.nf-title')).toHaveText('Nutrition Facts');
+  await expect(label.locator('.nf-serving')).toHaveText(/Serving size\s*1\/6 of the recipe \(about 415 g\)/);
+  await expect(label.locator('.nf-calories')).toHaveText(/Calories\s*448/);
+  await expect(label.locator('.nf-row')).toHaveText([
+    /Total Fat\s*7g\s*9%/, /Saturated Fat\s*1.2g\s*6%/, /Cholesterol\s*95mg\s*32%/, /Sodium\s*812mg\s*35%/,
+    /Total Carbohydrate\s*29g\s*11%/, /Dietary Fiber\s*6g\s*21%/, /Total Sugars\s*3.1g\s*$/, /Protein\s*64g\s*$/,
+    /Calcium\s*130mg\s*10%/, /Iron\s*1.8mg\s*10%/,
+  ]);
+  await expect(label.locator('.nf-rule')).toBeVisible();
+  await expect(label.locator('.nf-sugar-note')).toBeHidden();
+});
+
+test('recipe page: an added-sugars line comes with a note on what it counts', async ({ page }) => {
+  await setUp(page, { recipes: [{ ...CHILI, label_nutrients: { sugars_g: 3, added_sugars_g: 0 } }] });
+  await page.goto(`${ORIGIN}/recipe.html?id=31`);
+  await page.getByRole('button', { name: /448 cal · 64 g protein a serving/ }).click();
+  const label = page.locator('.nutrition-label');
+  await expect(label.locator('.nf-row.nf-in-2')).toHaveText(/Added Sugars\s*0g\s*0%/);
+  await expect(label.locator('.nf-sugar-note')).toBeVisible();
+  await expect(label.locator('.nf-sugar-note')).toContainText('Added sugars count only what store products list');
 });
 
 test('recipe page: a note with no nutrition still shows, alone', async ({ page }) => {

@@ -145,3 +145,47 @@ test('nutritionStale: out of date once the ingredients or servings change, curre
   assert.equal(nutritionStale(basis, { ...form, ingredients: ['x'], calories: null, protein_g: null, carbs_g: null, fat_g: null, fiber_g: null, sodium_mg: null }), false);
   assert.equal(nutritionStale(null, form), false);
 });
+
+// ---- the Nutrition Facts label ----------------------------------------------
+
+const { nutritionLabel, servingSize, LABEL_ROWS, LABEL_MICROS } = await import('../docs/js/nutrition.js');
+
+test('servingSize: a share of the recipe, with its weight when known', () => {
+  assert.equal(servingSize({ servings_count: 6, serving_grams: 54.6 }), '1/6 of the recipe (about 55 g)');
+  assert.equal(servingSize({ servings_count: 6, serving_grams: null }), '1/6 of the recipe');
+  assert.equal(servingSize({ servings_count: 1 }), 'The whole recipe');
+  assert.equal(servingSize({ servings_count: 2.5, serving_grams: 120 }), '1 of 2.5 servings (about 120 g)');
+  assert.equal(servingSize({ servings_count: null, serving_grams: 120 }), null);
+  assert.equal(servingSize({ servings_count: 4, serving_grams: 0 }), '1/4 of the recipe');
+});
+
+test('nutritionLabel: the six stored numbers print in a label\'s order with their daily values', () => {
+  const label = nutritionLabel({ servings_count: 6, calories: 57.6, fat_g: 3.4, sodium_mg: 230, carbs_g: 4.1, fiber_g: 2, protein_g: 2.6 });
+  assert.equal(label.calories, 58);
+  assert.equal(label.serving, '1/6 of the recipe');
+  assert.deepEqual(label.rows.map((r) => [r.name, r.amount, r.percent]), [
+    ['Total Fat', '3.4g', 4],
+    ['Sodium', '230mg', 10],
+    ['Total Carbohydrate', '4.1g', 1],
+    ['Dietary Fiber', '2g', 7],
+    ['Protein', '2.6g', null],
+  ]);
+  assert.deepEqual(label.micros, []);
+});
+
+test('nutritionLabel: the rest of the label fills in from label_nutrients, unknown ones left off', () => {
+  const label = nutritionLabel({
+    calories: 100, fat_g: 5, carbs_g: 10, protein_g: 4,
+    label_nutrients: { saturated_fat_g: 1.04, trans_fat_g: null, cholesterol_mg: 15, sugars_g: 3, added_sugars_g: null, calcium_mg: 130, iron_mg: 0.9, zinc_mg: null, protein_g: 99 },
+  });
+  assert.deepEqual(label.rows.map((r) => r.name), ['Total Fat', 'Saturated Fat', 'Cholesterol', 'Total Carbohydrate', 'Total Sugars', 'Protein']);
+  assert.deepEqual(label.rows.find((r) => r.key === 'saturated_fat_g'), { ...LABEL_ROWS[1], amount: '1g', percent: 5 });
+  assert.equal(label.rows.find((r) => r.key === 'protein_g').amount, '4g', 'the stored column wins');
+  assert.deepEqual(label.micros.map((r) => [r.name, r.amount, r.percent]), [['Calcium', '130mg', 10], ['Iron', '0.9mg', 5]]);
+  assert.equal(LABEL_MICROS.length, 9);
+});
+
+test('nutritionLabel: nothing known prints nothing', () => {
+  assert.deepEqual(nutritionLabel(null), { serving: null, calories: null, rows: [], micros: [] });
+  assert.deepEqual(nutritionLabel({ label_nutrients: 'not an object' }).rows, []);
+});
