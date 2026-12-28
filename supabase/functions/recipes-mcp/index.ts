@@ -18,6 +18,9 @@ import { searchesLeft, searchWalmart } from "./walmart.js";
 // after changing ingredients.js, point this at the new commit and redeploy.
 import { itemsForSave } from "https://cdn.jsdelivr.net/gh/CarterG2099/recipes@beac92c202a60067b857b113207db2017922411b/docs/js/ingredients.js";
 
+/** How long to wait for Calculate before saying it's still going; it finishes either way. */
+const CALCULATE_WAIT_MS = 25_000;
+
 const BASE = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 
@@ -50,7 +53,35 @@ Deno.serve((req) =>
           return db.storage.from("recipe-images").getPublicUrl(path).data.publicUrl;
         },
       };
-      return { db, me: email, walmart, photos, readItems: itemsForSave };
+      // The site's Calculate, as this person: estimate-nutrition saves the
+      // numbers itself and keeps going if this stops waiting.
+      async function calculate(recipe: Record<string, unknown>) {
+        let res: Response;
+        try {
+          res = await fetch(`${BASE}/functions/v1/estimate-nutrition`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${token}`, apikey: KEY, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              recipe_id: recipe.id, save: true, title: recipe.title,
+              ingredients: recipe.ingredients, servings_count: recipe.servings_count ?? null,
+            }),
+            signal: AbortSignal.timeout(CALCULATE_WAIT_MS),
+          });
+        } catch (e) {
+          if ((e as Error)?.name === "TimeoutError") return { pending: true };
+          return { error: `no answer (${(e as Error)?.name ?? "error"})` };
+        }
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) return { error: body.error ?? `it answered ${res.status}` };
+        if (body.saved) return { per_serving: body.per_serving, servings_count: body.servings_count, source: body.update?.nutrition_source };
+        const why: Record<string, string> = {
+          servings: "it doesn't say how many servings it makes",
+          has_nutrition: "it already had numbers",
+          not_allowed: "you can't change this recipe",
+        };
+        return { error: why[body.reason] ?? "it wasn't saved" };
+      }
+      return { db, me: email, walmart, photos, readItems: itemsForSave, calculate };
     },
   })
 );

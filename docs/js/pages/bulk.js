@@ -12,6 +12,8 @@ import { supabase } from '../supabase.js';
 import { isEmptyDraft, linkErrorMessage } from '../importing.js';
 import { invokeFunction, readFiles } from '../reading.js';
 import { openCamera } from '../camera.js';
+import { calcRequest } from '../nutrition.js';
+import { calculating } from '../offline.js';
 import { linksFromText, groupItems, splitPhoto, pendingItems, rowFromDraft, isScreenshotShape } from '../bulk.js';
 
 /** A picture that can't be measured counts as a photo, read on its own as before. */
@@ -224,10 +226,20 @@ window.bulkPage = function bulkPage() {
         item.status = 'saved';
         item.recipeId = data.id;
         item.title = data.title;
+        this._calculate({ ...row, id: data.id });
       } catch (e) {
         item.status = 'failed';
         item.error = e instanceof ReadError ? e.message : 'Something went wrong. Tap Retry.';
       }
+    },
+
+    // Worked out as soon as it's saved, as Calculate does, without holding up
+    // the next one. The server saves the numbers even if this page closes; the
+    // mark lets the recipe page show it's on its way.
+    _calculate(recipe) {
+      if (!recipe.ingredients?.length) return;
+      calculating.mark(recipe.id, Date.now());
+      invokeFunction('estimate-nutrition', calcRequest(recipe)).catch(() => {});
     },
 
     label(item) {

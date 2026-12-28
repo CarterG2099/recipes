@@ -133,12 +133,12 @@ test('browse: a failed estimate shows a message on the row', async ({ page }) =>
 
 const nutritionBox = (page) => page.locator('.recipe-nutrition');
 
-test('recipe page: Calculate nutrition has the server save it, and shows it without going to Edit', async ({ page }) => {
+test('recipe page: a recipe you can change with no numbers is worked out on opening, saved by the server', async ({ page }) => {
   const chili = fresh(NO_MACROS);
   const calls = await setUp(page, { recipes: [chili], estimate: SAVED_REPLY(chili) });
   await page.goto(`${ORIGIN}/recipe.html?id=50`);
   const btn = page.getByRole('button', { name: /Calculate nutrition/ });
-  await btn.click();
+  // Nothing pressed.
   await expect(nutritionBox(page)).toContainText(/452 cal\s+48g protein 43%\s+22g carbs 20%\s+18g fat 35%/);
   await expect(nutritionBox(page)).toContainText('per serving, 6 servings · estimated by AI');
   await expect(btn).toBeHidden();
@@ -154,7 +154,6 @@ test('recipe page: while it calculates it says you can leave; reopened later it 
   const chili = fresh(NO_MACROS);
   await setUp(page, { recipes: [chili], estimate: 'drop' });
   await page.goto(`${ORIGIN}/recipe.html?id=50`);
-  await page.getByRole('button', { name: /Calculate nutrition/ }).click();
   await expect(page.getByText("You can leave — it saves when it's done.")).toBeVisible();
 
   // Leave and come back while the server is still working.
@@ -384,4 +383,53 @@ test('tags offered are only yours and your household\'s, in the tag panel and th
   // Typing someone else's tag offers to make it, rather than suggesting theirs.
   await picker(page).getByLabel('Search tags').fill('pi');
   await expect(picker(page).getByRole('option')).toHaveText(['Create “pi”']);
+});
+
+// ---- worked out without pressing Calculate ----
+
+test('recipe page: one that can\'t be worked out is tried once per version, and Calculate is still offered', async ({ page }) => {
+  const chili = fresh(NO_MACROS);
+  const calls = await setUp(page, { recipes: [chili], estimate: { error: 'The estimator is busy right now — please try again in a moment.' } });
+  await page.goto(`${ORIGIN}/recipe.html?id=50`);
+  await expect(nutritionBox(page).locator('.calc-error')).toContainText('busy');
+  await expect(page.getByRole('button', { name: /Calculate nutrition/ })).toBeEnabled();
+  expect(calls.estimates).toHaveLength(1);
+  // Opened again unchanged: not tried again on its own.
+  await page.reload();
+  await expect(page.getByRole('button', { name: /Calculate nutrition/ })).toBeEnabled();
+  await page.waitForTimeout(500);
+  expect(calls.estimates).toHaveLength(1);
+  // Edited since (a new version): tried again.
+  chili.updated_at = '2026-12-28T12:00:00Z';
+  await page.reload();
+  await expect.poll(() => calls.estimates.length).toBe(2);
+});
+
+test('recipe page: nothing is worked out on its own for a recipe you can\'t change, or one without lines', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [fresh(THEIRS), fresh(NO_INGREDIENTS)], estimate: ESTIMATE, admin: false });
+  await page.goto(`${ORIGIN}/recipe.html?id=53`);
+  await expect(page.locator('h1')).toContainText('Someone Else Soup');
+  await page.goto(`${ORIGIN}/recipe.html?id=52`);
+  await expect(page.locator('h1')).toContainText('Mystery Dish');
+  await page.waitForTimeout(500);
+  expect(calls.estimates).toEqual([]);
+});
+
+test('recipe page: numbers cleared by hand (source manual) are left for the person', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [{ ...fresh(NO_MACROS), nutrition_source: 'manual' }], estimate: ESTIMATE });
+  await page.goto(`${ORIGIN}/recipe.html?id=50`);
+  await expect(page.getByRole('button', { name: /Calculate nutrition/ })).toBeEnabled();
+  await page.waitForTimeout(500);
+  expect(calls.estimates).toEqual([]);
+});
+
+test('recipe page: it waits to know who you are, so an admin\'s slow check still works it out', async ({ page }) => {
+  const calls = await setUp(page, { recipes: [fresh(THEIRS)], estimate: ESTIMATE });
+  await page.route('**/rest/v1/rpc/is_admin', async (route) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: 'true' });
+  });
+  await page.goto(`${ORIGIN}/recipe.html?id=53`);
+  await expect.poll(() => calls.estimates.length, { timeout: 8000 }).toBe(1);
+  expect(calls.estimates[0]).toMatchObject({ recipe_id: 53, save: true });
 });
