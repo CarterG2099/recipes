@@ -569,7 +569,7 @@ function fitsChoice(choices, value, n) {
   return n != null && choice.test(n);
 }
 
-/** Tagged "potential": a recipe being tried out, hidden from the list until its tag is picked. */
+/** Tagged "potential": a recipe being tried out, hidden from the list until its tag is picked or it's searched for. */
 export const isPotential = (r) => (r.tags || []).some((t) => t.toLowerCase() === 'potential');
 
 export function filterRecipes(all, {
@@ -581,7 +581,8 @@ export function filterRecipes(all, {
   // containing both, best matches first (see searchScore). "-mushroom" leaves
   // out recipes with mushroom in their ingredients.
   const { include, exclude } = parseSearch(search);
-  const showPotential = !hidePotential || activeTags.some((t) => t.toLowerCase() === 'potential');
+  // A search looks through everything, potential recipes included.
+  const showPotential = !hidePotential || include.length > 0 || activeTags.some((t) => t.toLowerCase() === 'potential');
   let list = filterByOwner(all, owner, mine).filter((r) => {
     if (!showPotential && isPotential(r)) return false;
     if (favoritesOnly && !r.is_favorite) return false;
