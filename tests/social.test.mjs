@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { metaSite, captionFromPreview, readMetaPost, instagramCode, instagramCodeInPage, captionFromEmbed, embedUrl, IMPORTER_HEADERS, captionFromData, captionsFromData, sameCaption, postCaption } from '../supabase/functions/import-url/social.js';
+import { metaSite, captionFromPreview, readMetaPost, instagramCode, instagramCodeInPage, captionFromEmbed, embedUrl, IMPORTER_HEADERS, captionFromData, captionsFromData, sameCaption, postCaption, isInstagramShare, postFromShareLink } from '../supabase/functions/import-url/social.js';
 import { sharedLink, linkErrorMessage } from '../docs/js/importing.js';
 
 const POST = 'https://www.instagram.com/reel/C1abcDEF/';
@@ -282,4 +282,50 @@ test("postCaption: another post's caption in the data is passed over for this po
   const got = await postCaption(REEL, fetch);
   assert.deepEqual(got, alone);
   assert.notEqual(got.caption, OTHER);
+});
+
+// ---- a share link's post, for playing its video on the recipe page ----
+
+const SHARE = 'https://www.instagram.com/share/IgfwKSIIL';
+
+test('isInstagramShare: only Instagram share links', () => {
+  for (const yes of [SHARE, 'https://instagram.com/share/IgfwKSIIL/', 'https://www.instagram.com/share/reel/BAm3xYz9/', 'https://m.instagram.com/share/p/AbC_d-1/?igsh=x']) assert.ok(isInstagramShare(yes), yes);
+  for (const no of [POST, 'http://www.instagram.com/share/IgfwKSIIL', 'https://www.instagram.com/share/', 'https://www.instagram.com/share/a/b/c',
+    'https://instagram.com.evil.example/share/Igf', 'https://evilinstagram.com/share/IgfwKSIIL', 'https://evil.example/share/IgfwKSIIL', 'https://www.facebook.com/share/r/abc/', 'nope', '']) assert.ok(!isInstagramShare(no), no);
+});
+
+test('postFromShareLink: where the link forwards, else the post its page names, else what a previewer is told', async () => {
+  // Forwarded straight to the reel (what Instagram does today).
+  const forwards = fakeFetch([[(u) => u === SHARE, () => reply(200, '<html></html>', { url: 'https://www.instagram.com/reel/C0jHdjwvpAB/?avpt=x&utm_source=ig_web_copy_link' })]]);
+  assert.equal(await postFromShareLink(SHARE, { fetch: forwards }), 'https://www.instagram.com/p/C0jHdjwvpAB/');
+  assert.equal(forwards.calls.length, 1);
+  // Sent to log in, which names the post it came from.
+  const login = fakeFetch([[(u) => u === SHARE, () => reply(200, '<html></html>', { url: 'https://www.instagram.com/accounts/login/?next=%2Freel%2FC0jHdjwvpAB%2F' })]]);
+  assert.equal(await postFromShareLink(SHARE, { fetch: login }), 'https://www.instagram.com/p/C0jHdjwvpAB/');
+  // The app's shell, naming the post inside.
+  const shell = fakeFetch([
+    [(u, o) => u === SHARE && o.redirect === 'follow', () => reply(200, '<html><link rel="canonical" href="https://www.instagram.com/reel/C0jHdjwvpAB/"></html>', { url: SHARE })],
+    [(u) => u === SHARE, () => reply(200, '<html></html>', { url: SHARE })],
+  ]);
+  assert.equal(await postFromShareLink(SHARE, { fetch: shell }), 'https://www.instagram.com/p/C0jHdjwvpAB/');
+  // Nothing as a browser; asked again as a link previewer, it forwards.
+  const previewer = fakeFetch([
+    [(u, o) => u === SHARE && o.redirect === 'manual', () => reply(302, '', { headers: { location: 'https://www.instagram.com/reel/C0jHdjwvpAB/' } })],
+    [(u) => u === SHARE, () => reply(200, '<html></html>', { url: SHARE })],
+  ]);
+  assert.equal(await postFromShareLink(SHARE, { fetch: previewer }), 'https://www.instagram.com/p/C0jHdjwvpAB/');
+  assert.equal(previewer.calls.at(-1).agent, IMPORTER_HEADERS['User-Agent']);
+  // Nowhere to be found, or Instagram not answering at all.
+  const nothing = fakeFetch([[(u) => u === SHARE, () => reply(200, '<html></html>', { url: SHARE })]]);
+  assert.equal(await postFromShareLink(SHARE, { fetch: nothing }), null);
+  // A /share/reel/X link left where it is: X is the share's code, not the post's.
+  const REEL_SHARE = 'https://www.instagram.com/share/reel/BAm3xYz9/';
+  const stays = fakeFetch([[(u) => u === REEL_SHARE, () => reply(200, '<html></html>', { url: REEL_SHARE })]]);
+  assert.equal(await postFromShareLink(REEL_SHARE, { fetch: stays }), null);
+  assert.equal(await postFromShareLink(SHARE, { fetch: async () => { throw new TypeError('down'); } }), null);
+  // Not a share link: nothing is fetched.
+  let asked = 0;
+  assert.equal(await postFromShareLink(POST, { fetch: async () => { asked++; } }), null);
+  assert.equal(await postFromShareLink('https://evil.example/share/x', { fetch: async () => { asked++; } }), null);
+  assert.equal(asked, 0);
 });

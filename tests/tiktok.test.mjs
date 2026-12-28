@@ -145,8 +145,11 @@ test('videoEmbed: TikTok video and Instagram post links get their player; anythi
   assert.deepEqual(videoEmbed('https://www.instagram.com/raecooks/reel/C1abc/'), { site: 'Instagram', src: 'https://www.instagram.com/p/C1abc/embed/' });
   assert.deepEqual(videoEmbed('https://www.tiktok.com/t/ZT5XYjpu8/'), { site: 'TikTok', src: null, short: 'https://www.tiktok.com/t/ZT5XYjpu8/' });
   assert.deepEqual(videoEmbed('https://vm.tiktok.com/ZMabc/'), { site: 'TikTok', src: null, short: 'https://vm.tiktok.com/ZMabc/' });
+  // An Instagram share link names no post, so it's looked up like a TikTok short link.
+  assert.deepEqual(videoEmbed('https://www.instagram.com/share/GMa7QyZLX'), { site: 'Instagram', src: null, short: 'https://www.instagram.com/share/GMa7QyZLX' });
+  assert.deepEqual(videoEmbed('https://www.instagram.com/share/reel/GMa7QyZLX/'), { site: 'Instagram', src: null, short: 'https://www.instagram.com/share/reel/GMa7QyZLX/' });
   for (const none of ['https://www.tiktok.com/@rae', 'https://www.tiktok.com/t/ZT5XYjpu8/extra', 'https://www.instagram.com/raecooks/',
-    'https://www.instagram.com/share/GMa7QyZLX', 'https://nottiktok.com/@x/video/7421234567890123456', 'javascript:alert(1)//tiktok.com/video/1234567', '', null]) {
+    'https://www.instagram.com/share/a/b/c', 'https://www.instagram.com/share/reel/GMa7QyZLX/more', 'https://nottiktok.com/@x/video/7421234567890123456', 'javascript:alert(1)//tiktok.com/video/1234567', '', null]) {
     assert.equal(videoEmbed(none), null, String(none));
   }
 });
@@ -181,4 +184,9 @@ test('playerFor: full links play as they are; short ones play what the lookup fi
   assert.equal(await playerFor(short, async () => ({ video: null })), null);
   assert.equal(await playerFor(short, async () => ({ video: 'https://evil.example/video/7421234567890123456' })), null);
   assert.equal(await playerFor(short, async () => ({ video: 'https://www.tiktok.com/t/ZT5XYjpu8/' })), null);
+  // An Instagram share link plays the post found, and only an Instagram post.
+  const share = videoEmbed('https://www.instagram.com/share/GMa7QyZLX');
+  assert.equal(await playerFor(share, async () => ({ video: 'https://www.instagram.com/p/C0jHdjwvpAB/' })), 'https://www.instagram.com/p/C0jHdjwvpAB/embed/');
+  assert.equal(await playerFor(share, async () => ({ video: VIDEO })), null);
+  assert.equal(await playerFor(short, async () => ({ video: 'https://www.instagram.com/p/C0jHdjwvpAB/' })), null);
 });

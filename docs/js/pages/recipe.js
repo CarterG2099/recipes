@@ -93,9 +93,9 @@ window.recipePage = function recipePage() {
       this.videoError = '';
       try {
         this.videoSrc = await playerFor(this.video, (url) => invokeFunction('tiktok-video', { url }));
-        if (!this.videoSrc) this.videoError = "TikTok didn't say which video that link is. Use the Source link to watch it.";
+        if (!this.videoSrc) this.videoError = `${this.video.site} didn't say which video that link is. Use the Source link to watch it.`;
       } catch (_) {
-        this.videoError = "Couldn't reach TikTok just now. Try again, or use the Source link.";
+        this.videoError = `Couldn't reach ${this.video.site} just now. Try again, or use the Source link.`;
       } finally {
         this.videoBusy = false;
       }

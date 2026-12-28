@@ -67,6 +67,28 @@ test('recipe: a TikTok short link finds its video on open, then loads the player
   expect(asked).toEqual(['https://www.tiktok.com/player/v1/7421234567890123456']);
 });
 
+test('recipe: an Instagram share link finds its post on open, then loads Instagram\'s player', async ({ page }) => {
+  const SHARE = 'https://www.instagram.com/share/IgfwKSIIL';
+  await setUp(page, { recipes: [recipe(SHARE)] });
+  const asked = await players(page);
+  const looked = await lookUpReplies(page, [async () => ({ video: 'https://www.instagram.com/p/C0jHdjwvpAB/' })]);
+  await page.goto(`${ORIGIN}/recipe.html?id=71`);
+  await expect(page.locator('iframe.recipe-video-player')).toHaveAttribute('src', 'https://www.instagram.com/p/C0jHdjwvpAB/embed/');
+  await expect(page.locator('iframe.recipe-video-player')).toHaveAttribute('title', 'Video from Instagram');
+  await expect(page.frameLocator('iframe.recipe-video-player').locator('#player')).toHaveText('player');
+  expect(looked).toEqual([{ url: SHARE }]);
+  expect(asked).toEqual(['https://www.instagram.com/p/C0jHdjwvpAB/embed/']);
+});
+
+test('recipe: when Instagram does not say which post a share link is, it names Instagram', async ({ page }) => {
+  await setUp(page, { recipes: [recipe('https://www.instagram.com/share/IgfwKSIIL')] });
+  await players(page);
+  await lookUpReplies(page, [async () => ({ video: null })]);
+  await page.goto(`${ORIGIN}/recipe.html?id=71`);
+  await expect(page.getByText("Instagram didn't say which video that link is. Use the Source link to watch it.")).toBeVisible();
+  await expect(page.getByRole('button', { name: '▶ Watch the video on Instagram' })).toBeVisible();
+});
+
 test('recipe: when TikTok does not say which video a short link is, it says so, and the button tries again', async ({ page }) => {
   await setUp(page, { recipes: [recipe('https://www.tiktok.com/t/ZT5XYjpu8/')] });
   await players(page);
