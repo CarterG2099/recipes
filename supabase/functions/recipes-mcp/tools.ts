@@ -471,7 +471,7 @@ export const TOOLS: Tool[] = [
   {
     name: "update_recipe",
     title: "Change a recipe",
-    description: "Change a recipe's fields. Only the fields given change; lists (ingredients, instructions, tags) are replaced whole, so send the full new list. Changing ingredients marks it for review on the site. Changing servings (and not ingredients) shares the recipe's nutrition out over the new number of servings, so the per-serving numbers stay right; the result gives the new ones. Editors can change their own household's recipes; admins any.",
+    description: "Change a recipe's fields. Only the fields given change; lists (ingredients, instructions, tags) are replaced whole, so send the full new list. Changing ingredients marks it for review on the site and clears its nutrition, which is worked out again later (on the site, or by Plates); say so to the person. Changing servings (and not ingredients) shares the recipe's nutrition out over the new number of servings, so the per-serving numbers stay right; the result gives the new ones. Editors can change their own household's recipes; admins any.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "integer" }, ...recipeProps },
