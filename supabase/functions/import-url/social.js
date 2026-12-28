@@ -51,9 +51,10 @@ export function captionFromPreview(html) {
 /**
  * The post's code in an Instagram link (/p/CODE, /reel/CODE, /tv/CODE), or
  * null. The log-in page names the post it was sent from (?next=/reel/CODE/).
+ * A share link (/share/reel/X) has none: its X is the share's own code.
  */
 export function instagramCode(url) {
-  const m = String(url ?? "").match(/instagram\.com\/(?:[^/?#]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i);
+  const m = String(url ?? "").match(/instagram\.com\/(?:(?!share\/)[^/?#]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i);
   if (m) return m[1];
   const next = String(url ?? "").match(/[?&]next=([^&#]+)/);
   if (!next) return null;
@@ -63,7 +64,7 @@ export function instagramCode(url) {
   } catch (_) {
     return null;
   }
-  const n = path.match(/^\/(?:[^/?#]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i);
+  const n = path.match(/^\/(?:(?!share\/)[^/?#]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/i);
   return n ? n[1] : null;
 }
 
@@ -140,9 +141,7 @@ export async function postFromShareLink(url, { fetch = globalThis.fetch } = {}) 
   let code = null;
   try {
     const r = await fetch(url, { headers: BROWSER_HEADERS, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
-    // Still at a share link isn't a post (/share/reel/X's X is the share's own code).
-    const landed = isInstagramShare(r.url) ? "" : r.url;
-    code = instagramCode(landed) || (r.ok ? instagramCodeInPage(await r.text())?.code ?? null : null);
+    code = instagramCode(r.url) || (r.ok ? instagramCodeInPage(await r.text())?.code ?? null : null);
   } catch (_) { /* Instagram didn't answer; ask as a previewer instead */ }
   if (!code) code = (await askAsImporter(url, fetch)).code;
   return code ? `https://www.instagram.com/p/${code}/` : null;
