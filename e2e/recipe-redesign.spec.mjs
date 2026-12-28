@@ -40,10 +40,12 @@ test('recipe: Start cooking is the big button, with Add to list beside it', asyn
 test('recipe: the batch control sits on the Ingredients heading', async ({ page }) => {
   await setUp(page, { recipes: [DIP] });
   await page.goto(`${ORIGIN}/recipe.html?id=59`);
-  const heading = await page.getByRole('heading', { name: 'Ingredients' }).boundingBox();
   const batch = page.getByRole('group', { name: 'Batch size' });
   await expect(batch).toContainText('1× batch');
   await expect(batch).toContainText('Serves 6');
+  // After the nutrition card has settled, which can move the heading.
+  await expect(page.locator('.recipe-nutrition .calc-btn')).toBeEnabled();
+  const heading = await page.getByRole('heading', { name: 'Ingredients' }).boundingBox();
   const box = await batch.boundingBox();
   expect(box.y).toBeLessThan(heading.y + heading.height);
   expect(box.y + box.height).toBeGreaterThan(heading.y);

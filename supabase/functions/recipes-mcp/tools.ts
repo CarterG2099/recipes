@@ -25,6 +25,12 @@ export interface Ctx {
    * match what the edit page saves.
    */
   readItems: (lines: string[]) => unknown[];
+  /**
+   * Works out a recipe's nutrition and saves it, as the site's Calculate does
+   * (the estimate-nutrition function, as this person). Resolves with what it
+   * saved, { pending: true } when it is still going, or { error }.
+   */
+  calculate?: (recipe: Row) => Promise<Row>;
   /** Where a recipe's photos are kept: stores one and gives its public address. */
   photos?: { store: (bytes: Uint8Array, type: string) => Promise<string> };
   /** For downloading photos; the global fetch unless a test gives one. */
@@ -357,6 +363,24 @@ export function rescaled(row: Row, servings: unknown): Row {
   return out;
 }
 
+/**
+ * After the ingredients are saved: work the nutrition out if the recipe has
+ * none now (a new recipe, or new lines, which clear the old numbers). What
+ * happened, for the result, or undefined when there was nothing to do.
+ */
+async function calculateAfterSave(ctx: Ctx, id: number): Promise<Row | undefined> {
+  if (!ctx.calculate) return undefined;
+  const [r] = await rows(ctx.db.from("recipes").select("id, title, ingredients, servings, servings_count, calories").eq("id", id).limit(1));
+  if (!r || r.calories != null || !(r.ingredients ?? []).length) return undefined;
+  const out = await ctx.calculate({
+    id: r.id, title: r.title, ingredients: r.ingredients,
+    servings_count: Number(r.servings_count) > 0 ? Number(r.servings_count) : servingsCount(r.servings),
+  });
+  if (out.pending) return { status: "being worked out; it will be on the recipe in a minute or two" };
+  if (out.error) return { status: `couldn't be worked out: ${out.error}` };
+  return { status: "worked out", ...out };
+}
+
 function recipeId(v: unknown): number {
   if (!Number.isInteger(v) || (v as number) <= 0) throw new Refusal("id must be a recipe's number, from search_recipes.");
   return v as number;
@@ -449,14 +473,15 @@ export const TOOLS: Tool[] = [
   {
     name: "create_recipe",
     title: "Add a recipe",
-    description: "Add a new recipe, as the signed-in person. Needs a title and normally ingredients and instructions. It is marked for review on the site. Only the site's editors can add recipes.",
+    description: "Add a new recipe, as the signed-in person. Needs a title and normally ingredients and instructions. It is marked for review on the site. Its nutrition is worked out from the ingredients, as the site's Calculate does, and its ingredients are priced over the next few minutes; the result says how the nutrition went. Only the site's editors can add recipes.",
     inputSchema: {
       type: "object",
       properties: recipeProps,
       required: ["title", "ingredients", "instructions"],
     },
     annotations: write,
-    async run(args, { db, me, readItems }) {
+    async run(args, ctx) {
+      const { db, me, readItems } = ctx;
       const row = {
         ingredients: [], instructions: [], tags: [],
         ...fields(args, { creating: true }),
@@ -470,26 +495,28 @@ export const TOOLS: Tool[] = [
         if (/row-level security/i.test(error.message)) throw new Refusal("Only the recipe site's editors can add recipes.");
         throw new Error(error.message);
       }
-      return { added: data, link: link(data.id) };
+      const nutrition = await calculateAfterSave(ctx, data.id);
+      return { added: data, ...(nutrition ? { nutrition } : {}), link: link(data.id) };
     },
   },
   {
     name: "update_recipe",
     title: "Change a recipe",
-    description: "Change a recipe's fields. Only the fields given change; lists (ingredients, instructions, tags) are replaced whole, so send the full new list. Changing ingredients marks it for review on the site and clears its nutrition, which is worked out again later (on the site, or by Plates); say so to the person. Changing servings (and not ingredients) shares the recipe's nutrition out over the new number of servings, so the per-serving numbers stay right; the result gives the new ones. Editors can change their own household's recipes; admins any.",
+    description: "Change a recipe's fields. Only the fields given change; lists (ingredients, instructions, tags) are replaced whole, so send the full new list. Changing ingredients marks it for review on the site and works its nutrition out again from the new lines; the result says how that went. Changing servings (and not ingredients) shares the recipe's nutrition out over the new number of servings, so the per-serving numbers stay right; the result gives the new ones. Editors can change their own household's recipes; admins any.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "integer" }, ...recipeProps },
       required: ["id"],
     },
     annotations: write,
-    async run(args, { db, readItems }) {
+    async run(args, ctx) {
+      const { db, readItems } = ctx;
       const id = recipeId(args.id);
       const patch = fields(args, { creating: false });
       if (!Object.keys(patch).length) throw new Refusal("Nothing to change: give at least one field.");
       if (patch.ingredients) {
-        // Read the new lines as the edit page would; the nutrition no longer
-        // matches until it is worked out again, so it is marked for review.
+        // Read the new lines as the edit page would. The database clears the
+        // old nutrition, which is worked out again below.
         patch.ingredient_items = readItems(patch.ingredients);
         patch.needs_review = true;
       } else if (patch.servings !== undefined) {
@@ -504,7 +531,7 @@ export const TOOLS: Tool[] = [
       }
       const nutrition = MACROS.some((m) => m in patch)
         ? { per_serving: Object.fromEntries(MACROS.filter((m) => m in patch).map((m) => [m, patch[m]])), servings_count: patch.servings_count }
-        : undefined;
+        : patch.ingredients ? await calculateAfterSave(ctx, id) : undefined;
       return { changed: Object.keys(patch).filter((k) => k !== "ingredient_items"), recipe: changed[0], ...(nutrition ? { nutrition } : {}), link: link(id) };
     },
   },
