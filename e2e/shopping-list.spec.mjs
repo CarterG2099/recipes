@@ -229,3 +229,17 @@ test('list: one tap still ticks a line; Escape leaves an edit unchanged', async 
   await expect(cheese.getByRole('checkbox')).toBeChecked();
   expect(calls.listWrites.some((w) => String(w.upsert?.item ?? '').startsWith('edit:'))).toBe(false);
 });
+
+test('list: an edit to something added by hand stays exactly as typed, notes and all', async ({ page }) => {
+  await setUp(page, { list: { recipes: [], items: [{ id: 5, item: 'extra:vital wheat gluten (winco)', name: 'Vital Wheat Gluten (winco)', checked: false }] } });
+  await page.goto(`${ORIGIN}/list.html`);
+  const gluten = line(page, 'Vital Wheat Gluten');
+  await gluten.locator('.list-name').dblclick();
+  const edit = page.getByLabel(/^Edit Vital Wheat Gluten/);
+  await expect(edit).toHaveValue('Vital Wheat Gluten (winco)');
+  await edit.fill('Vital Wheat Gluten (winco)?');
+  await edit.press('Enter');
+  await expect(gluten.locator('.list-name')).toHaveText('Vital Wheat Gluten (winco)?');
+  await page.reload();
+  await expect(gluten.locator('.list-name')).toHaveText('Vital Wheat Gluten (winco)?');
+});
