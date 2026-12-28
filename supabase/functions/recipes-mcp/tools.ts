@@ -310,6 +310,47 @@ async function setPhotos(args: Row, ctx: Ctx) {
   };
 }
 
+// ---- servings and nutrition ------------------------------------------------------
+
+export const MACROS = ["calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "sodium_mg"];
+/** Kept to the same places as the site (docs/js/nutrition.js) and Plates. */
+const PLACES: Row = { calories: 0, sodium_mg: 0, protein_g: 1, carbs_g: 1, fat_g: 1, fiber_g: 1 };
+
+/**
+ * How many servings free text like "4", "6-8" or "1 1/2" makes, as the site
+ * reads it (servingsCountFrom): the leading number, so a range takes the lower
+ * end. Null when it doesn't start with one ("a loaf").
+ */
+export function servingsCount(text: unknown): number | null {
+  if (text == null) return null;
+  const m = String(text).trim().match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)|^(\d+)\s*\/\s*(\d+)|^(\d+(?:[.,]\d+)?)/);
+  if (!m) return null;
+  const n = m[1] ? Number(m[1]) + Number(m[2]) / Number(m[3])
+    : m[4] ? Number(m[4]) / Number(m[5])
+    : Number(m[6].replace(",", "."));
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+/**
+ * The nutrition columns to change when a recipe's servings change and its
+ * ingredients don't: the whole recipe adds up the same, shared out over the
+ * new count. Empty when there is nothing to change.
+ */
+export function rescaled(row: Row, servings: unknown): Row {
+  const to = servingsCount(servings);
+  if (!to) return {};
+  const from = Number(row.servings_count) > 0 ? Number(row.servings_count) : servingsCount(row.servings);
+  if (from === to) return {};
+  const out: Row = { servings_count: to };
+  if (!from) return out;
+  for (const m of MACROS) {
+    if (row[m] == null) continue;
+    const scale = 10 ** PLACES[m];
+    out[m] = Math.round((Number(row[m]) * from / to) * scale) / scale;
+  }
+  return out;
+}
+
 function recipeId(v: unknown): number {
   if (!Number.isInteger(v) || (v as number) <= 0) throw new Refusal("id must be a recipe's number, from search_recipes.");
   return v as number;
@@ -430,7 +471,7 @@ export const TOOLS: Tool[] = [
   {
     name: "update_recipe",
     title: "Change a recipe",
-    description: "Change a recipe's fields. Only the fields given change; lists (ingredients, instructions, tags) are replaced whole, so send the full new list. Changing ingredients marks it for review on the site. Editors can change their own household's recipes; admins any.",
+    description: "Change a recipe's fields. Only the fields given change; lists (ingredients, instructions, tags) are replaced whole, so send the full new list. Changing ingredients marks it for review on the site. Changing servings (and not ingredients) shares the recipe's nutrition out over the new number of servings, so the per-serving numbers stay right; the result gives the new ones. Editors can change their own household's recipes; admins any.",
     inputSchema: {
       type: "object",
       properties: { id: { type: "integer" }, ...recipeProps },
@@ -446,13 +487,20 @@ export const TOOLS: Tool[] = [
         // rebuilds them when the recipe is next saved there.
         patch.ingredient_items = null;
         patch.needs_review = true;
+      } else if (patch.servings !== undefined) {
+        // Same food, cut into a different number of servings.
+        const [now] = await rows(db.from("recipes").select(["servings", "servings_count", ...MACROS].join(", ")).eq("id", id).limit(1));
+        if (now) Object.assign(patch, rescaled(now, patch.servings));
       }
       const changed = await rows(db.from("recipes").update(patch).eq("id", id).select("id, title"));
       if (!changed.length) {
         const [exists] = await rows(db.from("recipes").select("id").eq("id", id).limit(1));
         throw new Refusal(exists ? "You can't change that recipe: only editors can, and only their own household's." : `No recipe ${id}.`);
       }
-      return { changed: Object.keys(patch).filter((k) => k !== "ingredient_items"), recipe: changed[0], link: link(id) };
+      const nutrition = MACROS.some((m) => m in patch)
+        ? { per_serving: Object.fromEntries(MACROS.filter((m) => m in patch).map((m) => [m, patch[m]])), servings_count: patch.servings_count }
+        : undefined;
+      return { changed: Object.keys(patch).filter((k) => k !== "ingredient_items"), recipe: changed[0], ...(nutrition ? { nutrition } : {}), link: link(id) };
     },
   },
   {

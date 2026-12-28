@@ -506,3 +506,65 @@ test('photos: the same address twice is one photo', async () => {
   const { ctx } = photoWorld();
   assert.deepEqual((await run('set_recipe_photos', { id: 2, photos: [A, ` ${A} `, ''] }, ctx)).photos, [A]);
 });
+
+// ---- servings and nutrition -------------------------------------------------
+
+test('servings: changing them shares the nutrition out over the new count', async () => {
+  const { ctx, tables } = world();
+  Object.assign(tables.recipes.find((r) => r.id === 2), {
+    servings: '3', servings_count: 3, calories: 136, protein_g: 3.8, carbs_g: 11.6, fat_g: 9.8, fiber_g: 4.8, sodium_mg: 301,
+  });
+  const out = await run('update_recipe', { id: 2, servings: '6' }, ctx);
+  const r = tables.recipes.find((x) => x.id === 2);
+  assert.deepEqual(
+    { servings: r.servings, servings_count: r.servings_count, calories: r.calories, protein_g: r.protein_g, carbs_g: r.carbs_g, fat_g: r.fat_g, fiber_g: r.fiber_g, sodium_mg: r.sodium_mg },
+    { servings: '6', servings_count: 6, calories: 68, protein_g: 1.9, carbs_g: 5.8, fat_g: 4.9, fiber_g: 2.4, sodium_mg: 151 },
+  );
+  assert.deepEqual(out.nutrition, { per_serving: { calories: 68, protein_g: 1.9, carbs_g: 5.8, fat_g: 4.9, fiber_g: 2.4, sodium_mg: 151 }, servings_count: 6 });
+  // Back again, from the count it now has.
+  await run('update_recipe', { id: 2, servings: '3' }, ctx);
+  assert.equal(tables.recipes.find((x) => x.id === 2).calories, 136);
+});
+
+test('servings: the count comes from the text as the site reads it, and only known numbers change', async () => {
+  const { ctx, tables } = world();
+  const r = tables.recipes.find((x) => x.id === 2);
+  Object.assign(r, { servings: '4-6', servings_count: null, calories: 300, protein_g: null, carbs_g: null, fat_g: null, fiber_g: null, sodium_mg: null });
+  await run('update_recipe', { id: 2, servings: '8 servings' }, ctx);
+  assert.equal(r.servings_count, 8);
+  assert.equal(r.calories, 150, 'from 4, the lower end of 4-6');
+  assert.equal(r.protein_g, null);
+  // Same count in other words: nothing to share out.
+  assert.equal((await run('update_recipe', { id: 2, servings: '8' }, ctx)).nutrition, undefined);
+  assert.equal(r.calories, 150);
+  // No number to go by: left alone.
+  await run('update_recipe', { id: 2, servings: 'a loaf' }, ctx);
+  assert.equal(r.calories, 150);
+  assert.equal(r.servings_count, 8);
+  assert.deepEqual([tools.servingsCount('1 1/2'), tools.servingsCount('1/2'), tools.servingsCount('2,5'), tools.servingsCount('0')], [1.5, 0.5, 2.5, null]);
+});
+
+test('servings: with no nutrition yet only the count is kept; with new ingredients nothing is shared out', async () => {
+  const { ctx, tables } = world();
+  const r = tables.recipes.find((x) => x.id === 2);
+  Object.assign(r, { servings: '4', servings_count: null, calories: null });
+  const out = await run('update_recipe', { id: 2, servings: '2' }, ctx);
+  assert.equal(r.servings_count, 2);
+  assert.equal(out.nutrition, undefined);
+  Object.assign(r, { servings: '4', servings_count: 4, calories: 400 });
+  await run('update_recipe', { id: 2, servings: '8', ingredients: ['2 cups rice'] }, ctx);
+  assert.equal(r.calories, 400, 'the old numbers are for the old ingredients; the site works them out again');
+  assert.equal(r.needs_review, true);
+});
+
+test('servings: a count set on the site wins over the text; with no count to go from, the numbers are left', async () => {
+  const { ctx, tables } = world();
+  const r = tables.recipes.find((x) => x.id === 2);
+  Object.assign(r, { servings: '4-6', servings_count: 5, calories: 200 });
+  await run('update_recipe', { id: 2, servings: '10' }, ctx);
+  assert.equal(r.calories, 100, 'from the 5 set on the site, not the 4 in the text');
+  Object.assign(r, { servings: 'a loaf', servings_count: null, calories: 200 });
+  await run('update_recipe', { id: 2, servings: '10' }, ctx);
+  assert.equal(r.calories, 200);
+  assert.equal(r.servings_count, 10);
+});
