@@ -123,7 +123,7 @@
         </template>
         <template x-if="sec.store">
           <div class="list-store-add">
-            <button type="button" class="list-add-here" x-show="addTo !== sec.store" @click="openAdd(sec.store)" x-text="'+ Add to ' + sec.store"></button>
+            <button type="button" class="list-add-here" x-show="addTo !== sec.store" @click="openAdd(sec.store, $el.nextElementSibling.querySelector('input'))" x-text="'+ Add to ' + sec.store"></button>
             <form class="list-extra" x-show="addTo === sec.store" @submit.prevent="addExtra(sec.store)">
               <input class="input" x-model="addText" @blur="addText.trim() && addExtra(sec.store)" :placeholder="'Add something to ' + sec.store" :aria-label="'Add something to ' + sec.store">
               <button type="submit" class="btn-soft btn-soft--sm" :disabled="!addText.trim()">Add</button>

@@ -72,7 +72,10 @@ test('stores: each store has its own add box; the top box adds with no store', a
   const calls = await setUp(page, { recipes: [BARS], list: { ...ON, stores: ['Costco'], foods: [{ food: 'egg', store: 'Costco' }] } });
   await page.goto(`${ORIGIN}/list.html`);
   await page.getByRole('button', { name: '+ Add to Costco' }).click();
-  await page.getByLabel('Add something to Costco').fill('Paper towels');
+  // Ready to type straight away, with no tap on the box.
+  await expect(page.getByLabel('Add something to Costco')).toBeFocused();
+  await page.keyboard.type('Paper towels');
+  await expect(page.getByLabel('Add something to Costco')).toHaveValue('Paper towels');
   await store(page, 'Costco').getByRole('button', { name: 'Add', exact: true }).click();
   await expect(store(page, 'Costco')).toContainText('Paper towels');
   expect(calls.listWrites).toContainEqual({ table: 'foods', upsert: { food: 'extra:paper towels', store: 'Costco' } });
