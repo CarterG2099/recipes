@@ -1,10 +1,12 @@
-// tiktok-video — the full video link (/@name/video/123…) a TikTok short share
-// link stands for, so the recipe page can play the video: TikTok's player needs
-// the video's number, short links don't carry it, and a browser can't follow
-// them to TikTok itself. Callable with the public anon key because anyone can view a
-// recipe; it answers only for TikTok short links and returns only the link,
-// so it can't be used to fetch anything else.
+// tiktok-video — the full video link a short share link stands for, so the
+// recipe page can play the video: TikTok's and Instagram's players need the
+// video's number or code, their share links don't carry it, and a browser
+// can't follow them to the site itself. TikTok short links give
+// /@name/video/123…, Instagram /share/… links give /p/CODE/. Callable with the
+// public anon key because anyone can view a recipe; it answers only for those
+// share links and returns only the link, so it can't be used to fetch anything else.
 import { isShortTikTok, videoFromShortLink } from "../import-url/tiktok.js";
+import { isInstagramShare, postFromShareLink } from "../import-url/social.js";
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -22,8 +24,10 @@ Deno.serve(async (req) => {
   try {
     url = String((await req.json()).url ?? "");
   } catch (_) { /* falls through to the check */ }
-  if (!isShortTikTok(url)) return json({ error: "Only TikTok short links" }, 400);
-  const video = await videoFromShortLink(url);
+  const video = isShortTikTok(url) ? await videoFromShortLink(url)
+    : isInstagramShare(url) ? await postFromShareLink(url)
+    : undefined;
+  if (video === undefined) return json({ error: "Only TikTok short links and Instagram share links" }, 400);
   console.error("tiktok-video", url, video ?? "not found");
   return json({ video });
 });

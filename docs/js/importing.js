@@ -74,7 +74,10 @@ export function videoEmbed(sourceUrl) {
     return short ? { site: 'TikTok', src: null, short: u.href } : null;
   }
   if (on('instagram.com')) {
-    const code = u.pathname.match(/^\/(?:[^/]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/)?.[1];
+    // A share link names no post (/share/reel/X's X isn't the post's code); its
+    // post is looked up like a TikTok short link.
+    if (/^\/share\/(?:(?:p|reels?)\/)?[A-Za-z0-9_-]+\/?$/.test(u.pathname)) return { site: 'Instagram', src: null, short: u.href };
+    const code = u.pathname.match(/^\/(?:(?!share\/)[^/]+\/)?(?:p|reels?|tv)\/([A-Za-z0-9_-]+)/)?.[1];
     return code ? { site: 'Instagram', src: `https://www.instagram.com/p/${code}/embed/` } : null;
   }
   return null;
@@ -112,13 +115,14 @@ export function linkErrorMessage(detail) {
 
 /**
  * The player address for a recipe's source video (see videoEmbed), or null
- * when a short link's video can't be found. A TikTok short link's full link is
- * looked up first (lookUp: the tiktok-video function); the answer must itself
- * be a full video link, so nothing else can end up in the player.
+ * when a short link's video can't be found. A TikTok short link's or Instagram
+ * share link's full link is looked up first (lookUp: the tiktok-video
+ * function); the answer must itself be a full video link of the same site, so
+ * nothing else can end up in the player.
  */
 export async function playerFor(video, lookUp) {
   if (!video) return null;
   if (video.src) return video.src;
-  const found = await lookUp(video.short);
-  return videoEmbed(found?.video)?.src ?? null;
+  const found = videoEmbed((await lookUp(video.short))?.video);
+  return found?.site === video.site ? found.src : null;
 }

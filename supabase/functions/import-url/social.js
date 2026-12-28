@@ -117,6 +117,37 @@ export async function askAsImporter(url, fetch) {
   return { code, caption, author };
 }
 
+/** An Instagram share link (/share/…, /share/reel/…), which doesn't name its post. */
+export function isInstagramShare(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch (_) {
+    return false;
+  }
+  return u.protocol === "https:" && /^(?:www\.|m\.)?instagram\.com$/i.test(u.hostname) &&
+    /^\/share\/(?:(?:p|reels?)\/)?[A-Za-z0-9_-]+\/?$/.test(u.pathname);
+}
+
+/**
+ * The post a share link stands for, as https://www.instagram.com/p/CODE/, or
+ * null: where it forwards a browser, else the post its page names, else what
+ * it tells a link previewer (askAsImporter). For playing its video on the
+ * recipe page (the tiktok-video function), since Instagram's player needs the code.
+ */
+export async function postFromShareLink(url, { fetch = globalThis.fetch } = {}) {
+  if (!isInstagramShare(url)) return null;
+  let code = null;
+  try {
+    const r = await fetch(url, { headers: BROWSER_HEADERS, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    // Still at a share link isn't a post (/share/reel/X's X is the share's own code).
+    const landed = isInstagramShare(r.url) ? "" : r.url;
+    code = instagramCode(landed) || (r.ok ? instagramCodeInPage(await r.text())?.code ?? null : null);
+  } catch (_) { /* Instagram didn't answer; ask as a previewer instead */ }
+  if (!code) code = (await askAsImporter(url, fetch)).code;
+  return code ? `https://www.instagram.com/p/${code}/` : null;
+}
+
 export const embedUrl = (code) => `https://www.instagram.com/p/${code}/embed/captioned/`;
 
 /** The caption and account from an Instagram embed page, or an empty caption. */
