@@ -341,6 +341,53 @@ drop trigger if exists recipes_clear_stale_nutrition on public.recipes;
 create trigger recipes_clear_stale_nutrition before update of ingredients on public.recipes
   for each row execute function public.recipes_clear_stale_nutrition();
 
+-- The rest of the label, per serving, from Calculate when Plates' add-up
+-- (measures.js workOut) worked out every line: serving_grams one serving's raw
+-- weight in grams, label_nutrients the figures past the six above
+-- (saturated_fat_g, sugars_g, calcium_mg...; a figure is null when a line's
+-- food didn't report it). Both null when the AI estimated any line.
+alter table public.recipes add column if not exists serving_grams numeric;
+alter table public.recipes add column if not exists label_nutrients jsonb;
+alter table public.recipes drop constraint if exists recipes_label_nutrients_check;
+alter table public.recipes add constraint recipes_label_nutrients_check
+  check (label_nutrients is null or jsonb_typeof(label_nutrients) = 'object');
+
+-- Kept true whoever saves (the site, the connector, Plates), unless the same
+-- update gives new ones: new ingredients make them wrong, so they go; new
+-- servings alone share the same food out differently, so they are scaled, as
+-- the connector scales the nutrition.
+create or replace function public.recipes_keep_serving_label()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  ratio numeric;
+begin
+  if new.serving_grams is distinct from old.serving_grams
+     or new.label_nutrients is distinct from old.label_nutrients then
+    return new;
+  end if;
+  if new.ingredients is distinct from old.ingredients then
+    new.serving_grams := null;
+    new.label_nutrients := null;
+  elsif new.servings_count is distinct from old.servings_count then
+    ratio := case when old.servings_count > 0 and new.servings_count > 0
+      then old.servings_count / new.servings_count end;
+    new.serving_grams := round(old.serving_grams * ratio);
+    new.label_nutrients := case when ratio is not null then
+      (select jsonb_object_agg(key, case when jsonb_typeof(value) = 'number'
+                                         then to_jsonb(round((value::text)::numeric * ratio, 1))
+                                         else value end)
+       from jsonb_each(old.label_nutrients)) end;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists recipes_keep_serving_label on public.recipes;
+create trigger recipes_keep_serving_label before update of ingredients, servings_count on public.recipes
+  for each row execute function public.recipes_keep_serving_label();
+
 -- ── Prices and receipts ────────────────────────────────────────────────────
 -- Grocery prices for costing recipes, kept per "price book": a household
 -- shares one ('household:<label>'), someone without a household has their own

@@ -21,15 +21,23 @@ const { calculating, CALC_WAIT_MS } = await import('../docs/js/offline.js');
 
 const NOW = new Date('2026-12-04T12:00:00Z');
 const PER = { calories: 452.3, protein_g: 41.1, carbs_g: 30, fat_g: 12.9, fiber_g: null, sodium_mg: 610.5 };
-const DRAFT = { servings_count: 6, per_serving: PER, ingredients: [], totals: {} };
+const LABEL = { saturated_fat_g: 3.2, sugars_g: null, calcium_mg: 120 };
+const DRAFT = { servings_count: 6, per_serving: PER, serving_grams: 340, label_nutrients: LABEL, ingredients: [], totals: {} };
 const SAVED_COLUMNS = {
-  servings_count: 6, ...PER, nutrition_source: 'gemini', nutrition_updated_at: '2026-12-04T12:00:00.000Z',
+  servings_count: 6, ...PER, serving_grams: 340, label_nutrients: LABEL,
+  nutrition_source: 'gemini', nutrition_updated_at: '2026-12-04T12:00:00.000Z',
 };
 
 // ---- the server's save -------------------------------------------------------
 
 test('estimateColumns: per-serving numbers saved as the estimator\'s', () => {
   assert.deepEqual(estimateColumns(DRAFT, NOW), SAVED_COLUMNS);
+});
+
+test('estimateColumns: no serving weight or rest of the label saves them as unknown', () => {
+  const out = estimateColumns({ servings_count: 6, per_serving: PER }, NOW);
+  assert.equal(out.serving_grams, null);
+  assert.equal(out.label_nutrients, null);
 });
 
 test('estimateColumns: nothing to save without per-serving numbers', () => {

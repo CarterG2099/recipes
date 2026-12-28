@@ -30,9 +30,9 @@ import { ingredientLookup, referenceLoader, workOut } from "./lookup.js";
 // Plates' measures.js. The recipe page loads it from plates.cartergividen.com,
 // but Supabase won't bundle an import from there, so this takes the same file
 // from Plates' repo through jsDelivr, pinned to the commit plates.cartergividen.com
-// serves (they were byte-for-byte the same on 2026-12-04). Move the pin, and
+// serves (they were byte-for-byte the same on 2026-12-28). Move the pin, and
 // redeploy, when Plates changes it.
-import * as measures from "https://cdn.jsdelivr.net/gh/CarterG2099/plates@fc902f3fcc36249b30e74af23d90e54d3bf32893/docs/js/measures.js";
+import * as measures from "https://cdn.jsdelivr.net/gh/CarterG2099/plates@aa2adc9c5a2795409c920c7fbf56efeaf11e4814/docs/js/measures.js";
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 
@@ -237,6 +237,8 @@ async function addUp(
   return reply({
     servings_count: servingsCount,
     per_serving: worked.perServing,
+    serving_grams: worked.servingGrams,
+    label_nutrients: worked.label,
     source: worked.source,
     lines: worked.lines,
   });

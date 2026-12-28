@@ -6,7 +6,7 @@
 
 import { supabase } from '../supabase.js';
 import { fmtFrac, transform, convertTemps, segmentStep, fmtClock, nextUnitSystem, fmtMinutes, splitAmount, swipeDirection } from '../cooking.js';
-import { nutritionLine, hasNutrition, calculateNutrition, waitForSaved, CALC_COLUMNS, macroSplit } from '../nutrition.js';
+import { nutritionLine, hasNutrition, calculateNutrition, waitForSaved, CALC_COLUMNS, macroSplit, nutritionLabel } from '../nutrition.js';
 import { canEditRecipe } from '../access.js';
 import { tagSheet } from '../tag-sheet.js';
 import * as plates from '../plates-cook.js';
@@ -114,6 +114,8 @@ window.recipePage = function recipePage() {
     get nutritionLine() { return nutritionLine(this.recipe); },
     /** Calories and each macro's grams and share, as on the browse list; null without all three macros. */
     get macros() { return macroSplit(this.recipe); },
+    /** The Nutrition Facts label under the macro bar: serving size, calories, each known row. */
+    get label() { return nutritionLabel(this.recipe); },
     fmtMinutes,
     get nutritionNote() {
       const r = this.recipe;
@@ -184,7 +186,7 @@ window.recipePage = function recipePage() {
         prep_time_minutes: r.prep_time_minutes, cook_time_minutes: r.cook_time_minutes, servings: r.servings,
         tags: r.tags, source_url: r.source_url, image_urls: r.image_urls, notes: r.notes,
         servings_count: r.servings_count, calories: r.calories, protein_g: r.protein_g, carbs_g: r.carbs_g,
-        fat_g: r.fat_g, fiber_g: r.fiber_g, sodium_mg: r.sodium_mg, nutrition_source: r.nutrition_source,
+        fat_g: r.fat_g, fiber_g: r.fiber_g, sodium_mg: r.sodium_mg, serving_grams: r.serving_grams, label_nutrients: r.label_nutrients ?? null, nutrition_source: r.nutrition_source,
         is_favorite: false,
         created_by: me,
       };

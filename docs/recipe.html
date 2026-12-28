@@ -124,7 +124,32 @@
                 </div>
               </div>
             </template>
-            <p class="facts-small" x-show="recipe?.sodium_mg" x-text="`Sodium ${Math.round(recipe?.sodium_mg)} mg a serving`"></p>
+            <div class="nutrition-label" aria-label="Nutrition Facts">
+              <div class="nf-title">Nutrition Facts</div>
+              <div class="nf-serving" x-show="label.serving">
+                <span>Serving size</span>
+                <span x-text="label.serving"></span>
+              </div>
+              <div class="nf-calories" x-show="label.calories != null">
+                <span>Calories</span><b x-text="label.calories"></b>
+              </div>
+              <div class="nf-dv">% Daily Value*</div>
+              <template x-for="r in label.rows" :key="r.key">
+                <div class="nf-row" :class="[`nf-in-${r.indent}`, r.bold && 'is-major']">
+                  <span class="nf-name"><span x-text="r.name"></span><span class="nf-amount" x-text="r.amount"></span></span>
+                  <span class="nf-pct" x-text="r.percent === null ? '' : `${r.percent}%`"></span>
+                </div>
+              </template>
+              <div class="nf-rule" x-show="label.micros.length"></div>
+              <template x-for="r in label.micros" :key="r.key">
+                <div class="nf-row">
+                  <span class="nf-name"><span x-text="r.name"></span><span class="nf-amount" x-text="r.amount"></span></span>
+                  <span class="nf-pct" x-text="r.percent === null ? '' : `${r.percent}%`"></span>
+                </div>
+              </template>
+              <p class="nf-note">* Percent Daily Values are based on a 2,000 calorie diet.
+                <span class="nf-sugar-note" x-show="label.rows.some((r) => r.key === 'added_sugars_g')">Added sugars count only what store products list; a sweetened ingredient matched to a plain food counts as none.</span></p>
+            </div>
           </div>
           <div class="row-calc fold-head" x-show="!hasNutrition">
           <button type="button" class="calc-btn" @click="calcNutrition()" :disabled="calculatingNutrition">

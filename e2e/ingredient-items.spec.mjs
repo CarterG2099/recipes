@@ -145,6 +145,39 @@ test('edit: Re-estimate works out the unsaved lines the way Calculate does, and 
   expect(calls.updates[0].body).toMatchObject({ calories: 637, fat_g: 16.4, sodium_mg: 734, nutrition_source: 'lookup' });
 });
 
+test('edit: Re-estimate\'s serving weight and rest of the label are saved with its numbers', async ({ page }) => {
+  const COCONUT = {
+    ...SAVED, id: 71, title: 'Coconut Lime Chicken', servings: '4', servings_count: 4,
+    ingredients: ['4 chicken breasts', '3 tbsp butter'], ingredient_items: null,
+    calories: 675, protein_g: 56.6, carbs_g: 61.9, fat_g: 20.7, fiber_g: 1.8, sodium_mg: 768, nutrition_source: 'lookup',
+    serving_grams: 300, label_nutrients: { saturated_fat_g: 9 },
+  };
+  const label_nutrients = { saturated_fat_g: 6.1, cholesterol_mg: 150, sugars_g: null };
+  const calls = await setUp(page, {
+    recipes: [COCONUT],
+    estimate: { servings_count: 4, source: 'ingredients', lines: [], serving_grams: 288, label_nutrients,
+      per_serving: { calories: 637, protein_g: 56.6, carbs_g: 61.9, fat_g: 16.4, fiber_g: 1.8, sodium_mg: 734 } },
+  });
+  await page.goto(`${ORIGIN}/edit.html?id=71`);
+  await box(page, 1).fill('1.5 tbsp butter');
+  await page.getByRole('button', { name: '↻ Re-estimate' }).click();
+  await expect.poll(() => calls.estimates.length).toBe(1);
+  await expect(page.locator('.form-group').filter({ has: page.locator('.form-label', { hasText: /^Calories$/ }) }).locator('input')).toHaveValue('637');
+  await saveButton(page).click();
+  await expect.poll(() => calls.updates.length).toBe(1);
+  expect(calls.updates[0].body).toMatchObject({ calories: 637, serving_grams: 288, label_nutrients });
+});
+
+test('edit: a save that doesn\'t touch the nutrition sends the serving weight and label back as loaded', async ({ page }) => {
+  const label_nutrients = { saturated_fat_g: 9 };
+  const calls = await setUp(page, { recipes: [{ ...RECIPE, calories: 300, protein_g: 20, carbs_g: 10, fat_g: 5, servings_count: 4, serving_grams: 300, label_nutrients }] });
+  await page.goto(`${ORIGIN}/edit.html?id=31`);
+  await expect(box(page, 1)).toHaveValue(LINES[1]);
+  await saveButton(page).click();
+  await expect.poll(() => calls.updates.length).toBe(1);
+  expect(calls.updates[0].body).toMatchObject({ serving_grams: 300, label_nutrients });
+});
+
 test('edit: with no numbers yet the button still says Estimate from ingredients', async ({ page }) => {
   await setUp(page, { recipes: [{ ...RECIPE, calories: null, protein_g: null, carbs_g: null, fat_g: null }] });
   await page.goto(`${ORIGIN}/edit.html?id=31`);

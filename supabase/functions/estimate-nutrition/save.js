@@ -9,6 +9,10 @@ export function estimateColumns(draft, now = new Date()) {
   if (!per) return null;
   const out = { servings_count: draft.servings_count ?? null };
   for (const m of MACROS) out[m] = per[m] ?? null;
+  // One serving's weight, when every line's weight was known; else unknown.
+  out.serving_grams = draft.serving_grams ?? null;
+  // The rest of the label (saturated fat, sugars, vitamins...), on the same terms.
+  out.label_nutrients = draft.label_nutrients ?? null;
   // Worked out from the ingredients ('ingredients' or 'lookup'), else the AI's.
   out.nutrition_source = draft.source ?? "gemini";
   out.nutrition_updated_at = now.toISOString();

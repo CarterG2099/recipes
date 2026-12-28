@@ -112,7 +112,7 @@ export function nutritionLine(row) {
 //   sleep(ms), now(), every (ms between looks), waitMs (how long to look).
 
 /** The columns Calculate fills, as read back from a recipe row. */
-export const CALC_COLUMNS = ['servings_count', ...MACROS, 'nutrition_source', 'nutrition_updated_at'];
+export const CALC_COLUMNS = ['servings_count', ...MACROS, 'serving_grams', 'label_nutrients', 'nutrition_source', 'nutrition_updated_at'];
 
 const SERVINGS_MESSAGE = "Couldn't tell how many servings it makes — add that in Edit, then try again.";
 const FAILED_MESSAGE = "Couldn't calculate it just now. Try again in a moment.";
@@ -210,5 +210,74 @@ export function macroSplit(row) {
     protein: { g: Math.round(p), pct: pct(p * 4) },
     carbs: { g: Math.round(c), pct: pct(c * 4) },
     fat: { g: Math.round(f), pct: pct(f * 9) },
+  };
+}
+
+// ---- the Nutrition Facts label ----------------------------------------------
+// In a label's order, with the FDA daily values Plates' food.js LABEL_ROWS and
+// LABEL_MICROS use, so the two apps' labels read the same. The six stored
+// columns come from the recipe row; the rest from label_nutrients, which
+// Calculate fills when Plates' add-up worked out every line. Only rows with a
+// number print, so a recipe with just the six still gets a real, short label.
+export const LABEL_ROWS = [
+  { key: 'fat_g',           name: 'Total Fat',          unit: 'g',  dv: 78,   indent: 0, bold: true },
+  { key: 'saturated_fat_g', name: 'Saturated Fat',      unit: 'g',  dv: 20,   indent: 1 },
+  { key: 'trans_fat_g',     name: 'Trans Fat',          unit: 'g',  dv: null, indent: 1 },
+  { key: 'cholesterol_mg',  name: 'Cholesterol',        unit: 'mg', dv: 300,  indent: 0, bold: true },
+  { key: 'sodium_mg',       name: 'Sodium',             unit: 'mg', dv: 2300, indent: 0, bold: true },
+  { key: 'carbs_g',         name: 'Total Carbohydrate', unit: 'g',  dv: 275,  indent: 0, bold: true },
+  { key: 'fiber_g',         name: 'Dietary Fiber',      unit: 'g',  dv: 28,   indent: 1 },
+  { key: 'sugars_g',        name: 'Total Sugars',       unit: 'g',  dv: null, indent: 1 },
+  { key: 'added_sugars_g',  name: 'Added Sugars',       unit: 'g',  dv: 50,   indent: 2 },
+  { key: 'protein_g',       name: 'Protein',            unit: 'g',  dv: null, indent: 0, bold: true },
+];
+export const LABEL_MICROS = [
+  { key: 'vitamin_d_mcg',   name: 'Vitamin D',   unit: 'mcg', dv: 20 },
+  { key: 'calcium_mg',      name: 'Calcium',     unit: 'mg',  dv: 1300 },
+  { key: 'iron_mg',         name: 'Iron',        unit: 'mg',  dv: 18 },
+  { key: 'potassium_mg',    name: 'Potassium',   unit: 'mg',  dv: 4700 },
+  { key: 'vitamin_a_mcg',   name: 'Vitamin A',   unit: 'mcg', dv: 900 },
+  { key: 'vitamin_c_mg',    name: 'Vitamin C',   unit: 'mg',  dv: 90 },
+  { key: 'vitamin_b12_mcg', name: 'Vitamin B12', unit: 'mcg', dv: 2.4 },
+  { key: 'magnesium_mg',    name: 'Magnesium',   unit: 'mg',  dv: 420 },
+  { key: 'zinc_mg',         name: 'Zinc',        unit: 'mg',  dv: 11 },
+];
+
+const known = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+
+/**
+ * "1/6 of the recipe (about 55 g)": one serving, and its weight when the
+ * ingredients' weights gave one. Null without a servings count.
+ */
+export function servingSize(row) {
+  const n = Number(row?.servings_count);
+  if (!(n > 0)) return null;
+  const part = Number.isInteger(n) ? (n === 1 ? 'The whole recipe' : `1/${n} of the recipe`) : `1 of ${n} servings`;
+  const g = Number(row?.serving_grams);
+  return known(row?.serving_grams) && g > 0 ? `${part} (about ${Math.round(g)} g)` : part;
+}
+
+function printed(defs, figures) {
+  return defs.filter((r) => known(figures[r.key])).map((r) => {
+    const value = Number(figures[r.key]);
+    return {
+      ...r,
+      amount: `${Math.round(value * 10) / 10}${r.unit}`,
+      percent: r.dv ? Math.round((value / r.dv) * 100) : null,
+    };
+  });
+}
+
+/** The label for a recipe row: { serving, calories, rows, micros }, only what it has numbers for. */
+export function nutritionLabel(row) {
+  const extra = row?.label_nutrients && typeof row.label_nutrients === 'object' ? row.label_nutrients : {};
+  // The stored columns win over anything of the same name in label_nutrients.
+  const figures = { ...extra };
+  for (const m of MACROS) figures[m] = row?.[m];
+  return {
+    serving: servingSize(row),
+    calories: known(row?.calories) ? Math.round(Number(row.calories)) : null,
+    rows: printed(LABEL_ROWS, figures),
+    micros: printed(LABEL_MICROS, figures),
   };
 }

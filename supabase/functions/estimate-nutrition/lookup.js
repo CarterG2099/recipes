@@ -127,5 +127,13 @@ export async function workOut(recipe, servings, deps) {
     return { i: l.i, text: text(l), how: l.source, grams: l.grams, match: l.match ?? null };
   });
   const source = !rest.length ? "ingredients" : rest.length === counted.length ? "gemini" : "lookup";
-  return { perServing, source, lines };
+  // The rest of a label and one serving's weight come from Plates' add-up only
+  // when it worked out every line; the AI gives neither, so with any line left
+  // to it they are unknown rather than short.
+  const all = rest.length ? null : w;
+  return {
+    perServing, source, lines,
+    label: all?.labelPerServing ?? null,
+    servingGrams: all?.gramsPerServing ?? null,
+  };
 }
