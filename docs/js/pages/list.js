@@ -309,7 +309,13 @@ window.listPage = function listPage() {
       if (a.error || b.error) { Object.assign(this, before); this.renames = Object.fromEntries(this.stores.map((s) => [s, s])); this.fail(a.error || b.error); return; }
       if (undoable) this.done(`Renamed ${name} to ${to}`, () => this.renameStore(to, name, false));
     },
-    openAdd(store) { this.addTo = store; this.addText = ''; },
+    // Focused straight away, still inside the tap, so a phone opens its
+    // keyboard for typing without a second tap on the box.
+    openAdd(store, input) {
+      this.addTo = store;
+      this.addText = '';
+      this.$nextTick(() => input?.focus());
+    },
 
     // ── a double tap edits a line, on this list only ──
     // The two taps tick it and untick it, so it's left as it was.
