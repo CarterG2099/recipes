@@ -89,6 +89,10 @@ test('instagramCode: the post code from post, reel and tv links and the log-in p
   assert.equal(instagramCode('https://www.instagram.com/raecooks/reel/C1abc/'), 'C1abc');
   assert.equal(instagramCode('https://instagram.com/tv/Bq1/'), 'Bq1');
   assert.equal(instagramCode('https://www.instagram.com/share/GqGiJSzHh'), null);
+  // A share link's own code isn't the post's.
+  assert.equal(instagramCode('https://www.instagram.com/share/reel/BAm3xYz9/'), null);
+  assert.equal(instagramCode('https://www.instagram.com/share/p/BAm3xYz9/'), null);
+  assert.equal(instagramCode('https://www.instagram.com/accounts/login/?next=%2Fshare%2Freel%2FBAm3xYz9%2F'), null);
   assert.equal(instagramCode('https://www.instagram.com/accounts/login/?next=%2Freel%2FC1abc%2F%3Figsh%3Dx'), 'C1abc');
   assert.equal(instagramCode('https://www.instagram.com/accounts/login/?next=%2Fraecooks%2F'), null);
 });
@@ -144,6 +148,19 @@ test('readMetaPost: a share link answered with the app shell is read via the cod
   assert.equal(r.status, 200);
   assert.equal(r.body.source_url, 'https://www.instagram.com/p/C1abcDEF/');
   assert.equal(r.body.description, 'From raecooks on Instagram.');
+});
+
+test('readMetaPost: a /share/reel/ link reads the post its page names, not the share\'s own code', async () => {
+  const SHARE = 'https://www.instagram.com/share/reel/BAm3xYz9/';
+  const fetch = fakeFetch([
+    [(u) => u === SHARE, () => reply(200, SHELL('<link rel="canonical" href="https://www.instagram.com/reel/C1abcDEF/">'), { url: SHARE })],
+    [(u) => u === embedUrl('C1abcDEF'), () => reply(200, EMBED)],
+    [isGemini, () => gemini(DRAFT)],
+  ]);
+  const r = await readMetaPost(SHARE, { apiKey: 'k', models: ['a'], fetch });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.source_url, 'https://www.instagram.com/p/C1abcDEF/');
+  assert.ok(!fetch.calls.some((c) => c.url.includes('BAm3xYz9') && c.url !== SHARE), 'never asked for the share code as a post');
 });
 
 const SHARE_LINK = 'https://www.instagram.com/share/F-tGpKtvk';
