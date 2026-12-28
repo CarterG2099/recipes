@@ -648,7 +648,8 @@ window.editPage = function editPage() {
         source_url: this.form.source_url.trim() || null,
         image_urls: this.form.image_urls,
         notes: this.form.notes.trim() || null,
-        tags: this.form.tagsText.split(',').map(t => t.trim()).filter(Boolean),
+        // Lower case as the database keeps them, so the form shows what's saved.
+        tags: [...new Set(this.form.tagsText.split(',').map(t => t.trim().toLowerCase()).filter(Boolean))],
         ingredients: this.form.ingredients.map(s => s.trim()).filter(Boolean),
         instructions: this.form.instructions.map(s => s.trim()).filter(Boolean),
         // Saving from this form is the review a bulk-added recipe was waiting for.
