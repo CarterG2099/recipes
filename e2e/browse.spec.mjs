@@ -137,6 +137,11 @@ test('browse: potential recipes are hidden, with a note that shows them', async 
   await page.locator('.tag-chip', { hasText: 'potential' }).click();
   await expect(titles(page)).toHaveCount(2);
   await expect(page.locator('.potential-note')).toBeVisible();
+
+  // A search finds them without the tag, and the note goes.
+  await page.getByLabel('Search recipes').fill('soup');
+  await expect(titles(page)).toHaveText(['Trying This Soup']);
+  await expect(page.locator('.potential-note')).toBeHidden();
 });
 
 test('browse: tags fold away behind a Tags button; Mine, Others and Favorites stay out', async ({ page }) => {

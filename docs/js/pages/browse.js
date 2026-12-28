@@ -8,7 +8,7 @@
 import { supabase } from '../supabase.js';
 import { savedRecipes, saveRecipes, isOffline, calculating } from '../offline.js';
 import {
-  filterRecipes, filterByOwner, collectTags, TOTAL_TIME_CHOICES, PREP_TIME_CHOICES, PROTEIN_CHOICES,
+  filterRecipes, filterByOwner, parseSearch, collectTags, TOTAL_TIME_CHOICES, PREP_TIME_CHOICES, PROTEIN_CHOICES,
   CALORIE_CHOICES, PLANT_CHOICES, SORT_CHOICES, isPotential, fmtMinutes, searchHint, canMake, commonFoods,
 } from '../cooking.js';
 import { macroSplit, hasNutrition, calculateNutrition, waitForSaved, CALC_COLUMNS } from '../nutrition.js';
@@ -171,6 +171,7 @@ window.browsePage = function browsePage() {
     /** How many "potential" recipes the list is hiding right now (0 once that tag is picked). */
     get potentialHidden() {
       if (this.activeTags.some((t) => t.toLowerCase() === 'potential')) return 0;
+      if (parseSearch(this.search).include.length) return 0;   // a search shows them
       const { owner, mine } = this.ownerFilter;
       return filterByOwner(this.all, owner, mine).filter(isPotential).length;
     },

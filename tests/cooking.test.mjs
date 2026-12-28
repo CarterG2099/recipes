@@ -476,6 +476,9 @@ test('filterRecipes: potential recipes are hidden until the potential tag is pic
   assert.deepEqual(titlesOf(filterRecipes(list, { hidePotential: true, activeTags: ['potential'] })), ['Trying']);
   assert.deepEqual(titlesOf(filterRecipes(list, { hidePotential: true, activeTags: ['Potential'] })), ['Also trying']);
   assert.equal(filterRecipes(list, {}).length, 3);   // off unless asked for
+  // A search finds them too; leaving words out alone doesn't.
+  assert.deepEqual(titlesOf(filterRecipes(list, { hidePotential: true, search: 'trying' })), ['Trying', 'Also trying']);
+  assert.deepEqual(titlesOf(filterRecipes(list, { hidePotential: true, search: '-mushroom' })), ['Keeper']);
 });
 
 test('filterRecipes: multi-tag is AND (must match all)', () => {
