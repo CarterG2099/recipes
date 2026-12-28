@@ -61,6 +61,13 @@ test('bulk: pasted links become one recipe each, then all are read and saved as 
     ],
   });
   expect(calls.inserts[1]).toMatchObject({ title: 'Cookies', source_url: LINK2, needs_review: true });
+  // Each is worked out as it's saved, as Calculate does, and marked so its page shows it coming.
+  await expect.poll(() => calls.estimates.length).toBe(2);
+  expect(calls.estimates).toEqual([
+    { recipe_id: 99, save: true, title: 'Meringues', ingredients: DRAFT.ingredients, servings_count: null },
+    { recipe_id: 100, save: true, title: 'Cookies', ingredients: DRAFT.ingredients, servings_count: null },
+  ]);
+  expect(Object.keys(await page.evaluate(() => JSON.parse(localStorage.getItem('recipes:calculating') || '{}')))).toEqual(['99', '100']);
 
   await expect(rows(page).first()).toContainText('Meringues');
   await expect(rows(page).first().getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/edit.html?id=99');
@@ -202,4 +209,15 @@ test('bulk: one screenshot on its own is still one recipe', async ({ page }) => 
   await filePick(page).setInputFiles([SHOT(1), IMG]);
   await expect(rows(page)).toHaveCount(2);
   await expect(addButton(page)).toHaveText('Add 2 recipes');
+});
+
+test('bulk: a saved recipe with no lines is not worked out', async ({ page }) => {
+  const calls = await setUp(page, { draft: { ...DRAFT, ingredients: [] } });
+  await open(page);
+  await linksBox(page).fill(LINK);
+  await page.getByRole('button', { name: 'Add links' }).click();
+  await addButton(page).click();
+  await expect(page.locator('.bulk-status.saved:visible')).toHaveCount(1);
+  await page.waitForTimeout(300);
+  expect(calls.estimates).toEqual([]);
 });

@@ -136,6 +136,21 @@ window.recipePage = function recipePage() {
       this.calcError = '';
       this._calcDone(await calculateNutrition(this.recipe, calcDeps));
     },
+    /**
+     * A recipe you may change that has no numbers (just added, or its
+     * ingredients changed, which clears them) is worked out without pressing
+     * Calculate. Once per version of the recipe, so one that can't be worked
+     * out isn't tried again on every visit; Calculate is still there for that.
+     */
+    async _autoCalc() {
+      const auth = window.Alpine?.store('auth');
+      for (let i = 0; auth && !auth.ready && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
+      if (!this.canCalc || this.recipe.nutrition_source === 'manual') return;
+      const key = `recipes:autocalc:${this.recipe.id}`;
+      if (localStorage.getItem(key) === String(this.recipe.updated_at)) return;
+      localStorage.setItem(key, String(this.recipe.updated_at));
+      await this.calcNutrition();
+    },
     _calcDone(out) {
       if (out.update) {
         Object.assign(this.recipe, out.update);
@@ -580,6 +595,8 @@ window.recipePage = function recipePage() {
       if (this.recipe && !hasNutrition(this.recipe) && calculating.since(this.recipe.id) != null) {
         this.calculatingNutrition = true;
         waitForSaved(this.recipe.id, calcDeps).then((out) => this._calcDone(out));
+      } else if (this.recipe && data) {
+        this._autoCalc();
       }
       if (this.recipe) await this._platesInit();
     },

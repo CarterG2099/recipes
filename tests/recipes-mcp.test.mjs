@@ -9,6 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeDb } from './helpers/fake-postgrest.mjs';
+import { itemsForSave } from '../docs/js/ingredients.js';
 
 const tools = await import('../supabase/functions/recipes-mcp/tools.ts');
 const mcp = await import('../supabase/functions/recipes-mcp/mcp.ts');
@@ -567,4 +568,58 @@ test('servings: a count set on the site wins over the text; with no count to go 
   await run('update_recipe', { id: 2, servings: '10' }, ctx);
   assert.equal(r.calories, 200);
   assert.equal(r.servings_count, 10);
+});
+
+// ---- working the recipe out after saving -------------------------------------
+
+/** A world where lines are read as the site reads them and Calculate answers `answer`. */
+function calcWorld(answer = { per_serving: { calories: 210 }, servings_count: 4, source: 'ingredients' }) {
+  const w = world();
+  const asked = [];
+  w.ctx.readLines = itemsForSave;
+  w.ctx.calculate = async (recipe) => { asked.push(recipe); return typeof answer === 'function' ? answer(recipe) : answer; };
+  return { ...w, asked };
+}
+
+test('adding reads the lines as the site does and works the nutrition out', async () => {
+  const { ctx, db, asked } = calcWorld();
+  const out = await run('create_recipe', { title: 'Lentil Soup', ingredients: ['1 cup lentils', '4 cups stock'], instructions: ['Simmer.'], servings: '4-6' }, ctx);
+  const row = db.writes.find((w) => w.kind === 'insert').row;
+  assert.deepEqual(row.ingredient_items, itemsForSave(['1 cup lentils', '4 cups stock']));
+  assert.equal(row.ingredient_items[0].name, 'lentil');
+  assert.deepEqual(asked, [{ id: out.added.id, title: 'Lentil Soup', ingredients: ['1 cup lentils', '4 cups stock'], servings_count: 4 }]);
+  assert.deepEqual(out.nutrition, { status: 'worked out', per_serving: { calories: 210 }, servings_count: 4, source: 'ingredients' });
+});
+
+test('new lines are read again and worked out; other changes leave the numbers', async () => {
+  const { ctx, tables, asked } = calcWorld();
+  const r = tables.recipes.find((x) => x.id === 2);
+  Object.assign(r, { servings_count: 8, calories: null });
+  const out = await run('update_recipe', { id: 2, ingredients: ['3 bananas', '2 cups flour'] }, ctx);
+  assert.deepEqual(r.ingredient_items, itemsForSave(['3 bananas', '2 cups flour']));
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].servings_count, 8, 'the count set on the site');
+  assert.equal(out.nutrition.status, 'worked out');
+  await run('update_recipe', { id: 2, notes: 'Use ripe ones' }, ctx);
+  await run('update_recipe', { id: 2, title: 'Best Banana Bread' }, ctx);
+  assert.equal(asked.length, 1);
+});
+
+test('a recipe that still has numbers, or no lines, is not worked out again', async () => {
+  const { ctx, tables, asked } = calcWorld();
+  // Numbers saved along with the lines are kept by the database, so nothing to do.
+  tables.recipes.find((x) => x.id === 2).calories = 300;
+  assert.equal((await run('update_recipe', { id: 2, ingredients: ['3 bananas'] }, ctx)).nutrition, undefined);
+  assert.equal((await run('create_recipe', { title: 'Empty', ingredients: [], instructions: [] }, ctx)).nutrition, undefined);
+  assert.deepEqual(asked, []);
+});
+
+test('when Calculate is slow or fails, the recipe is still saved and the result says so', async () => {
+  const slow = calcWorld({ pending: true });
+  const a = await run('create_recipe', { title: 'A', ingredients: ['1 egg'], instructions: [] }, slow.ctx);
+  assert.match(a.nutrition.status, /being worked out/);
+  assert.ok(a.added.id);
+  const failing = calcWorld({ error: "it doesn't say how many servings it makes" });
+  const b = await run('create_recipe', { title: 'B', ingredients: ['1 egg'], instructions: [] }, failing.ctx);
+  assert.equal(b.nutrition.status, "couldn't be worked out: it doesn't say how many servings it makes");
 });
