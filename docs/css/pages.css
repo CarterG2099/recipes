@@ -935,8 +935,6 @@ p.fold-head { cursor: default; font-size: var(--text-sm); line-height: 1.5; }
 .list-line { flex-wrap: wrap; }
 .list-more { width: 40px; height: 36px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--color-text-muted); font-size: 1.2rem; cursor: pointer; flex: none; }
 .list-more:hover { background: var(--color-hover); }
-.list-pick-store { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 6px; padding-left: 34px; }
-.list-pick-store button { border: 1px solid var(--color-primary); background: #fff; color: var(--color-primary-hover); border-radius: var(--radius-pill); padding: 4px 12px; min-height: 32px; font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
 .list-store-add { margin-top: var(--space-2); }
 .list-add-here { border: none; background: none; color: var(--color-primary-hover); font: inherit; font-weight: 600; font-size: var(--text-sm); padding: 6px 0; min-height: 36px; cursor: pointer; }
 .list-new-store { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-4); }
