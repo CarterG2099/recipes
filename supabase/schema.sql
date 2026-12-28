@@ -262,6 +262,43 @@ alter table public.recipes drop constraint if exists recipes_nutrition_source_ch
 alter table public.recipes add constraint recipes_nutrition_source_check
   check (nutrition_source is null or nutrition_source in ('gemini', 'manual', 'ingredients', 'lookup'));
 
+-- Numbers worked out from the old ingredients are wrong for the new ones, and
+-- Plates logs from them. So an update that changes the ingredients without
+-- writing new numbers clears them, whoever makes it (the site, the connector).
+-- New numbers in the same update (Calculate, Re-estimate, typed in) are kept.
+-- Plates works 'ingredients' numbers out again by itself when it is next
+-- opened, which it does for any source but 'manual'. servings_count stays.
+create or replace function public.recipes_clear_stale_nutrition()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.ingredients is distinct from old.ingredients
+     and new.calories  is not distinct from old.calories
+     and new.protein_g is not distinct from old.protein_g
+     and new.carbs_g   is not distinct from old.carbs_g
+     and new.fat_g     is not distinct from old.fat_g
+     and new.fiber_g   is not distinct from old.fiber_g
+     and new.sodium_mg is not distinct from old.sodium_mg
+     and (old.calories is not null or old.protein_g is not null or old.carbs_g is not null
+          or old.fat_g is not null or old.fiber_g is not null or old.sodium_mg is not null) then
+    new.calories := null;
+    new.protein_g := null;
+    new.carbs_g := null;
+    new.fat_g := null;
+    new.fiber_g := null;
+    new.sodium_mg := null;
+    new.nutrition_source := null;
+    new.nutrition_updated_at := now();
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists recipes_clear_stale_nutrition on public.recipes;
+create trigger recipes_clear_stale_nutrition before update of ingredients on public.recipes
+  for each row execute function public.recipes_clear_stale_nutrition();
+
 -- ── Prices and receipts ────────────────────────────────────────────────────
 -- Grocery prices for costing recipes, kept per "price book": a household
 -- shares one ('household:<label>'), someone without a household has their own
