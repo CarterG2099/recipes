@@ -55,6 +55,48 @@ create trigger recipes_set_updated_at
     before update on public.recipes
     for each row execute function public.set_updated_at();
 
+-- Tags are lower case whoever saves them (the site, the connector, Plates), so
+-- "Dinner" and "dinner" can't become two tags. Also trimmed, blanks dropped,
+-- and repeats kept once, in the order given.
+create or replace function public.tidy_tags(t text[])
+returns text[] language sql immutable
+set search_path = '' as $$
+    select coalesce(array_agg(tag order by first), '{}')
+    from (select lower(btrim(x)) as tag, min(n) as first
+          from unnest(t) with ordinality as u(x, n)
+          where btrim(x) <> ''
+          group by lower(btrim(x))) s;
+$$;
+
+create or replace function public.recipes_tidy_tags()
+returns trigger language plpgsql
+set search_path = '' as $$
+begin
+    new.tags = public.tidy_tags(new.tags);
+    return new;
+end;
+$$;
+
+-- Existing tags, once; not counted as an edit, so the recently-changed order stays.
+do $$
+begin
+    if exists (select 1 from public.recipes where tags <> public.tidy_tags(tags)) then
+        alter table public.recipes disable trigger recipes_set_updated_at;
+        update public.recipes set tags = public.tidy_tags(tags) where tags <> public.tidy_tags(tags);
+        alter table public.recipes enable trigger recipes_set_updated_at;
+    end if;
+end $$;
+
+drop trigger if exists recipes_tidy_tags on public.recipes;
+create trigger recipes_tidy_tags
+    before insert or update on public.recipes
+    for each row execute function public.recipes_tidy_tags();
+
+-- Backstop if the trigger is ever dropped.
+alter table public.recipes drop constraint if exists recipes_tags_lower_check;
+alter table public.recipes add constraint recipes_tags_lower_check
+    check (array_to_string(tags, chr(1)) = lower(array_to_string(tags, chr(1))));
+
 alter table public.recipes enable row level security;
 
 -- Public read for anon + authenticated.
