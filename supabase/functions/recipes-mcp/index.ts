@@ -12,6 +12,11 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 import { handle } from "./http.ts";
 import { PHOTO_TYPES } from "./tools.ts";
 import { searchesLeft, searchWalmart } from "./walmart.js";
+// The edit page's own line reader (docs/js/ingredients.js), so both read lines
+// the same. The bundler can't import from outside the functions folder or from
+// the site itself, so it comes from jsDelivr's copy of the repo at a commit:
+// after changing ingredients.js, point this at the new commit and redeploy.
+import { itemsForSave } from "https://cdn.jsdelivr.net/gh/CarterG2099/recipes@beac92c202a60067b857b113207db2017922411b/docs/js/ingredients.js";
 
 const BASE = Deno.env.get("SUPABASE_URL")!;
 const KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -45,7 +50,7 @@ Deno.serve((req) =>
           return db.storage.from("recipe-images").getPublicUrl(path).data.publicUrl;
         },
       };
-      return { db, me: email, walmart, photos };
+      return { db, me: email, walmart, photos, readItems: itemsForSave };
     },
   })
 );

@@ -19,6 +19,12 @@ type Row = Record<string, any>;
 export interface Ctx {
   db: Db;
   me: string;
+  /**
+   * The site's own reading of each ingredient line (docs/js/ingredients.js
+   * itemsForSave), so the readings costs and Plates' shopping list come from
+   * match what the edit page saves.
+   */
+  readItems: (lines: string[]) => unknown[];
   /** Where a recipe's photos are kept: stores one and gives its public address. */
   photos?: { store: (bytes: Uint8Array, type: string) => Promise<string> };
   /** For downloading photos; the global fetch unless a test gives one. */
@@ -450,16 +456,15 @@ export const TOOLS: Tool[] = [
       required: ["title", "ingredients", "instructions"],
     },
     annotations: write,
-    async run(args, { db, me }) {
+    async run(args, { db, me, readItems }) {
       const row = {
         ingredients: [], instructions: [], tags: [],
         ...fields(args, { creating: true }),
         created_by: me,
-        // Not read over by a person yet, like a bulk import; saving it on the
-        // site also works out the ingredient list Plates shops from.
+        // Not read over by a person yet, like a bulk import.
         needs_review: true,
-        ingredient_items: null,
       };
+      row.ingredient_items = readItems(row.ingredients);
       const { data, error } = await db.from("recipes").insert(row).select("id, title").single();
       if (error) {
         if (/row-level security/i.test(error.message)) throw new Refusal("Only the recipe site's editors can add recipes.");
@@ -478,14 +483,14 @@ export const TOOLS: Tool[] = [
       required: ["id"],
     },
     annotations: write,
-    async run(args, { db }) {
+    async run(args, { db, readItems }) {
       const id = recipeId(args.id);
       const patch = fields(args, { creating: false });
       if (!Object.keys(patch).length) throw new Refusal("Nothing to change: give at least one field.");
       if (patch.ingredients) {
-        // The stored per-line readings and nutrition no longer match; the site
-        // rebuilds them when the recipe is next saved there.
-        patch.ingredient_items = null;
+        // Read the new lines as the edit page would; the nutrition no longer
+        // matches until it is worked out again, so it is marked for review.
+        patch.ingredient_items = readItems(patch.ingredients);
         patch.needs_review = true;
       } else if (patch.servings !== undefined) {
         // Same food, cut into a different number of servings.
